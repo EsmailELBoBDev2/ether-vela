@@ -80,7 +80,7 @@ export interface GridProps {
   onSelect(channel: GuideChannel, programme: GuideProgramme | null): void;
   onPreviewFocus(channelId: string): void;
   onPress(channel: GuideChannel, programme: GuideProgramme): void;
-  onWatch(channelId: string): void;
+  onWatch(channelId: string, programmeId?: string): void;
   onVisible(ids: string[]): void;
   onViewport(rows: readonly GuideChannel[], first: number, visible: number, drive?: GuideDrive): void;
   onTop?(): void;

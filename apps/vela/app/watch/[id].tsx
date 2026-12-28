@@ -165,11 +165,12 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const channels = liveView.guide?.channels;
   // A programme from the archive flicks channels too: up and down tune the neighbours live.
   useLiveWatch(focused && (target.kind === 'channel' || target.kind === 'programme'));
+  const liveController = live?.controller;
   useEffect(() => {
-    if (!live || target.kind !== 'channel' || !focused || !id) return;
-    live.controller.enterWatch(id);
-    return () => { setTimeout(() => live.controller.leaveWatch(id), 0); };
-  }, [live, focused, target.kind, id]);
+    if (!liveController || target.kind !== 'channel' || !focused || !id) return;
+    liveController.enterWatch(id);
+    return () => { setTimeout(() => liveController.leaveWatch(id), 0); };
+  }, [liveController, focused, target.kind, id]);
   const openingTune = useRef(launch === '1');
   const openingOutcome = liveLaunchOutcome(tile, session.chrome.failure);
   useEffect(() => {

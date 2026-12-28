@@ -981,7 +981,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
     if (web && typeof ResizeObserver !== 'undefined' && repeat?.kind === 'repeat' && repeat.over === 'library.items'
       && !repeat.when.length && (style.rowGap === undefined || typeof style.rowGap === 'number')) {
       const cards = env.library?.model?.items ?? [];
-      const loadNext = wideBrowse && env.route === 'library' && repeat.implicitLimit
+      // TV focus walks to Show more at the end of each page.
+      const loadNext = wideBrowse && !isTvFormFactor() && env.route === 'library' && repeat.implicitLimit
         && env.library?.model?.more && env.library.viewLoad === 'ready';
       const item = (i: number) => {
         const context = { ...ctx, card: cards[i]!, index: i };

@@ -174,3 +174,41 @@ test('detented wheel input accumulates from the last target and settles at its r
   expect(guide.y).toBe(200);
   expect(guide.moving).toBe(false);
 });
+
+test('an opening guide replaces a confirmed gap with an airing row at the landing minute', () => {
+  for (const minute of [0, 60, 720, 1430]) {
+    const guide = new GuideEngine();
+    guide.setChannels(channels);
+    guide.resize(1008, 404);
+    const airing = raw('c2', [slot('on-air', minute)]);
+    guide.setData(payload([raw('c0', [], false), raw('c1', []), airing], epoch, 1440, minute, minute + 30));
+    guide.setCommand({ serial: 0, channel: 'c0', minute, focus: false, openOnAiring: true });
+    expect(guide.waitingForOpening).toBe(true);
+    expect(guide.channel?.id).toBe('c0');
+
+    guide.setData(payload([raw('c0', []), raw('c1', []), airing], epoch, 1440, minute, minute + 30));
+    expect(guide.waitingForOpening).toBe(false);
+    expect(guide.channel?.id).toBe('c2');
+    expect(guide.cell()?.id).toBe('on-air');
+    expect(guide.y).toBe(0);
+  }
+});
+
+test('an explicit return restores the programme while retaining the wheel position', () => {
+  const guide = engine();
+  guide.scroll(350, 150);
+  expect(guide.setCommand({ serial: 0, channel: 'c0', minute: 60, focus: true })).toBe(false);
+  expect([guide.x, guide.y]).toEqual([350, 150]);
+  guide.setCommand({ serial: 1, channel: 'c3', minute: 120, focus: true, retainPosition: true, restoreSelection: true });
+  expect(guide.channel?.id).toBe('c3');
+  expect(guide.cell()?.id).toBe('next');
+  expect([guide.x, guide.y]).toEqual([350, 150]);
+});
+
+test('Select watches only a painted programme overlapping the live marker', () => {
+  const guide = engine();
+  expect(guide.airing(0, 49)).toBe(true);
+  expect(guide.airing(0, 29)).toBe(false);
+  expect(guide.airing(0, 120)).toBe(false);
+  expect(guide.airing(0, 350)).toBe(false);
+});

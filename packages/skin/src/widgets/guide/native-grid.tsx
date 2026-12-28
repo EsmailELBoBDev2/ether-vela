@@ -61,7 +61,8 @@ export interface NativeGuideProps {
   foldProgress?: SharedValue<number>;
   groups?: NativeGuideGroups;
   selection?: { channel: string; programme: string; times: string };
-  command: { serial: number; channel: string; minute: number; focus: boolean; left?: number; startsAt?: number; retainPosition?: boolean };
+  command: { serial: number; channel: string; minute: number; focus: boolean; left?: number; startsAt?: number; retainPosition?: boolean;
+    openOnAiring?: boolean; restoreSelection?: boolean };
   active: boolean;
   diagnostics: boolean;
   onWindow(event: { nativeEvent: { first: number; last: number; from: number; to: number; folded?: boolean; channel?: string; requestedMinute?: number | null; drive?: GuideDrive } }): void;
@@ -154,9 +155,12 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   });
   const lastPaintRow = useRef<number | undefined>(undefined);
   const rowDirection = useRef(1);
-  const [command, setCommand] = useState<NativeGuideProps['command']>({ serial: 0, channel: nowList ? rows[0]?.id ?? '' : props.landing.channelId || props.selected.channel, minute: props.landing.minute, focus: props.active && !touch && (!web || interactive), left: initialLeft, startsAt: touch ? undefined : model.startsAt });
+  const [command, setCommand] = useState<NativeGuideProps['command']>({ serial: 0, channel: nowList ? rows[0]?.id ?? '' : props.landing.channelId || props.selected.channel, minute: props.landing.minute, focus: props.active && !touch && (!web || interactive), left: initialLeft, startsAt: touch ? undefined : model.startsAt,
+    openOnAiring: web && !props.landing.explicit && !props.landing.known && model.nowMinute >= 0 });
+  const openedWebGuide = useRef(web && props.active && interactive);
   useEffect(() => {
-    if (!web || !interactive || !props.active) return;
+    if (!web || !interactive || !props.active || openedWebGuide.current) return;
+    openedWebGuide.current = true;
     // The launch cover owns focus until it leaves; the canvas can paint behind it.
     setCommand(old => ({ ...old, serial: old.serial + 1, focus: true, retainPosition: true }));
   }, [web, interactive, props.active]);
@@ -177,10 +181,10 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     origin.current = model.startsAt;
   }, [model.startsAt]);
   const waiting = useRef<(TimeTarget & { channel?: string }) | null>(null);
-  const enter = (channel?: string, minute?: number, focus = !touch, left?: number, retainPosition = false) => setCommand(old => ({
+  const enter = (channel?: string, minute?: number, focus = !touch, left?: number, retainPosition = false, restoreSelection = false) => setCommand(old => ({
     serial: old.serial + 1, minute: minute ?? time.current, focus,
     left: left ?? (retainPosition && !latest.current.landing.explicit ? liveGuideLeft(time.current) : undefined),
-    retainPosition,
+    retainPosition, restoreSelection,
     channel: nativeGuideCommandChannel(channel, touch, android, focus,
       nativeChannel.current, latest.current.selected.channel, rowIndex.current),
     startsAt: touch ? undefined : latest.current.model.startsAt,
@@ -229,7 +233,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     restoreAfterPlayback(place) {
       const programme = rows[index.get(place.channel) ?? -1]?.programmes.find(candidate => candidate.id === place.programme);
       enter(place.channel, programme ? programmeMinute(programme, time.current) : undefined,
-        !touch, web ? liveLeft(model.nowMinute) : undefined, web);
+        !touch, web ? liveLeft(model.nowMinute) : undefined, web, web);
       return true;
     },
     leaveGrid() {},
@@ -348,7 +352,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     const channel = guide && guide.startsAt === p.model.startsAt && (!touch || guide.minutes === p.model.minutes)
       ? guideRowById(guideClockRows(guide), e.channel) ?? gridChannel : gridChannel;
     if (!channel) return;
-    if (e.action === 'watch') { p.onWatch(channel.id); return; }
+    if (e.action === 'watch') { p.onWatch(channel.id, e.id); return; }
     const delta = e.startsAt !== undefined && p.model.startsAt !== undefined ? (e.startsAt - p.model.startsAt) / 60000 : 0;
     time.current = e.minute + delta;
     if (e.startsAt !== undefined) origin.current = p.model.startsAt;
