@@ -149,6 +149,7 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
     if (ticking == value) return
     ticking = value
     schedule()
+    invalidate()
   }
 
   fun preferTimeline(value: Boolean) {
@@ -295,7 +296,8 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
   override fun onDraw(canvas: Canvas) {
     super.onDraw(canvas)
     val data = model ?: return
-    if (!active || !available) return
+    // An open menu takes the input, not the picture of where the film is.
+    if (!active && !ticking || !available) return
     val center = data.trackHeight * density / 2
     val half = trackHalf(data)
     paint.color = data.track

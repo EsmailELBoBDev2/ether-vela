@@ -217,7 +217,12 @@ internal sealed class Playback : IDisposable
             bool retry = source == key && attachmentKey == nextAttachment && !LiveTimeline.IsLive(plan)
                 && Str(cmd, "type") == "retry" && Num(cmd, "id") > lastCommand;
             double start = retry ? vodSeekTarget ?? lastPosition : Num(plan, "positionSeconds");
-            bool opening = retry || source != key || attachmentKey != nextAttachment;
+            // The server moved a timeshifted channel: follow it inside mpv's buffer, or open the stream there.
+            bool moved = source == key && attachmentKey == nextAttachment && seek != seekKey && liveStartup != null
+                && LiveTimeline.IsLive(plan) && !LiveTimeline.IsStartOver(plan);
+            double livePosition = moved ? Read("time-pos") + offset : 0;
+            double? moveTo = moved ? LiveTimeline.ServerSeekTarget(ReadLiveWindow(), livePosition, plan) : null;
+            bool opening = retry || source != key || attachmentKey != nextAttachment || moved && moveTo == null;
             if (opening)
             {
                 load.Clear();
@@ -270,6 +275,7 @@ internal sealed class Playback : IDisposable
                     vodSeekTarget = !LiveTimeline.IsLive(plan) && (!opening || start > offset) ? start : null;
                 if (opening && !retry) lastPosition = start;
                 seek = seekKey;
+                if (!opening && moveTo is double moment && Math.Abs(moment - livePosition) > 0.25) LiveSeek(moment, startup: true);
             }
 
             // Fullscreen and picture-in-picture belong to the page and the window, never the session.

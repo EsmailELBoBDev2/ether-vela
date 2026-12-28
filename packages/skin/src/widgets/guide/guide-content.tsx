@@ -148,7 +148,10 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   // (through the live controller; defaults when they have none). A pick is saved when it is made.
   const [filter, setFilterState] = useState<ChannelFilter>(() => controller.guideView.filter as ChannelFilter);
   const [tab, setTabState] = useState(() => controller.guideView.tab);
-  const [mode, setMode] = useState<'now' | 'guide'>('now');
+  // A phone opens on what is on now; a programme handed over with its time is only in the listings.
+  const handedTime = !!focus?.channelId && focus.minute >= 0;
+  const [mode, setMode] = useState<'now' | 'guide'>(handedTime ? 'guide' : 'now');
+  useLayoutEffect(() => { if (handedTime) setMode('guide'); }, [handedTime, focus?.channelId, focus?.programmeId, focus?.minute]);
   const [zoom, setZoomState] = useState<Zoom>(() => controller.guideView.zoom);
   const [choiceTouched, setChoiceTouched] = useState(false);
   const heldController = useRef(controller);

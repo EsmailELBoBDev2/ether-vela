@@ -212,6 +212,20 @@ function clampLiveSeek(window, seconds) {
   if (!Number.isFinite(seconds) || window?.start == null || window?.edge == null || window.edge < window.start) return null;
   return Math.min(Math.max(seconds, window.start), Math.max(window.start, window.edge - 1));
 }
+/**
+ * Where mpv goes when the server moved a timeshifted channel (Go live or a seek: a new seek generation on the
+ * same source). Null when mpv doesn't hold that moment, so the stream has to be opened there.
+ */
+function serverSeekTarget(window, position, plan) {
+  const wanted = plan?.positionSeconds, edge = plan?.live?.liveEdgeSeconds;
+  if (!Number.isFinite(wanted) || window?.start == null || window?.edge == null) return null;
+  if (Number.isFinite(edge) && wanted >= edge - 0.5) {
+    // A long pause fills the buffer and mpv stops reading: what it holds is no longer live.
+    if (edge - window.edge > window.latency + 2 * window.segment) return null;
+    return catchUpTarget(window, position) ?? position;
+  }
+  return wanted < window.start || wanted > window.edge + window.latency ? null : clampLiveSeek(window, wanted);
+}
 /** Where a paused live stream resumes when the window slid past its position: a little inside its start. */
 function resumeTarget(window, position) {
   if (window?.start == null || window?.edge == null || !(position < window.start)) return null;
@@ -224,7 +238,7 @@ function liveSnapshot(window, position, wasBehind, reconnecting) {
   return { behind, live: { edgeSeconds: window?.edge ?? null, windowStartSeconds: window?.start ?? null, driftSeconds: behind ? lag : 0,
     edgeSource: window?.source ?? null, reconnecting, delivery: window?.edge != null && !reconnecting ? 'available' : 'unknown', canCatchUp: behind } };
 }
-Object.assign(module.exports, { isLive, isStartOver, requestedLiveStart, demuxerOptions, timeshiftLanding, liveClockOrigin, liveLatency, liveWindow, liveLag, behindLive, catchUpTarget, clampLiveSeek, resumeTarget, liveSnapshot });
+Object.assign(module.exports, { isLive, isStartOver, requestedLiveStart, demuxerOptions, timeshiftLanding, liveClockOrigin, liveLatency, liveWindow, liveLag, behindLive, catchUpTarget, clampLiveSeek, resumeTarget, serverSeekTarget, liveSnapshot });
 
 /** Apply a subtitle selection once per change, and only cache a successful mpv command. */
 async function applySubtitle(applied, track, nativeTracks, command, mediaSource) {

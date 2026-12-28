@@ -344,3 +344,23 @@ Console.WriteLine("Windows security and playback checks passed.");
             $"Playlist segment for generation {generation} at {cursor}");
     }
 }
+
+{
+    // A server move of a timeshifted channel lands inside what mpv holds, or reopens the stream.
+    var held = new LiveWindow(0, 56, 12, 4, "buffer");
+    foreach (var (window, position, wanted, edge, expected, what) in new (LiveWindow?, double, double, double, double?, string)[]
+    {
+        (held, 34, 58, 58, 44, "Go live after a short pause"),
+        (held, 44, 58, 58, 44, "Go live while live"),
+        (held, 34, 358, 358, null, "Go live after a pause longer than the buffer"),
+        (held, 44, 20, 58, 20, "Rewind inside the buffer"),
+        (held with { Start = 30 }, 44, 20, 58, null, "Rewind to before the buffer"),
+        (held, 44, 200, 400, null, "Beyond the buffer but not live"),
+        (held with { Start = null }, 44, 20, 58, null, "Unknown buffer start"),
+        (null, 44, 20, 58, null, "Unknown buffer"),
+    })
+    {
+        using var json = JsonSerializer.SerializeToDocument(new { positionSeconds = wanted, live = new { liveEdgeSeconds = edge } });
+        Expect(LiveTimeline.ServerSeekTarget(window, position, json.RootElement) == expected, what);
+    }
+}

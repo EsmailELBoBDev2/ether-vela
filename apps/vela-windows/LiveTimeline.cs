@@ -188,6 +188,20 @@ internal static class LiveTimeline
         return Math.Min(Math.Max(seconds, start), Math.Max(start, edge - 1));
     }
 
+    /// <summary>Where mpv goes when the server moved a timeshifted channel (Go live or a seek: a new seek generation
+    /// on the same source). Null when mpv doesn't hold that moment, so the stream has to be opened there.</summary>
+    internal static double? ServerSeekTarget(LiveWindow? window, double position, JsonElement plan)
+    {
+        if (Number(plan, "positionSeconds") is not double wanted || window?.Start is not double start || window.Edge is not double held) return null;
+        if (Number(Get(plan, "live"), "liveEdgeSeconds") is double edge && wanted >= edge - 0.5)
+        {
+            // A long pause fills the buffer and mpv stops reading: what it holds is no longer live.
+            if (edge - held > window.Latency + 2 * window.Segment) return null;
+            return CatchUpTarget(window, position) ?? position;
+        }
+        return wanted < start || wanted > held + window.Latency ? null : Clamp(window, wanted);
+    }
+
     /// <summary>Where a paused live stream resumes when the window slid past its position meanwhile: a little
     /// inside its start, so the next slide does not take it again at once. Null when still inside.</summary>
     internal static double? ResumeTarget(LiveWindow window, double position)

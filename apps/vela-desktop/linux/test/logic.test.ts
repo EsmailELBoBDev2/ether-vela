@@ -177,6 +177,24 @@ test('live seeks clamp into the window; catch up goes to the edge less the laten
   expect(resumeTarget(window, 60)).toBe(105);
   expect(resumeTarget(window, 150)).toBeNull();
 });
+test('a server move of a timeshifted channel lands inside what mpv holds, or reopens the stream', () => {
+  const { serverSeekTarget } = require('../logic');
+  const window = { start: 0, edge: 56, latency: 12, segment: 4 };
+  const at = (positionSeconds: number, liveEdgeSeconds = 58) => ({ positionSeconds, live: { liveEdgeSeconds } });
+  // Go live after a short pause: the server answers position = edge.
+  expect(serverSeekTarget(window, 34, at(58))).toBe(44);
+  // Already live: nothing to move.
+  expect(serverSeekTarget(window, 44, at(58))).toBe(44);
+  // mpv stopped reading during a long pause: its newest moment is no longer live.
+  expect(serverSeekTarget(window, 34, at(358, 358))).toBeNull();
+  // A rewind inside the buffer, and one to before it.
+  expect(serverSeekTarget(window, 44, at(20))).toBe(20);
+  expect(serverSeekTarget({ ...window, start: 30 }, 44, at(20))).toBeNull();
+  // Beyond what mpv holds, but not live either.
+  expect(serverSeekTarget(window, 44, at(200, 400))).toBeNull();
+  expect(serverSeekTarget({ ...window, start: null }, 44, at(20))).toBeNull();
+  expect(serverSeekTarget(null, 44, at(20))).toBeNull();
+});
 test('proxy keeps the media playlist target duration for the live latency', async () => {
   const http = await import('node:http');
   const server = http.createServer((req, res) => {
