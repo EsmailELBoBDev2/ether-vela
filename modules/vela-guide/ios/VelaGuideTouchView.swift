@@ -14,7 +14,6 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     private let scroll = UIScrollView()
     private let timeline = UIView(), railHost = UIView(), ruler = UIView(), corner = UILabel()
     private let top = UIButton(type: .custom), clock = UILabel(), times = UILabel()
-    private let topBackdrop = CALayer()
     private let line = UIView(), rulerEdge = UIView(), cornerBackground = UIView()
     private var ticks: [GuideTouchTick] = []
     private var gridLines: [UIView] = []
@@ -86,12 +85,9 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         times.numberOfLines = 1
         top.addTarget(self, action: #selector(goToTop), for: .touchUpInside)
         top.accessibilityIdentifier = "guide-back-to-top"
-        topBackdrop.borderWidth = 1
-        topBackdrop.shadowOpacity = 1; topBackdrop.shadowRadius = 16
-        topBackdrop.shadowOffset = CGSize(width: 0, height: 12)
-        topBackdrop.zPosition = 1
-        layer.addSublayer(topBackdrop)
-        top.layer.zPosition = 2
+        top.layer.borderWidth = 1
+        top.layer.shadowOpacity = 1; top.layer.shadowRadius = 16
+        top.layer.shadowOffset = CGSize(width: 0, height: 12)
         addSubview(top)
         isAccessibilityElement = false
     }
@@ -241,9 +237,8 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         clockWidth = clock.intrinsicContentSize.width + 16
         timesWidth = times.intrinsicContentSize.width + 12
         line.backgroundColor = style.colour("now")
-        topBackdrop.backgroundColor = style.colour("popover").withAlphaComponent(1).cgColor
-        topBackdrop.borderColor = style.colour("edge").cgColor
-        topBackdrop.shadowColor = style.colour("shadow").cgColor
+        top.backgroundColor = style.colour("popover"); top.layer.borderColor = style.colour("edge").cgColor
+        top.layer.shadowColor = style.colour("shadow").cgColor
         top.accessibilityLabel = style.label("top")
         top.tintColor = style.colour("ink")
         top.setImage(UIImage(systemName: style.phone ? "arrow.up" : "chevron.up"), for: .normal)
@@ -289,10 +284,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         let gutter: CGFloat = style.phone ? 8 : 16
         top.frame = CGRect(x: rtl ? safeGutter + gutter : max(0, bounds.width - safeGutter - gutter - topWidth),
             y: max(0, bounds.height - style.bottom - gutter - 44), width: topWidth, height: 44)
-        CATransaction.begin(); CATransaction.setDisableActions(true)
-        topBackdrop.frame = top.frame
-        topBackdrop.cornerRadius = style.phone ? 22 : style.controlRadius
-        CATransaction.commit()
+        top.layer.cornerRadius = style.phone ? 22 : style.controlRadius
     }
 
     private func clamped(_ point: CGPoint) -> CGPoint {
@@ -440,7 +432,6 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             }
         }
         top.isHidden = !(style.phone ? folded : offset.y >= scroll.bounds.height)
-        topBackdrop.isHidden = top.isHidden
         if !style.nowList { renderRuler() }
     }
 
