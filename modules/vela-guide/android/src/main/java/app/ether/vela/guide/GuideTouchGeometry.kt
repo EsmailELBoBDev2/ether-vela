@@ -15,6 +15,15 @@ internal fun guideTouchAxis(dx: Float, dy: Float, slop: Float, fromRail: Boolean
 internal fun guideTouchGroupsOpen(distance: Float, velocity: Float, width: Float): Boolean =
   velocity > -450 && (distance >= width * 0.35f || distance >= 12 && velocity >= 450)
 
+internal fun guideTouchFoldProgress(offset: Double, phone: Boolean, reduceMotion: Boolean): Float {
+  if (!phone) return 0f
+  if (reduceMotion) return if (offset >= 48) 1f else 0f
+  return (offset / 48).toFloat().coerceIn(0f, 1f)
+}
+
+internal fun guideTouchFolded(offset: Double, phone: Boolean, wasFolded: Boolean): Boolean =
+  phone && if (wasFolded) offset > 2 else offset >= 48
+
 internal class GuideTouchGeometry {
   var width = 0f
   var height = 0f

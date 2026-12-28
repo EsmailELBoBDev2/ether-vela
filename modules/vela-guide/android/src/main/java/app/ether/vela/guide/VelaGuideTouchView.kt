@@ -228,7 +228,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
       scroller.forceFinished(true)
       move((x / (old?.grid?.scale ?: g.scale) + delta) * g.scale, g.rowTop(target) + inset)
       selectedMinute += delta
-    }
+    } else move(x, y)
     applyCommand()
     requestFrame()
   }
@@ -292,9 +292,8 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     x = nextX.coerceIn(0.0, g.maxX)
     y = nextY.coerceIn(0.0, g.maxY)
     val current = data ?: return
-    val next = if (!current.phone) 0f else (y / 48.0).toFloat().coerceIn(0f, 1f)
-    val progress = if (current.reduceMotion) if (next >= 1f) 1f else 0f else next
-    folded = current.phone && if (folded) y > 2 else y >= 48
+    val progress = guideTouchFoldProgress(y, current.phone, current.reduceMotion)
+    folded = guideTouchFolded(y, current.phone, folded)
     if (progress != foldProgress && isAttachedToWindow) {
       foldProgress = progress
       onFoldProgress(mapOf("progress" to progress))

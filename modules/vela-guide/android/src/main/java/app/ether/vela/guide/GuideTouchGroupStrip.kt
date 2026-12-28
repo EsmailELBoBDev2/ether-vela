@@ -97,7 +97,9 @@ class GuideTouchGroupStrip(context: Context, appContext: AppContext) : ExpoView(
         isFocusable = true
         isClickable = true
         minWidth = dp(44f)
+        maxWidth = dp(420f)
         maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.END
       }
       val holder = Holder(tab)
       tab.setOnClickListener {

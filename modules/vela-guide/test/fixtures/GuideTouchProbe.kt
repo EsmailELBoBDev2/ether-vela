@@ -12,6 +12,14 @@ fun main() {
   check(guideTouchGroupsOpen(12f, 500f, 350f))
   check(!guideTouchGroupsOpen(11f, 500f, 350f))
 
+  check(guideTouchFoldProgress(24.0, true, false) == 0.5f)
+  check(guideTouchFoldProgress(24.0, true, true) == 0f)
+  check(guideTouchFoldProgress(49.0, true, true) == 1f)
+  check(guideTouchFoldProgress(49.0, false, false) == 0f)
+  check(guideTouchFolded(24.0, true, true))
+  check(!guideTouchFolded(24.0, true, false))
+  check(!guideTouchFolded(2.0, true, true))
+
   val layout = GuideTouchGeometry().apply {
     width = 360f
     height = 540f
