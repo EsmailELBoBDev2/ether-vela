@@ -7,7 +7,7 @@ import { GuideNativeFocus, useGuideNavigation } from './focus';
 import type { GridProps } from './grid';
 import { rowDrawing, type RowDrawing } from './drawing';
 import { minuteWidth, railWidth, rowHeight, programmeOverlapping, RULER } from './geometry';
-import { guideDayAtMinute, programmeMinute, rowWindow, resolveTimeTarget, type TimeTarget } from './navigation';
+import { guideDayAtMinute, prefetchRows, programmeMinute, rowWindow, resolveTimeTarget, type TimeTarget } from './navigation';
 import { startGuideFrames } from './diagnostics';
 import { useRecordingMarks } from './recording';
 import { useOptionalHost } from '../../host';
@@ -91,6 +91,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     return { first, last: first + 12, ...(!android && { channel: rows[first]?.id }), from: Math.max(0, props.landing.minute - 60), to: props.landing.minute + 240 };
   });
   const reportedWindow = useRef<typeof viewport | null>(null);
+  const rowDirection = useRef(1);
   const [command, setCommand] = useState<NativeGuideProps['command']>({ serial: 0, channel: nowList ? rows[0]?.id ?? '' : props.landing.channelId || props.selected.channel, minute: props.landing.minute, focus: props.active && !touch, startsAt: android ? model.startsAt : undefined });
   const latest = useRef(props); latest.current = props;
   const selectionTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -206,11 +207,14 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       minutes: model.minutes, scale, row, rail, now, startsAt: model.startsAt ?? (android ? Date.now() - model.nowMinute * 60000 : fallbackStart.current) };
   }, [rows, index, viewport, model.minutes, model.ticks, dayLabel, model.nowLabel, now, epoch, model.startsAt, scale, row, rail, look, small, marks, touch, nowList, fontScale, compact, phone, reserve, still, groups, insets?.bottom, insets?.left, insets?.right]);
   const onWindow = useCallback(({ nativeEvent: v }: Parameters<NativeGuideProps['onWindow']>[0]) => {
+    const previous = reportedWindow.current;
     reportedWindow.current = v;
     setViewport(old => old.first === v.first && old.last === v.last && old.from === v.from && old.to === v.to && old.channel === v.channel ? old : v);
     const p = latest.current;
     const first = nativeGuideWindowStart(v, rowIndex.current);
-    const range = rowWindow(first, p.rows.length, v.last - v.first);
+    const previousFirst = previous ? nativeGuideWindowStart(previous, rowIndex.current) : first;
+    if (first !== previousFirst) rowDirection.current = Math.sign(first - previousFirst);
+    const range = prefetchRows(first, p.rows.length, v.last - v.first, rowDirection.current);
     if (v.folded !== undefined) p.phone?.onFold(v.folded);
     p.onVisible(p.rows.slice(range.start, range.end).map(c => c.id));
     if (!p.nowList) p.onRange(v.from - 120, v.to + 120);
