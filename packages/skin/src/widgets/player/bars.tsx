@@ -846,6 +846,7 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
     volume: msg('ui.volume'),
   };
   const menu = props.inlineChapters ? null : opened;
+  const vegaVolume = look.tv && (Platform.OS as string) === 'kepler' ? state.NativeControlsVolume : undefined;
   const contents = (name: Exclude<Opened, null>): ReactNode => {
     switch (name) {
       case 'more':
@@ -865,7 +866,8 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
         return <PreferencesMenu look={look} />;
       case 'volume':
         return <View style={{ paddingHorizontal: look.size(12) }}>
-          <Volume look={look} view={view} send={send} onActive={onActive} slider />
+          <Volume look={look} view={view} send={send} onActive={onActive} slider
+            NativeSlider={vegaVolume} showMutedLevel={!!vegaVolume} />
         </View>;
       case 'chapters':
         return <ChapterList look={look} view={view} disabled={blocked} onSeek={seek} />;
@@ -947,7 +949,7 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
       compact label={names.subtitles} selected={opened === 'subtitles'}
       testID="player-cc-button" onPress={() => toggle('subtitles')} />
   );
-  const volume = fit === 'full' || look.tv
+  const volume = (fit === 'full' || look.tv) && !vegaVolume
     ? <Volume look={look} view={view} send={send} onActive={onActive} slider={!look.tv} NativeSlider={state.NativeControlsVolume} />
     : <ChromeButton look={look} icon={view.muted || view.volume <= 0 ? 'speakerMute' : 'speaker'}
         compact label={names.volume} selected={opened === 'volume'}
