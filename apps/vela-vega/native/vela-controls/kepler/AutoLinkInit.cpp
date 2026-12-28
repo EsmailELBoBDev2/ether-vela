@@ -3,6 +3,7 @@
 
 #include <apmf/apmf_base.h>
 #include <apmf/component.h>
+#include <apmf/log.h>
 #include <apmf/iface/com/amazon/apmf/InvalidArgumentError.h>
 #include <apmf/iface/com/amazon/kepler/input/events/KeyCode.h>
 #include <apmf/iface/com/amazon/kepler/input/events/KeyStateEvent.h>
@@ -30,7 +31,6 @@
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IAccessibilityDelegate.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IAccessibilityService.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IEventDelegate.h>
-#include <apmf/iface/com/amazon/kepler/uitoolkit/view/IFocusChangeListener.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IFocusDelegate.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IFocusManager.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IFocusState.h>
@@ -48,6 +48,8 @@
 #include <algorithm>
 #include <chrono>
 #include <utility>
+
+APMF_DEFINE_LOGGER(VelaControlsLogger, "org.vela.vega.controls");
 
 namespace vela::controls::kepler {
 
@@ -176,7 +178,7 @@ struct ControlsDrawing : ApmfBase<ControlsDrawing, IDrawableLayerDelegate> {
     float padding = 0;
 };
 
-struct ControlsView : ApmfBase<ControlsView, IViewDelegate, IViewLifecycleListener, IFocusChangeListener,
+struct ControlsView : ApmfBase<ControlsView, IViewDelegate, IViewLifecycleListener,
                               IFrameEventListener, IEventDelegate, IAccessibilityDelegate> {
     ControlsView(Part part, View<IGraphicsModule> graphics, View<IFocusManager> focus,
                  View<IAccessibilityService> accessibility, View<IEventEmitter> emitter)
@@ -201,7 +203,6 @@ struct ControlsView : ApmfBase<ControlsView, IViewDelegate, IViewLifecycleListen
                 context_->getAttachmentLayer()->addChild(offset_);
             }
             context_->addFrameEventListener(*this);
-            focus_->addFocusChangeListener(view_, *this);
             accessibility_->setDelegate(view_, *this);
         }
     }
@@ -219,6 +220,7 @@ struct ControlsView : ApmfBase<ControlsView, IViewDelegate, IViewLifecycleListen
     void onUnmount(View<IView>) {
         mounted_ = frameRequested_ = pointerDown_ = false;
         if (drawing_) {
+            focused_ = false;
             drawing_->engine.focus(false, now());
             drawing_->engine.takeEvents();
         }
@@ -253,6 +255,8 @@ struct ControlsView : ApmfBase<ControlsView, IViewDelegate, IViewLifecycleListen
                 if (!enabled_) pointerDown_ = false;
             } else if (key == "controlsPreferred") {
                 wantsFocus_ = values->getBool(key);
+            } else if (key == "controlsDiagnostics") {
+                diagnostics_ = values->getBool(key);
             } else if (key == "controlsRtl") engine.setRtl(values->getBool(key));
         }
         if (model) {
@@ -288,11 +292,16 @@ struct ControlsView : ApmfBase<ControlsView, IViewDelegate, IViewLifecycleListen
         requestFrame();
     }
 
-    void onFocusChanged(View<IView>, bool focused) {
-        if (!drawing_) return;
-        drawing_->engine.focus(focused, now());
-        faces();
-        requestFrame();
+    void syncFocus(int64_t time) {
+        const bool focused = enabled_ && focus_->getFocusState()->isFocused(view_);
+        if (focused == focused_) return;
+        focused_ = focused;
+        if (diagnostics_) {
+            using namespace apmf::log_levels;
+            APMF_LOG(VelaControlsLogger, INFO) << "controls focus part=" << static_cast<int>(part_)
+                << " focused=" << focused;
+        }
+        drawing_->engine.focus(focused, time);
     }
 
     bool onFrameEvent(View<IFrameEvent>) {
@@ -300,17 +309,22 @@ struct ControlsView : ApmfBase<ControlsView, IViewDelegate, IViewLifecycleListen
         if (!mounted_ || !drawing_) return true;
         auto& engine = drawing_->engine;
         const auto time = now();
+        // Vega's spatial navigation changes focus even when the custom view
+        // does not receive an IFocusChangeListener notification.
+        syncFocus(time);
         const bool redraw = engine.advance(time);
         const bool resized = layOutDrawing(time);
         if (redraw || resized) layer_->invalidate();
-        if (part_ == Part::Button) faces();
+        if (redraw && part_ == Part::Button) faces();
         if (emitter_) {
             for (auto& event : engine.takeEvents()) {
                 const auto eventName = name(event.type);
                 emitter_->emitWithPayload(view_, eventName, Ptr<ControlsPayload>::Make(std::move(event)));
             }
         }
-        if (engine.needsFrame(time)) requestFrame();
+        // Only visible, enabled controls watch focus. Hidden chrome leaves the
+        // player clock and decoder running independently.
+        if (enabled_ || engine.needsFrame(time)) requestFrame();
         return true;
     }
 
@@ -318,7 +332,9 @@ struct ControlsView : ApmfBase<ControlsView, IViewDelegate, IViewLifecycleListen
         if (!drawing_) return fallback->dispatchKeyEvent(view, event, nullptr);
         const auto fact = event->getKeyStateEvent();
         const auto key = remoteKey(fact->keyCode().value);
-        if (!key || !drawing_->engine.key(*key, fact->state() != KeyState::UP, now())) {
+        const auto time = now();
+        if (key) syncFocus(time);
+        if (!key || !drawing_->engine.key(*key, fact->state() != KeyState::UP, time)) {
             return fallback->dispatchKeyEvent(view, event, nullptr);
         }
         requestFrame();
@@ -375,6 +391,12 @@ private:
     void claim() {
         if (!mounted_ || !enabled_ || !wantsFocus_ || size_.width <= 0 || size_.height <= 0) return;
         wantsFocus_ = !focus_->getFocusDelegate()->requestFocus(view_, nullptr, nullptr, nullptr);
+        syncFocus(now());
+        if (diagnostics_) {
+            using namespace apmf::log_levels;
+            APMF_LOG(VelaControlsLogger, INFO) << "controls claim part=" << static_cast<int>(part_)
+                << " accepted=" << !wantsFocus_ << " focused=" << focused_;
+        }
     }
 
     void paintShown() {
@@ -408,7 +430,7 @@ private:
     View<IViewContext> context_;
     Size size_{};
     bool enabled_ = true, shown_ = false, mounted_ = false, frameRequested_ = false,
-         wantsFocus_ = false, pointerDown_ = false;
+         wantsFocus_ = false, pointerDown_ = false, diagnostics_ = false, focused_ = false;
 };
 
 struct ControlsManager : ApmfBase<ControlsManager, IViewManager, ILayoutDelegate, IContextDelegate,
@@ -430,6 +452,7 @@ struct ControlsManager : ApmfBase<ControlsManager, IViewManager, ILayoutDelegate
         props->boolPropWithDefault("controlsPreferred", false);
         props->boolPropWithDefault("controlsEnabled", true);
         props->boolPropWithDefault("controlsShown", false);
+        props->boolPropWithDefault("controlsDiagnostics", false);
         return props->build();
     }
 

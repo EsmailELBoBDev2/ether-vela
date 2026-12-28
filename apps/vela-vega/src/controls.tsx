@@ -10,8 +10,9 @@ import type {
 import { subscribeVegaControlsClock } from '../../../modules/vela-player/src/vega/controls-clock';
 import { sendSurfaceCommand } from './surface-artwork';
 import { hasVegaSurface } from './surface-availability';
+import { config } from './config';
 
-type Common = { controlsRtl: boolean; controlsPreferred?: boolean; controlsEnabled?: boolean };
+type Common = { controlsRtl: boolean; controlsPreferred?: boolean; controlsEnabled?: boolean; controlsDiagnostics?: boolean };
 type TimelineWire = Omit<NativePlayerControlsProps, 'model' | 'preferred' | 'enabled' | 'diagnostics' | 'nextUp' | 'preview'> &
   Common & { controlsModel: string; controlsPreview: string; nextFocusUp?: number };
 type ButtonWire = Omit<NativeControlsButtonProps, 'model' | 'preferred' | 'diagnostics' | 'nextForward'> &
@@ -37,7 +38,7 @@ function surface<P extends object>(name: string, attributes: string[], names: [s
   return name as unknown as ComponentType<P & RefAttributes<View>>;
 }
 
-const common = ['controlsModel', 'controlsRtl', 'controlsEnabled', 'controlsPreferred'];
+const common = ['controlsModel', 'controlsRtl', 'controlsEnabled', 'controlsPreferred', 'controlsDiagnostics'];
 const Timeline = surface<TimelineWire>('VelaTimeline', [...common, 'controlsPreview', 'nextFocusUp'], [
   ['controlsCommit', 'onCommit'], ['controlsPreview', 'onPreview'], ['controlsFocus', 'onTimelineFocus'],
 ]);
@@ -59,7 +60,7 @@ function adjust(ref: React.RefObject<View | null>, event: Action) {
 }
 
 export const NativePlayerControls = Timeline && forwardRef<View, NativePlayerControlsProps>(function NativeTimeline({
-  model, preferred, enabled, preview, nextUp, diagnostics: _diagnostics, onTimelineFocus, onAccessibilityAction, ...props
+  model, preferred, enabled, preview, nextUp, diagnostics, onTimelineFocus, onAccessibilityAction, ...props
 }, forwarded) {
   const ref = useRef<View>(null);
   useImperativeHandle(forwarded, () => Object.assign(ref.current!, {
@@ -79,6 +80,7 @@ export const NativePlayerControls = Timeline && forwardRef<View, NativePlayerCon
   const shown = layer?.shown !== false;
   return <Timeline {...props} ref={ref}
     controlsModel={payload} controlsRtl={I18nManager.isRTL} controlsPreview={preview ?? ''}
+    controlsDiagnostics={config.guideDiagnostics || diagnostics}
     controlsPreferred={preferred && shown} controlsEnabled={enabled && shown}
     nextFocusUp={nextUp} focusable={enabled && shown} accessible={shown} accessibilityRole="adjustable"
     accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
@@ -92,7 +94,7 @@ export const NativePlayerControls = Timeline && forwardRef<View, NativePlayerCon
 type ButtonHandle = View & { focusControl(): void };
 const VegaButton = Button &&
   forwardRef<ButtonHandle, NativeControlsButtonProps>(function NativeButton({
-    model, preferred, nextForward, diagnostics: _diagnostics, onControlFocus, onAccessibilityTap, ...props
+    model, preferred, nextForward, diagnostics, onControlFocus, onAccessibilityTap, ...props
   }, forwarded) {
     const ref = useRef<View>(null);
     const layer = useContext(FocusLayer);
@@ -103,6 +105,7 @@ const VegaButton = Button &&
     if (!Button) return null;
     const shown = layer?.shown !== false;
     return <Button {...props} ref={ref} controlsRtl={I18nManager.isRTL}
+      controlsDiagnostics={config.guideDiagnostics || diagnostics}
       controlsModel={payload} controlsPreferred={preferred && shown} controlsEnabled={!model.disabled && shown}
       nextFocusForward={nextForward} accessible={shown} focusable={!model.disabled && shown} accessibilityRole="button"
       accessibilityState={{ disabled: model.disabled, selected: model.selected }}
@@ -124,6 +127,7 @@ export const NativeControlsVolume = Volume && Object.assign(memo(function Native
   const payload = useMemo(() => JSON.stringify({ level, label, track, knob, trackColor, ink }), [level, label, track, knob, trackColor, ink]);
   if (!Volume) return null;
   return <Volume {...props} ref={ref} controlsRtl={I18nManager.isRTL} controlsModel={payload}
+    controlsDiagnostics={config.guideDiagnostics}
     controlsEnabled={shown} accessible={shown} focusable={shown} accessibilityRole="adjustable"
     accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
     onAccessibilityAction={onAccessibilityAction ?? (event => adjust(ref, event))} />;
