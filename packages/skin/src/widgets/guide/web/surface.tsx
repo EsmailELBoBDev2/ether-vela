@@ -593,7 +593,9 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
       if (engine.setCommand(props.command)) {
         if (!props.command.retainPosition) nativeScroll = false;
         focusRequest = props.command.focus;
-        if (focusRequest) focusRail = false;
+        // A retained opening command may arrive after the viewer has already
+        // entered the rail. Keep the lane while a grid button holds focus.
+        if (focusRequest && (!props.command.retainPosition || !activeButton())) focusRail = false;
         if (focusRequest || props.command.serial > 0 && !props.command.retainPosition) selectionPending = true;
       }
       if (props.diagnostics) {

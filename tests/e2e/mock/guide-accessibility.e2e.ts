@@ -1,6 +1,7 @@
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 import { runningBrowserPage } from '../muted-browser';
+import { waitForLaunchDismissal } from './launch-controls';
 import { signInMockViewer } from './sign-in';
 
 for (const direction of ['ltr', 'rtl'] as const) {
@@ -12,7 +13,9 @@ for (const direction of ['ltr', 'rtl'] as const) {
     await app.open('/vela/live');
     const grid = page.locator('.vela-guide-canvas-scroll');
     await grid.getByTestId('guide-rail-channel-1').waitFor({ timeout: 10_000 });
+    await waitForLaunchDismissal(screen);
     await page.evaluate(dir => { document.documentElement.dir = dir; }, direction);
+    await expect.poll(() => grid.getAttribute('dir')).toBe(direction);
     const firstProgramme = grid.locator('[data-testid^="guide-programme-channel-1|"]').first();
     await firstProgramme.focus({ timeout: 10_000 });
     const navigation = page.getByRole('link', { name: 'Live TV', exact: true });
