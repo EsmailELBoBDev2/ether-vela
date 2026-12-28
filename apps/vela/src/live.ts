@@ -3,10 +3,19 @@
 // the watch route with `kind=channel`.
 import { router } from './router';
 import { useEffect, useState } from 'react';
+import { Platform } from 'react-native';
+import { requireOptionalNativeModule } from 'expo-modules-core';
 import { viewerGuideView, type ArchiveRange, type Vela as Store } from '@vela/core';
 import { sampleUIFrames } from '@vela/player';
 import { LiveController, liveSource } from '@vela/skin/src/widgets/guide';
 import { preferences } from './data/preferences';
+
+const openingLineup = Platform.OS === 'ios' ? requireOptionalNativeModule<{
+  readOpeningLineup?(): string | null;
+  writeOpeningLineup?(value: string): void;
+  readScopedOpeningLineup?(scope: string): string | null;
+  writeScopedOpeningLineup?(scope: string, value: string): void;
+}>('VelaGuide') : null;
 
 // A player action updates the current route. Each request can start a fresh session even when it
 // names the same programme again after Go live.
@@ -59,6 +68,13 @@ export function useLiveController(store: Store, session: number | null, offered?
           images: access.images,
           previewMode: access.previewMode,
           memory: preferences,
+          ...(openingLineup ? { openingMemory: {
+            read: () => openingLineup.readScopedOpeningLineup?.(access.scope) ?? openingLineup.readOpeningLineup?.() ?? null,
+            write: (value: string) => {
+              if (openingLineup.writeScopedOpeningLineup) openingLineup.writeScopedOpeningLineup(access.scope, value);
+              else openingLineup.writeOpeningLineup?.(value);
+            },
+          } } : {}),
           guideView: viewerGuideView(store.getState()),
           onGuideView: change => store.guideViews.remember(change),
           openWatch,

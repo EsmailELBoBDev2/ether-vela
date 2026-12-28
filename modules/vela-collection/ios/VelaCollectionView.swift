@@ -325,7 +325,7 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
         layered ? outer.visibleCells.compactMap { ($0 as? ShelfCell)?.rail } : [single]
     }
 
-    private func reveal(_ position: CollectionPosition, takeFocus: Bool, align: Bool = false) {
+    private func reveal(_ position: CollectionPosition, takeFocus: Bool, align: Bool = false, animate: Bool = false) {
         guard let model, let ordinal = laneIndices[position.lane], position.index >= 0,
               position.index < model.lanes[ordinal].total else { return }
         if layered {
@@ -335,7 +335,7 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
                align || !outer.bounds.contains(attributes.frame) {
                 let frame = attributes.frame
                 let target = align ? frame.minY : min(max(outer.contentOffset.y, frame.maxY - outer.bounds.height), frame.minY)
-                scroll(outer, y: target)
+                scroll(outer, y: target, animate: animate)
                 outer.layoutIfNeeded()
             }
         }
@@ -348,11 +348,11 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
                 let frame = attributes.frame
                 let target = align ? (model.rtl ? frame.maxX - rail.bounds.width : frame.minX)
                     : min(max(rail.contentOffset.x, frame.maxX - rail.bounds.width), frame.minX)
-                scroll(rail, x: target)
+                scroll(rail, x: target, animate: animate)
             } else {
                 let frame = attributes.frame
                 let y = min(max(rail.contentOffset.y, frame.maxY - rail.bounds.height), frame.minY)
-                scroll(rail, y: align ? frame.minY : y)
+                scroll(rail, y: align ? frame.minY : y, animate: animate)
             }
             rail.layoutIfNeeded()
         }
@@ -365,10 +365,18 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
         scheduleRange()
     }
 
-    private func scroll(_ view: UICollectionView, x: CGFloat? = nil, y: CGFloat? = nil) {
+    private func scroll(_ view: UICollectionView, x: CGFloat? = nil, y: CGFloat? = nil, animate: Bool = false) {
         let offset = CGPoint(x: x.map { min(max(0, $0), max(0, view.contentSize.width - view.bounds.width)) } ?? view.contentOffset.x,
                              y: y.map { min(max(0, $0), max(0, view.contentSize.height - view.bounds.height)) } ?? view.contentOffset.y)
-        if offset != view.contentOffset { view.setContentOffset(offset, animated: false) }
+        guard offset != view.contentOffset else { return }
+        if animate && model?.reduceMotion != true && !UIAccessibility.isReduceMotionEnabled {
+            UIView.animate(withDuration: 0.24, delay: 0,
+                           options: [.allowUserInteraction, .beginFromCurrentState, .curveEaseOut]) {
+                view.contentOffset = offset
+            }
+        } else {
+            view.setContentOffset(offset, animated: false)
+        }
     }
 
     func card(_ position: CollectionPosition) -> CollectionCard? { cards[position.lane]?[position.index] }
@@ -556,7 +564,7 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
         let previous = UIFocusSystem.focusSystem(for: self)?.focusedItem as? UIView
         DispatchQueue.main.async { [weak self, weak previous] in
             guard let self, self.model?.generation == generation, previous?.isFocused != false else { return }
-            self.reveal(position, takeFocus: true)
+            self.reveal(position, takeFocus: true, animate: true)
         }
     }
 

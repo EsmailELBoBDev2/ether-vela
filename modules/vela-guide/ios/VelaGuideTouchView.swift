@@ -406,7 +406,11 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             slots.append(slot)
         }
         let first = firstRow, end = min(channels.count, rowAt(scroll.contentOffset.y + scroll.bounds.height) + 2)
-        for (i, slot) in slots.enumerated() where i >= visible || !(first..<end).contains(slot.index) { slot.hide() }
+        // Rotation can change the modulo used to assign slots even when the
+        // same channel remains visible. Retire its old slot before redrawing.
+        for (i, slot) in slots.enumerated() where !(first..<end).contains(slot.index) || i != slot.index % visible {
+            slot.hide()
+        }
         let offset = scroll.contentOffset
         for index in first..<end {
             let slot = slots[index % visible], channel = channels[index]

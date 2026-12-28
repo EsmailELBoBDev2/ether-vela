@@ -2,10 +2,32 @@ import ExpoModulesCore
 import UIKit
 import React
 
+private let openingKey = "vela.guide.opening-lineup"
+private let recentOpeningScopes = "vela.guide.recent-opening-scopes"
+
 public final class VelaGuideModule: Module {
     public func definition() -> ModuleDefinition {
         Name("VelaGuide")
         Function("writeGuideTrace") { (line: String) in GuideNativeDiagnostics.trace(line) }
+        Function("readOpeningLineup") { UserDefaults.standard.string(forKey: openingKey) }
+        Function("writeOpeningLineup") { (value: String) in
+            guard value.utf8.count <= 64 * 1024 else { return }
+            UserDefaults.standard.set(value, forKey: openingKey)
+        }
+        Function("readScopedOpeningLineup") { (scope: String) -> String? in
+            guard scope.utf8.count <= 512 else { return nil }
+            return UserDefaults.standard.string(forKey: "\(openingKey).viewer.\(scope)")
+        }
+        Function("writeScopedOpeningLineup") { (scope: String, value: String) in
+            guard scope.utf8.count <= 512, value.utf8.count <= 64 * 1024 else { return }
+            let storage = UserDefaults.standard
+            let recent = storage.stringArray(forKey: recentOpeningScopes) ?? []
+            storage.set(value, forKey: "\(openingKey).viewer.\(scope)")
+            guard recent.last != scope else { return }
+            let scopes = recent.filter { $0 != scope } + [scope]
+            for expired in scopes.dropLast(4) { storage.removeObject(forKey: "\(openingKey).viewer.\(expired)") }
+            storage.set(Array(scopes.suffix(4)), forKey: recentOpeningScopes)
+        }
         View(VelaGuideRowView.self) {
             Events("onFocusProgramme", "onPressProgramme")
             Prop("drawing") { (view: VelaGuideRowView, drawing: [String: Any]) in view.drawRow(drawing) }
@@ -212,7 +234,7 @@ final class VelaGuideRowView: ExpoView {
         }
     }
 
-    func drawRow(_ raw: [String: Any], scale: CGFloat? = nil) {
+    func drawRow(_ raw: [String: Any], scale: CGFloat? = nil, showsPendingFrame: Bool = false) {
         generation += 1
         let token = generation
         work?.cancel()
@@ -235,11 +257,12 @@ final class VelaGuideRowView: ExpoView {
         let detailFont = guideFont(raw["font"] as? String, size: detailSize, weight: "400")
         let displayScale = max(1, scale ?? window?.screen.scale ?? 2)
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        backgroundColor = colors["background"] ?? guideInitialBackground
+        backgroundColor = showsPendingFrame ? .clear : colors["background"] ?? guideInitialBackground
+        lifted.backgroundColor = showsPendingFrame ? (colors["background"] ?? guideInitialBackground).cgColor : nil
         // withAlphaComponent(0.5) used to turn the skin's 4.5% white tint into
         // 50% white every time a bitmap was replaced. Placeholders are opaque surface.
         if !retainPicture { picture.contents = nil }
-        picture.backgroundColor = (colors["surface"] ?? guideInitialSurface).cgColor
+        picture.backgroundColor = (showsPendingFrame ? UIColor.clear : colors["surface"] ?? guideInitialSurface).cgColor
         picture.frame = CGRect(x: 0, y: 0, width: width, height: height)
         if !retainPicture {
             for entry in labelPool { entry.clip.isHidden = true; entry.text.contents = nil }
@@ -254,8 +277,10 @@ final class VelaGuideRowView: ExpoView {
         let job = DispatchWorkItem { [weak self] in
             let format = UIGraphicsImageRendererFormat(); format.scale = displayScale; format.opaque = false; format.preferredRange = .standard
             let image = UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image { ctx in
-                (colors["background"] ?? guideInitialBackground).setFill()
-                ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+                if !showsPendingFrame {
+                    (colors["background"] ?? guideInitialBackground).setFill()
+                    ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+                }
                 (colors["edge"] ?? .clear).setFill()
                 ctx.fill(CGRect(x: 0, y: height - 1, width: width, height: 1))
                 for cell in nextCells {

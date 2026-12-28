@@ -25,7 +25,7 @@ function createSurface(nodes: Nodes, read: () => NativeGuideProps) {
   let disposed = false, dirty = true, focusRequest = false, restoringFocus = false;
   let frame = 0, frameAt = 0, ratio = 1, scrollAt = -Infinity, windowAt = -Infinity;
   let windowKey = '', selectionKey = '', left = 0, scrollTop = 0;
-  let selectionPending = false;
+  let selectionPending = false, firstKeyFrame = false;
   let held: string | undefined;
   let motion = false;
   let nativeScroll = false;
@@ -97,9 +97,10 @@ function createSurface(nodes: Nodes, read: () => NativeGuideProps) {
   }
 
   function setParked(node: HTMLButtonElement, parked: boolean) {
-    node.tabIndex = parked ? -1 : 0;
-    if (parked) node.setAttribute('aria-hidden', 'true');
-    else node.removeAttribute('aria-hidden');
+    const tabIndex = parked ? -1 : 0;
+    if (node.tabIndex !== tabIndex) node.tabIndex = tabIndex;
+    if (parked && !node.hasAttribute('aria-hidden')) node.setAttribute('aria-hidden', 'true');
+    if (!parked && node.hasAttribute('aria-hidden')) node.removeAttribute('aria-hidden');
   }
 
   function activeButton() {
@@ -284,15 +285,17 @@ function createSurface(nodes: Nodes, read: () => NativeGuideProps) {
     frameAt = now;
     const moving = engine.moving || now - scrollAt < REST_WINDOW;
     const wasMoving = motion;
+    const firstPicture = firstKeyFrame && !focusRequest;
+    firstKeyFrame = false;
     // Park the native scroll layer during canvas-driven motion. Moving it
     // alongside the canvas makes the browser composite two scrolling layers.
-    if (!moving || focusRequest) moveScroller();
+    if ((!moving && !firstPicture) || focusRequest) moveScroller();
     const changed = x !== engine.x || y !== engine.y;
     const repaint = dirty || changed || index !== engine.index || minute !== engine.minute;
     if (repaint) {
       const diagnostics = read().diagnostics;
       const began = diagnostics ? view.performance.now() : 0;
-      const painted = painter.paint(engine, ratio);
+      const painted = painter.paint(engine, ratio, firstPicture);
       if (painted && diagnostics) {
         const moved = engine.x !== paintedX || engine.y !== paintedY;
         paintedX = engine.x; paintedY = engine.y;
@@ -311,6 +314,12 @@ function createSurface(nodes: Nodes, read: () => NativeGuideProps) {
         if (metrics.samples.length >= 1800) metrics.samples.splice(0, 600);
         metrics.samples.push({ at, changed: moved, pendingRows, blankRows, paintMs: at - began });
       }
+    }
+    if (firstPicture) {
+      // Submit the first changed picture before moving the hit targets or
+      // running the selection callback. A release can arrive before this draw.
+      schedule();
+      return;
     }
     setMotion(moving);
     if (((repaint || wasMoving) && !moving) || focusRequest) syncButtons();
@@ -368,9 +377,9 @@ function createSurface(nodes: Nodes, read: () => NativeGuideProps) {
     nativeScroll = false;
     const now = view.performance.now();
     if (read().diagnostics) { metrics.lastInput = now; metrics.lastKey = key; }
+    firstKeyFrame = !motion;
     engine.keyDown(key as Direction, now);
     selectionPending = true;
-    setMotion(true);
     invalidate();
   }
 

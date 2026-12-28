@@ -264,12 +264,18 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     private struct Window: Equatable {
         let first: Int, last: Int, from: CGFloat, to: CGFloat
         let requestedMinute: CGFloat?
+        let drive: Drive?
     }
+    private enum Drive: String { case left, right }
     private var lastWindow: Window?, serial = -1
     private var requestedMinute: CGFloat?
     private var loadedTime: [Range<CGFloat>]?
     private var lastWindowTime: CFTimeInterval = 0
     private var windowWork: DispatchWorkItem?
+    private var drive: Drive?
+    private var driveUntil: CFTimeInterval = 0
+    private var driveWork: DispatchWorkItem?
+    private var lastScrollOffset = CGPoint.zero
     private struct LineupAnchor {
         let channel: String?
         let inset: CGFloat
@@ -360,6 +366,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             nativeDiagnostics.stop()
             openingFallback?.cancel(); openingFallback = nil
             windowWork?.cancel(); windowWork = nil
+            resetDrive()
             focusedWindowWork?.cancel(); focusedWindowWork = nil; pendingProgramme = nil
         }
     }
@@ -407,6 +414,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             reportWindow()
         } else {
             windowWork?.cancel(); windowWork = nil
+            resetDrive()
             focusedWindowWork?.cancel(); focusedWindowWork = nil; pendingProgramme = nil
             nativeDiagnostics.stop()
         }
@@ -444,6 +452,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         channels = lineup.channels; channelIndices = lineup.indices
         latestData = nil; dataWork?.cancel(); dataWork = nil
         lastMotion = 0; lastHorizontalMotion = 0; lastWindow = nil; pendingProgramme = nil; requestedMinute = nil
+        resetDrive()
         previousCells.removeAll(); cacheOrder.removeAll()
         layout.rows.removeAll(); layout.rowCount = channels.count
         target = id.flatMap { channelIndices[$0] }.map { path(section: $0, minute: focusMinute) }
@@ -753,13 +762,17 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     private func queueHorizontalMove(from path: IndexPath, step: Int) {
         guard !horizontalMoveQueued else { return }
         lastHorizontalMotion = CACurrentMediaTime()
+        trackDrive(step > 0 ? .right : .left)
         horizontalMoveQueued = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.horizontalMoveQueued = false
             guard self.enabled, self.lineupAnchor == nil,
-                  self.collection.cellForItem(at: path)?.isFocused == true,
-                  let item = self.layout.horizontalNeighbour(of: path, step: step) else { return }
+                  self.collection.cellForItem(at: path)?.isFocused == true else { return }
+            guard let item = self.layout.horizontalNeighbour(of: path, step: step) else {
+                self.reportWindow()
+                return
+            }
             let minute = Int(ceil(item.minute))
             guard minute >= 0, minute < Int(ceil(self.layout.minutes)) else { return }
             guard self.timeLoaded(CGFloat(minute)) else {
@@ -777,6 +790,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     }
 
     private func followHorizontal(_ path: IndexPath, step: Int, animated: Bool = false) {
+        trackDrive(step > 0 ? .right : .left)
         let width = collection.bounds.width
         let offset = collection.contentOffset
         let x = CGFloat(path.item) * layout.scale
@@ -834,6 +848,10 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     }
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         lastMotion = CACurrentMediaTime()
+        let offset = scrollView.contentOffset
+        let verticalDelta = offset.y - lastScrollOffset.y
+        lastScrollOffset = offset
+        if drive != nil, abs(verticalDelta) > 1 { resetDrive() }
         probeFrames()
         updateChrome(); reportWindow()
         guard diagnostics else { return }
@@ -850,13 +868,34 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         }
         settleWork = work; DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: work)
     }
+    private func trackDrive(_ next: Drive) {
+        drive = next
+        driveUntil = CACurrentMediaTime() + 0.45
+        if driveWork == nil { scheduleDriveRest() }
+    }
+    private func resetDrive() {
+        driveWork?.cancel(); driveWork = nil
+        drive = nil
+        lastScrollOffset = collection.contentOffset
+    }
+    private func scheduleDriveRest() {
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.driveWork = nil
+            if CACurrentMediaTime() < self.driveUntil { self.scheduleDriveRest(); return }
+            self.drive = nil
+            self.reportWindow()
+        }
+        driveWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, driveUntil - CACurrentMediaTime()), execute: work)
+    }
     private func reportWindow() {
         guard enabled, hasPosition, lineupAnchor == nil, window != nil, collection.bounds.width > 0, !channels.isEmpty else { return }
         let first = max(0, Int(collection.contentOffset.y / layout.row / 4) * 4)
         let last = min(channels.count, first + Int(ceil(collection.bounds.height / layout.row)) + 4)
         let from = max(0, floor(collection.contentOffset.x / layout.scale / 30) * 30)
         let to = min(layout.minutes, ceil((collection.contentOffset.x + collection.bounds.width) / layout.scale / 30) * 30)
-        let next = Window(first: first, last: last, from: from, to: to, requestedMinute: requestedMinute)
+        let next = Window(first: first, last: last, from: from, to: to, requestedMinute: requestedMinute, drive: drive)
         guard next != lastWindow else { return }
         let time = CACurrentMediaTime()
         if time - lastWindowTime >= 0.1 {
@@ -864,6 +903,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             lastWindow = next; lastWindowTime = time
             let channel = channels.indices.contains(first) ? channels[first]["id"] as? String ?? "" : ""
             var event: [String: Any] = ["first": first, "last": last, "from": from, "to": to, "channel": channel]
+            if let drive { event["drive"] = drive.rawValue }
             if let requestedMinute { event["requestedMinute"] = requestedMinute }
             onWindow(event)
         } else if windowWork == nil {
@@ -880,6 +920,11 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         let presentedX = collection.layer.presentation()?.bounds.minX ?? offset.x
         let visibleLeft = min(offset.x, presentedX)
         let visibleRight = max(offset.x, presentedX) + size.width
+        // Keep pending row frames underneath the part of the viewport that
+        // can still be presented when repeated focus steps retarget the glide.
+        let horizontalGlide = CACurrentMediaTime() - lastHorizontalGlide < 0.45
+        let pendingLeft = horizontalGlide ? max(0, visibleLeft - size.width) : visibleLeft
+        let pendingRight = horizontalGlide ? visibleRight + size.width : visibleRight
         CATransaction.begin(); CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         let count = Int(ceil(size.height / layout.row)) + 2
@@ -922,7 +967,8 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
                     let next = drawing as NSDictionary
                     if paint.drawing != next {
                         paint.drawing = next
-                        paint.view.drawRow(drawing, scale: collection.traitCollection.displayScale)
+                        // Keep the native row frame visible behind holes in a partial listing window.
+                        paint.view.drawRow(drawing, scale: collection.traitCollection.displayScale, showsPendingFrame: true)
                     }
                     let x = (drawing["originX"] as? NSNumber)?.doubleValue ?? 0
                     let width = (drawing["width"] as? NSNumber)?.doubleValue ?? 1
@@ -938,8 +984,8 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             paint.placeholder.isHidden = false
             paint.placeholder.backgroundColor = placeholderColor
             paint.placeholder.borderColor = placeholderBorder
-            paint.placeholder.frame = CGRect(x: visibleLeft + 2, y: CGFloat(index) * layout.row + 5,
-                width: max(2, visibleRight - visibleLeft - 4), height: max(1, layout.row - 11))
+            paint.placeholder.frame = CGRect(x: pendingLeft + 2, y: CGFloat(index) * layout.row + 5,
+                width: max(2, pendingRight - pendingLeft - 4), height: max(1, layout.row - 11))
             // This label belongs to the visible viewport even between listings windows.
             if paint.watch.text != nil {
                 paint.watch.isHidden = false

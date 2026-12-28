@@ -255,6 +255,19 @@ class OpeningLineup {
 
 type LineupEntry = { at: number; value: Promise<Channel[]>; last?: Channel[]; opening?: OpeningLineup; read?: object; dirty?: boolean };
 const channelCache = new Map<string, LineupEntry>();
+
+/** Keep only a small screenful of channel metadata around a previously focused row. */
+export function guideOpeningRows(scope: string, anchor: string, group?: string): Channel[] | undefined {
+  const channels = channelCache.get(scope)?.last;
+  if (!channels) return undefined;
+  const lineup = guideLineup(channels);
+  const index = lineup.index.get(anchor);
+  if (!group && index === undefined) return undefined;
+  const rows = group ? lineup.ordered.filter(channel => channel.group === group) : lineup.ordered;
+  const position = group ? Math.max(0, rows.findIndex(channel => channel.id === anchor)) : index ?? 0;
+  const start = Math.max(0, Math.min(position - 8, rows.length - 30));
+  return rows.length ? rows.slice(start, start + 30) : undefined;
+}
 function channelMetadata(api: GuideApi, scope: string, now: number, read?: object): Promise<Channel[]> {
   const hit = channelCache.get(scope);
   if (hit && !hit.dirty && (!read || hit.read === read)) return hit.value;
@@ -286,6 +299,14 @@ function channelMetadata(api: GuideApi, scope: string, now: number, read?: objec
 async function openingLineup(api: GuideApi, scope: string, now: number, needs: string[], read?: object): Promise<Channel[]> {
   const whole = channelMetadata(api, scope, now, read);
   return channelCache.get(scope)?.opening?.read(whole, needs) ?? whole;
+}
+
+function cachedOpeningLineup(api: GuideApi, scope: string, now: number, rows: Channel[], read?: object): Promise<Channel[]> {
+  const whole = channelMetadata(api, scope, now, read);
+  // The partial projection can finish first. The controller requests the whole
+  // lineup again after publishing it and shares this already running read.
+  if (!channelCache.get(scope)?.last) void whole.catch(() => {});
+  return channelCache.get(scope)?.last ? whole : Promise.resolve(rows);
 }
 
 const midnightCache = new Map<string, number>();
@@ -419,6 +440,8 @@ export interface GuideReadOptions {
   initialLineup?: boolean;
   /** Open on the lineup's first page when it holds these channels; the model then says `partialLineup`. */
   opening?: string[];
+  /** App-local metadata from the previous visit. Fresh listings and the whole lineup still come from the server. */
+  openingRows?: Channel[];
   /** A held viewport only projects its requested rows. Other rows remain in the listings cache. */
   projectRequestedChannels?: boolean;
 }
@@ -467,7 +490,10 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
   const from = range ? Math.max(start, start + Math.floor(range.from / 30) * 30 * MINUTE) : start;
   const until = range ? Math.min(end, start + Math.ceil(range.to / 30) * 30 * MINUTE) : end;
   // All windows in this projection use the same lineup, even if pagination finishes while listings load.
-  const opening = options?.opening && {
+  const opening = options?.openingRows ? {
+    channels: await cachedOpeningLineup(api, scope, now, options.openingRows, options.revalidate),
+    anchor: options.opening?.[0],
+  } : options?.opening && {
     channels: await openingLineup(api, scope, now, options.opening, options.revalidate),
     anchor: options.opening[0],
   };
@@ -497,7 +523,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
     .map(window => ({ ...window, until: Math.min(window.until, currentLimit) }))
     .filter(window => window.from < window.until);
   const currentParts = !range && day === 0 ? [window] : await Promise.all(currentWindows.map(w => listings(api, scope, w.from, w.until, readAt, channelIds, options?.revalidate, options?.initialLineup, opening)));
-  const partialLineup = !!options?.opening && window.channels !== channelCache.get(scope)?.last;
+  const partialLineup = !!opening && window.channels !== channelCache.get(scope)?.last;
   const current = { programmes: currentParts.flatMap(programmesForProjection), retryAt: Math.min(...currentParts.map(part => part.retryAt ?? Infinity)) };
   const coverageEnd = !range && day === 0 ? end : currentWindows.at(-1)?.until ?? now;
   const grouped = group(window.programmes.filter(p => times(p).from < end && times(p).until > start));
