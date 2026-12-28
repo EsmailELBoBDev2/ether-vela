@@ -13,7 +13,7 @@ import { PageHeaderBottom, usePageTop } from '../../page-header';
 import { memo, useMemo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, View, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useDerivedValue, useSharedValue, withTiming } from 'react-native-reanimated';
-import { msg, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
+import { guideModelTrace, msg, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
 import { HostContext, useHost, type WidgetProps } from '../../host';
 import { isTvFocus } from '../../tv-focus';
 import type { LiveController, LiveView } from './controller';
@@ -80,6 +80,9 @@ export function Guide({ active = true, ...props }: GuideProps) {
 }
 
 function GuideContent({ active, ...props }: GuideProps & { active: boolean }) {
+  useLayoutEffect(() => {
+    if (active) guideModelTrace('route shown');
+  }, [active]);
   const look = useGuideLook();
   const live = useLiveContext();
   const current = useLiveView(active);

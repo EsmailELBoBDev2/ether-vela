@@ -1,5 +1,6 @@
 import { VelaError } from '../adapter/errors';
 import type { Page } from '../wire';
+import { guideModelTrace } from './diagnostics';
 
 async function readPages<T>(read: (cursor?: string) => Promise<Page<T>>, first?: (items: T[]) => void): Promise<T[]> {
   const items: T[] = [];
@@ -8,7 +9,7 @@ async function readPages<T>(read: (cursor?: string) => Promise<Page<T>>, first?:
   do {
     const started = performance.now();
     const page = await read(cursor);
-    if (process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1') console.info('Vela guide model', 'page', page.items.length, Math.round(performance.now() - started));
+    guideModelTrace('page', page.items.length, Math.round(performance.now() - started));
     items.push(...page.items);
     if (page.continuation === 'exhausted') break;
     if (page.continuation === 'unknown') throw new Error('Guide pagination is incomplete');

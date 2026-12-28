@@ -8,6 +8,7 @@ final class GuideNativeDiagnostics {
     private var keys: [TimeInterval] = []
     private var deadline: CFTimeInterval = 0, start: CFTimeInterval = 0, previous: CFTimeInterval = 0
     private var frames = 0, worst: CFTimeInterval = 0
+    private var firstRows: Int?
     private lazy var target = Target(self)
 
     private final class Target: NSObject {
@@ -19,6 +20,13 @@ final class GuideNativeDiagnostics {
     init(surface: String) { self.surface = surface }
     deinit { link?.invalidate() }
 
+    static func trace(_ line: String) {
+        log.notice("\(line, privacy: .public)")
+    }
+    func firstDraw(rows: Int) {
+        firstRows = rows
+        sample()
+    }
     func key(_ timestamp: TimeInterval) {
         keys.append(timestamp)
         sample()
@@ -35,9 +43,14 @@ final class GuideNativeDiagnostics {
     func stop() {
         link?.invalidate(); link = nil
         keys.removeAll(keepingCapacity: true)
+        firstRows = nil
     }
     private func frame(_ display: CADisplayLink) {
         let time = display.timestamp
+        if let firstRows {
+            Self.trace("Vela native \(surface) opening first cells drawn rows=\(firstRows) target=\(display.targetTimestamp)")
+            self.firstRows = nil
+        }
         for key in keys {
             Self.log.notice("Vela native \(self.surface, privacy: .public) key \(key * 1000, privacy: .public) drawn \(display.targetTimestamp * 1000, privacy: .public)")
         }

@@ -3,6 +3,7 @@ import { guideClockSnapshot, trackGuideChannel, trackGuideProgramme } from './gu
 import { readGuideWindow } from './bulk';
 import { guideRetry, guideRetryable } from './retry';
 import { guideWindows } from './window';
+import { guideModelTrace } from './diagnostics';
 import { guideLineup, setGuideRowsBasis } from './guide-rows';
 import { guideProgrammeKey, programmeCatchUp, type ArchiveRange, type CatchUpKind } from './timeshift';
 import { guidePagesExpired, readGuidePages } from './pages';
@@ -225,7 +226,11 @@ function channelMetadata(api: GuideApi, scope: string, now: number, read?: objec
   let first: (channels: Channel[]) => void = () => {};
   const entry = { at: now, last: hit?.last, read, value: Promise.resolve([] as Channel[]),
     first: hit?.last ? undefined : new Promise<Channel[]>(resolve => { first = resolve; }) };
-  entry.value = readLineup(api, channels => first(channels)).then(channels => {
+  entry.value = readLineup(api, channels => {
+    guideModelTrace('first lineup page', channels.length);
+    first(channels);
+  }).then(channels => {
+    guideModelTrace('whole lineup', channels.length);
     const previous = hit?.last;
     entry.last = previous?.length === channels.length && channels.every((channel, index) => channel === previous[index]) ? previous : channels;
     return entry.last;
@@ -434,6 +439,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
     loaded: new Set([...windows[0]?.loaded ?? []].filter(id => (!requested || requested.has(id)) && windows.every(w => w.loaded.has(id)))),
     unavailable: new Set(windows.flatMap(w => [...w.unavailable])),
     retryAt: Math.min(...windows.map(w => w.retryAt ?? Infinity)) };
+  if (opening) guideModelTrace('opening listings', window.loaded.size, window.programmes.length);
   // Mobile now/next and the channel column stay current even while the grid browses another day.
   const currentStart = options?.currentUntil
     ? options.currentUntil - Math.ceil((options.currentUntil - now) / (3 * HOUR)) * 3 * HOUR
@@ -655,7 +661,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
 function guideTiming(phase: string) {
   if (process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS !== '1') return;
   const started = performance.now();
-  return () => console.info('Vela guide model', phase, Math.round((performance.now() - started) * 10) / 10);
+  return () => guideModelTrace(phase, Math.round((performance.now() - started) * 10) / 10);
 }
 
 /**

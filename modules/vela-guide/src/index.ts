@@ -1,12 +1,16 @@
 import { Platform, processColor, useWindowDimensions } from 'react-native';
 import Animated, { useEvent } from 'react-native-reanimated';
-import { requireNativeViewManager } from 'expo-modules-core';
+import { requireNativeModule, requireNativeViewManager } from 'expo-modules-core';
 import { useImage, type ImageRef } from 'expo-image';
 import { createElement, memo, useMemo, type ComponentType } from 'react';
 import type { GuideRowDrawingProps, RowDrawing } from '@vela/skin/src/widgets/guide/drawing';
 
 import type { PagePaintSurface as PagePaintComponent } from '@vela/skin/src/page-paint';
 import type { ViewProps } from 'react-native';
+
+export const writeGuideTrace = Platform.OS === 'ios' && process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'
+  ? requireNativeModule<{ writeGuideTrace(line: string): void }>('VelaGuide').writeGuideTrace
+  : undefined;
 
 const AndroidPagePaint = Platform.OS === 'android' && Platform.isTV
   ? requireNativeViewManager<ViewProps & { paint: string; image: ImageRef | null }>('VelaGuide', 'VelaPagePaintView') : undefined;

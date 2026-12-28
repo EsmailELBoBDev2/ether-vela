@@ -260,7 +260,10 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     private var minuteCapacity = 9 * 25 * 60
     private var target: IndexPath?
     private var focusMinute: CGFloat = -1
-    var diagnostics = false { didSet { layout.diagnostics = diagnostics } }
+    var diagnostics = false { didSet { layout.diagnostics = diagnostics; traceMount() } }
+    private var tracedMount = false
+    private var tracedDraw = false
+    private var traceLineupLayout = false
     private var enabled = true
     private var hasPosition = false
     private var lastMotion: CFTimeInterval = 0
@@ -317,13 +320,18 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     }
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window != nil { setNeedsLayout(); fulfillFocus() }
+        if window != nil { traceMount(); setNeedsLayout(); fulfillFocus() }
         else {
             frameLink?.invalidate(); frameLink = nil
             nativeDiagnostics.stop()
             windowWork?.cancel(); windowWork = nil
             focusedWindowWork?.cancel(); focusedWindowWork = nil; pendingProgramme = nil
         }
+    }
+    private func traceMount() {
+        guard diagnostics, !tracedMount, window != nil else { return }
+        tracedMount = true
+        GuideNativeDiagnostics.trace("Vela native guide opening mounted")
     }
     private func fulfillFocus() {
         guard pendingFocus != nil, window != nil else { return }
@@ -368,6 +376,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         }
     }
     override func layoutSubviews() {
+        let began = CACurrentMediaTime()
         super.layoutSubviews()
         collection.frame = CGRect(x: rail, y: rulerHeight, width: max(0, bounds.width - rail), height: max(0, bounds.height - rulerHeight))
         ruler.frame = CGRect(x: rail, y: 0, width: max(0, bounds.width - rail), height: rulerHeight)
@@ -375,11 +384,16 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         railHost.frame = CGRect(x: 0, y: rulerHeight, width: rail, height: max(0, bounds.height - rulerHeight))
         if let command = pendingCommand, bounds.width > 0 { pendingCommand = nil; navigate(command) }
         updateChrome(); reportWindow(); fulfillFocus()
+        if traceLineupLayout {
+            traceLineupLayout = false
+            GuideNativeDiagnostics.trace("Vela native guide opening layout channels=\(channels.count) ms=\((CACurrentMediaTime() - began) * 1000)")
+        }
     }
     func setLineupJSON(_ json: String) { bridge.setLineup(json) }
     func setDataJSON(_ json: String) { bridge.setData(json) }
 
     private func setChannels(_ lineup: GuideLineup) {
+        let began = CACurrentMediaTime()
         let focused = collection.indexPathsForVisibleItems.first { collection.cellForItem(at: $0)?.isFocused == true }
         let selection = focused ?? target
         let id = selection.flatMap { channels.indices.contains($0.section) ? channels[$0.section]["id"] as? String : nil }
@@ -399,6 +413,11 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         if let target { layout.focusRow = target.section; layout.focusColumn = target.item }
         collection.reloadData(); layout.invalidateGeometry()
         setNeedsLayout()
+        if diagnostics {
+            traceLineupLayout = true
+            nativeDiagnostics.sample()
+            GuideNativeDiagnostics.trace("Vela native guide opening lineup channels=\(channels.count) applyMs=\((CACurrentMediaTime() - began) * 1000)")
+        }
     }
 
     func setData(_ data: [String: Any]) {
@@ -731,6 +750,17 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         }
         for i in paints.indices where !used.contains(i) {
             paints[i].view.isHidden = true; paints[i].watch.isHidden = true
+        }
+        if diagnostics, !tracedDraw, hasPosition, window != nil, collection.bounds.height > 0 {
+            let drawnRows = (first..<min(channels.count, first + count)).filter { index in
+                guard CGFloat(index) * layout.row < collection.bounds.maxY,
+                      let id = channels[index]["id"] as? String else { return false }
+                return programmeDrawings[id]?.isEmpty == false || emptyRows[id] != nil
+            }.count
+            if drawnRows > 0 {
+                tracedDraw = true
+                nativeDiagnostics.firstDraw(rows: drawnRows)
+            }
         }
         let tickCount = Int(ceil(collection.bounds.width / layout.scale / 30)) + 2
         while ticks.count < tickCount { let v = UILabel(); v.font = .systemFont(ofSize: 15, weight: .semibold); v.textColor = .lightGray; ruler.addSubview(v); ticks.append(v) }

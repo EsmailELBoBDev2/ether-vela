@@ -5,6 +5,7 @@ import React
 public final class VelaGuideModule: Module {
     public func definition() -> ModuleDefinition {
         Name("VelaGuide")
+        Function("writeGuideTrace") { (line: String) in GuideNativeDiagnostics.trace(line) }
         View(VelaGuideRowView.self) {
             Events("onFocusProgramme", "onPressProgramme")
             Prop("drawing") { (view: VelaGuideRowView, drawing: [String: Any]) in view.drawRow(drawing) }

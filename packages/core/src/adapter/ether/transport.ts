@@ -5,6 +5,7 @@ import type { Credentials } from '../index';
 import type { UnloadRequest } from '../capabilities';
 import { VelaError } from '../errors';
 import { readEvents, type EventHandler } from '../../protocol/sse';
+import { guideModelTrace } from '../../live/diagnostics';
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 type Token = V.Tokens | null;
@@ -150,7 +151,7 @@ export class EtherTransport {
     if (status === 204) return undefined as T;
     const reading = performance.now();
     const value = await response.json() as T;
-    if (process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1' && path.startsWith('/live/')) console.info('Vela guide model', 'body', Math.round(performance.now() - reading));
+    if (path.startsWith('/live/')) guideModelTrace('body', Math.round(performance.now() - reading));
     if (!options.finishResponse) signal?.throwIfAborted();
     if (!cacheable) return value;
     const headers = response.headers;

@@ -42,7 +42,8 @@ import { PlexProfileDialog, ServersProvider } from '@vela/skin/src/widgets/auth'
 import { LiveProvider, useLiveBindings } from '@vela/skin/src/widgets/guide';
 import { NativeList } from '../../../modules/vela-list/src';
 import { NativeListContext } from '@vela/skin/src/native-list';
-import { GuideRowDrawing, GuideSurface, PagePaintSurface } from '@vela/guide-native';
+import { GuideRowDrawing, GuideSurface, PagePaintSurface, writeGuideTrace } from '@vela/guide-native';
+import { setGuideTraceSink } from '@vela/core';
 import { useBackHeld } from '@vela/skin/src/menu-key';
 import { useDispatcher } from './actions';
 import { adjacentSeasonIds, warmSeasons } from './detail-season';
@@ -168,6 +169,7 @@ const ABOUT_APP = aboutApp();
 const SIGNED_OUT_ROUTES = ['/sign-in', '/connect', '/sign-in-preview'];
 /** Apple TV: the system's in-app search opens Search (system-search.ts). */
 const appleTv = Platform.OS === 'ios' && Platform.isTV;
+if (writeGuideTrace) setGuideTraceSink(writeGuideTrace);
 
 /**
  * The core store belongs to the JavaScript runtime, not to a mount of the app's tree. On Android,
