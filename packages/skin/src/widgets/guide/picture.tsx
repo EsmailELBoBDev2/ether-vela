@@ -42,6 +42,7 @@ function PreviewPictures({ silent }: { silent: boolean }) {
         const active = picture.plan.sessionId === tile.plan?.sessionId && index === pictures.length - 1;
         const plan = active ? tile.plan! : picture.plan;
         return <PictureLayer key={picture.key} active={active} crossfade={!env.still && pictures.length > 1}
+          initiallyVisible={active && live.nativeFirstPicture === true && pictures.length === 1}
           onRevealed={() => {
             if (sequence.current !== picture.key) return;
             displayed.current = picture.key;
@@ -64,10 +65,12 @@ function PreviewPictures({ silent }: { silent: boolean }) {
   );
 }
 
-function PictureLayer({ active, crossfade, onRevealed, children }: {
-  active: boolean; crossfade: boolean; onRevealed(): void; children(reveal: () => void): React.ReactNode;
+function PictureLayer({ active, crossfade, initiallyVisible, onRevealed, children }: {
+  active: boolean; crossfade: boolean; initiallyVisible: boolean; onRevealed(): void; children(reveal: () => void): React.ReactNode;
 }) {
-  const opacity = useRef(new Animated.Value(0)).current;
+  // A fresh native surface can present its own first buffer. An incoming retune still
+  // waits for confirmation before it replaces the previous picture.
+  const opacity = useRef(new Animated.Value(initiallyVisible ? 1 : 0)).current;
   const revealed = useRef(false);
   const [ready, setReady] = useState(false);
   useEffect(() => () => opacity.stopAnimation(), [opacity]);
