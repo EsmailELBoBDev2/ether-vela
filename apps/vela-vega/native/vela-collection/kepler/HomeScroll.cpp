@@ -53,7 +53,7 @@ struct HomeScrollView : ApmfBase<HomeScrollView, IViewDelegate, IViewLifecycleLi
     }
 
     void onMount(View<IView>) {}
-    void onUnmount(View<IView>) { finish(); atEnd_ = false; downHeld_ = false; }
+    void onUnmount(View<IView>) { finish(); downHeld_ = false; }
 
     bool dispatchKeyEvent(View<IView> view, View<IUIKeyEvent> event, View<IEventDelegate> fallback) {
         const auto key = event->getKeyStateEvent();
@@ -62,8 +62,7 @@ struct HomeScrollView : ApmfBase<HomeScrollView, IViewDelegate, IViewLifecycleLi
         // The Vega remote can deliver consecutive DOWN events for one hold.
         const bool repeatDown = pressed && (downHeld_ || key->state() == KeyState::REPEAT);
         downHeld_ = pressed;
-        if (!repeatDown) atEnd_ = false;
-        if (repeatDown && !atEnd_) {
+        if (repeatDown) {
             const auto focused = focus_->getFocusState()->findFocus(view_);
             if (!scroll_ && focused) {
                 for (auto parent = focused->getParent(); parent && parent != view_; parent = parent->getParent()) {
@@ -99,14 +98,14 @@ struct HomeScrollView : ApmfBase<HomeScrollView, IViewDelegate, IViewLifecycleLi
         const auto height = scroll_->getSize().height;
         const auto elapsed = std::min(0.04f, std::chrono::duration<float>(now - lastFrame_).count());
         lastFrame_ = now;
-        if (elapsed <= 0 || scroll_->scrollTo(scroll_->getScrollPosition() + height * 1.1f * elapsed)) {
-            moveFocus(focused, height, now);
-            if (scroll_) context_->requestFrame();
-        } else {
-            moveFocus(focused, height, now);
-            finish();
-            atEnd_ = true;
-        }
+        const float distance = remainder_ + height * 1.1f * elapsed;
+        const int step = static_cast<int>(distance);
+        remainder_ = distance - step;
+        if (step > 0) scroll_->scrollTo(scroll_->getScrollPosition() + step);
+        moveFocus(focused, height, now);
+        // The SDK can return false on a single frame. Keep this hold even at an edge,
+        // so its remaining repeats cannot fall back to individual focus jumps.
+        if (scroll_) context_->requestFrame();
         return true;
     }
 
@@ -144,6 +143,7 @@ private:
         scroll_ = nullptr;
         anchor_ = nullptr;
         next_ = nullptr;
+        remainder_ = 0;
     }
 
     Ptr<IFocusManager> focus_;
@@ -152,7 +152,7 @@ private:
     Ptr<IScrollableView> scroll_;
     Ptr<IView> anchor_, next_;
     Clock::time_point lastRepeat_, lastFrame_, findAfter_;
-    bool atEnd_ = false;
+    float remainder_ = 0;
     bool downHeld_ = false;
 };
 
