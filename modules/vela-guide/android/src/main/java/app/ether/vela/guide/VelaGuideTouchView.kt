@@ -40,7 +40,9 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   private val metrics = GuideMetrics("Vela native guide")
   private val windowGate = GuideEventGate(100)
   private val lineupDecoder = GuideDecoder(::decodeTouchLineup) { pendingLineup = it; applyPending() }
-  private val dataDecoder = GuideDecoder(::decodeTouchData) { pendingData = it; applyPending() }
+  // A slow decoder may always have a newer viewport queued. Apply each completed generation
+  // in order so the rows it prepared can be retained before the finger reaches them.
+  private val dataDecoder = GuideDecoder(::decodeTouchData, applyCompleted = true) { pendingData = it; applyPending() }
   private val groupsDecoder = GuideDecoder(::decodeTouchGroups, ::applyGroups)
   private var groupChoices: GuideTouchGroups? = null
   private var groupJson: String? = null
@@ -58,7 +60,10 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   private var serial = Long.MIN_VALUE
   private var pendingOpeningLeft: Double? = null
   private var lastWindow: GuideWindow? = null
+  private var lastDrive: String? = null
+  private var verticalDrive = "down"
   private var requestedMinute: Int? = null
+  private var horizontalDrive: String? = null
   private var lastRequestedMinute: Int? = null
   private var folded = false
   private var reportedFold = false
@@ -234,7 +239,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
       rows[row.id] = if (!row.unavailable && previous?.loaded == true &&
         (oldWindow || !row.loaded && row.intervals.cells.isEmpty()))
         previous.copy(favourite = row.favourite, group = row.group, progress = row.progress)
-      else retainDrawing(row, previous)
+      else retainDrawing(row, previous, visible)
     }
     if (old?.list != next.list) facts.clear()
     facts.putAll(next.facts)
@@ -269,14 +274,17 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
       row.intervals.cells.filter { it.end > coverage.from && it.start < coverage.to }))
   }
 
-  private fun retainDrawing(row: GuideRow, previous: GuideRow?): GuideRow {
-    if (!row.loaded || row.unavailable || previous?.loaded != true || previous.startsAt != row.startsAt ||
-      previous.to < row.from || previous.from > row.to) return row
-    val from = minOf(row.from, maxOf(previous.from, row.from - 120))
-    val to = maxOf(row.to, minOf(previous.to, row.to + 120))
-    if (from == row.from && to == row.to) return row
-    return row.copy(from = from, to = to, intervals = GuideIntervals(
-      guideTouchRetainCells(previous.intervals.cells, row.intervals.cells, row.from, row.to, from, to)))
+  private fun retainDrawing(row: GuideRow, previous: GuideRow?, visible: GuideTimeRange): GuideRow {
+    if (!row.loaded || row.unavailable || previous?.loaded != true || previous.startsAt != row.startsAt) return row
+    val drawing = GuideTimeRange(row.from, row.to)
+    val old = GuideTimeRange(previous.from, previous.to)
+    val retained = guideTouchRetainedRange(drawing, old, visible)
+    if (retained == drawing) return row
+    if (old.to < drawing.from || old.from > drawing.to) {
+      return previous.copy(favourite = row.favourite, group = row.group, progress = row.progress)
+    }
+    return row.copy(from = retained.from, to = retained.to, intervals = GuideIntervals(
+      guideTouchRetainCells(previous.intervals.cells, row.intervals.cells, row.from, row.to, retained.from, retained.to)))
   }
 
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -342,7 +350,9 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
 
   private fun move(nextX: Double, nextY: Double) {
     x = nextX.coerceIn(0.0, g.maxX)
-    y = nextY.coerceIn(0.0, g.maxY)
+    val offset = nextY.coerceIn(0.0, g.maxY)
+    if (axis == GuideTouchAxis.Vertical && offset != y) verticalDrive = if (offset < y) "up" else "down"
+    y = offset
     val current = data ?: return
     val progress = guideTouchFoldProgress(y, current.phone, current.reduceMotion)
     folded = guideTouchFolded(y, current.phone, folded)
@@ -367,14 +377,17 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
       from = maxOf(from, row.from + shift)
       to = minOf(to, row.to + shift)
     }
+    val retainedWidth = (to - from) * g.scale
     val covered = guideTouchCoveredOffset(x, target, (if (from.isFinite()) from else prepared?.from ?: 0.0) * g.scale,
       (if (to.isFinite()) to else prepared?.to ?: g.minutes) * g.scale, g.timeline)
+    if (nextX != x) horizontalDrive = if (nextX > x) "right" else "left"
     if (pointer >= 0 && nextX != x) {
       val ahead = if (nextX > x) g.timeline else -g.timeline
       requestedMinute = g.requestedMinute(x, (target + ahead).coerceIn(0.0, g.maxX))
     }
     val scale = g.scale.toDouble()
-    val listed = guideTouchListingOffset(x / scale, covered / scale, g.timeline / scale, grid.loadedRanges)
+    val listed = if (from.isFinite() && to.isFinite() && retainedWidth >= g.timeline) covered / scale
+      else guideTouchListingOffset(x / scale, covered / scale, g.timeline / scale, grid.loadedRanges)
     move(listed * scale, y)
   }
 
@@ -450,7 +463,15 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   private fun reportWindow(rest: Boolean) {
     if (!ready || channels.isEmpty()) return
     val window = g.window(x, y)
-    if (window == lastWindow && folded == reportedFold && requestedMinute == lastRequestedMinute) return
+    // Prepare rows before a touch starts. Once it moves, the same bounded batch follows the fling.
+    val drive = when {
+      g.list -> null
+      resting -> "rest"
+      axis == GuideTouchAxis.Vertical -> verticalDrive
+      axis == GuideTouchAxis.Horizontal -> horizontalDrive
+      else -> null
+    }
+    if (window == lastWindow && drive == lastDrive && folded == reportedFold && requestedMinute == lastRequestedMinute) return
     if (!windowGate.take(SystemClock.uptimeMillis(), rest)) {
       if (!windowReportScheduled) {
         windowReportScheduled = true
@@ -461,10 +482,11 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     removeCallbacks(trailingWindow)
     windowReportScheduled = false
     lastWindow = window
+    lastDrive = drive
     reportedFold = folded
     lastRequestedMinute = requestedMinute
     onWindow(mapOf("first" to window.first, "last" to window.last, "from" to window.from, "to" to window.to,
-      "channel" to channels[window.first].id, "folded" to folded, "requestedMinute" to requestedMinute))
+      "channel" to channels[window.first].id, "folded" to folded, "requestedMinute" to requestedMinute, "drive" to drive))
   }
 
   private var windowReportScheduled = false
@@ -485,6 +507,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
         lastRawX = downRawX
         lastRawY = downRawY
         axis = GuideTouchAxis.Pending
+        horizontalDrive = null
         requestedMinute = null
         pendingOpeningLeft = null
         held = false
