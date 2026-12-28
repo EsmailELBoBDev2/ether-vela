@@ -33,7 +33,13 @@ export function liveJoinPosition(session: LiveJoin, at: number, targetSeconds: n
  * or it can start at the far end of the window.
  */
 export function nativeLiveStart(target: number, seekable: Pick<TimeRanges, 'length' | 'start' | 'end'>): number | null {
-  const last = seekable.length - 1;
-  if (last < 0 || seekable.end(last) <= seekable.start(0)) return null;
-  return Math.max(seekable.start(0), Math.min(target, seekable.end(last)));
+  let latest: number | null = null;
+  for (let i = 0; i < seekable.length; i++) {
+    const start = seekable.start(i), end = seekable.end(i);
+    if (start >= end) continue;
+    // A hole has no media to seek to. Join the next range towards live.
+    if (target <= end) return Math.max(start, target);
+    latest = end;
+  }
+  return latest;
 }
