@@ -135,6 +135,7 @@ export class LiveController {
   private guideRange: (GuideRange & { projectRequestedChannels: boolean }) | undefined;
   private guideLookahead: GuideRange | undefined;
   private guideOpenedAt: number | undefined;
+  private openingTuneOrder: readonly string[] | undefined;
   private retainedIds: string[] = [];
   private unavailableTimer: ReturnType<typeof setTimeout> | undefined;
   private recordingListTime: number | undefined;
@@ -767,6 +768,7 @@ export class LiveController {
 
   private invalidateReads(): void {
     this.readEpoch++;
+    this.openingTuneOrder = undefined;
     this.completed.clear();
     this.refusedDays.clear();
   }
@@ -911,10 +913,18 @@ export class LiveController {
           this.scheduleFetch(0);
         }
       } : undefined;
+      const onOpeningLineup = opening && offset === this.day && !this.guide ? (order: readonly string[]) => {
+        if (this.disposed || epoch !== this.readEpoch || this.guide || offset !== this.day ||
+          !this.surfaces.get('guide')?.previews) return;
+        // Use only channels verified by the same opening lineup as the grid.
+        // The server can establish the preview while listings are still loading.
+        this.openingTuneOrder = order;
+        this.updateTile();
+      } : undefined;
       const readDay = (cached: Channel[] | undefined) => loadGuide(this.options.source, offset, this.now, this.options.scope, this.options.images, undefined, ids, range,
         { clock: () => this.timing.now(), revalidate: read, currentUntil: this.clockUntil, archive: this.catchUpOffer.archive,
           archiveDays: this.catchUpOffer.maxDays, initialLineup, opening: cached ? [openingChannel] : opening, openingRows: cached,
-          projectRequestedChannels, onDayBounds, previousHalfHour: Boolean(preceding),
+          onOpeningLineup, projectRequestedChannels, onDayBounds, previousHalfHour: Boolean(preceding),
           separateDays: readingGuide, scheduleRequest: this.scheduleRequest, retain: done && !revalidate ? block : undefined,
         });
       void readDay(openingRows).catch(error => {
@@ -938,6 +948,7 @@ export class LiveController {
           if (!this.blocks.has(this.day)) return;
           this.rebuildTimeline();
           this.load = 'ready';
+          this.openingTuneOrder = undefined;
           this.syncRecordingsWindow();
           this.clockUntil = Math.max(this.clockUntil, model.currentUntil ?? 0);
           if (offset === this.day && this.pendingRead === read) this.pendingRead = undefined;
@@ -1009,6 +1020,10 @@ export class LiveController {
         && error.status === 503 && error.detail.code === 'http_error' && error.retryAfter !== null
         && this.timing.now() + retryDelay <= this.guideOpenedAt + 15000;
       this.load = preparing || gatewayRetry ? 'loading' : 'failed';
+      if (this.load === 'failed') {
+        this.openingTuneOrder = undefined;
+        this.updateTile();
+      }
     }
     this.emit();
   }
@@ -1037,10 +1052,13 @@ export class LiveController {
   }
 
   private updateTile(): void {
-    const ambient = (this.surfaces.get('guide')?.previews ?? 0) > 0 || (this.surfaces.get('home')?.previews ?? 0) > 0;
+    const inGuide = (this.surfaces.get('guide')?.previews ?? 0) > 0;
+    const ambient = inGuide || (this.surfaces.get('home')?.previews ?? 0) > 0;
+    if (!inGuide) this.openingTuneOrder = undefined;
+    const opening = this.load === 'loading' ? this.openingTuneOrder : undefined;
     this.tile.update({
-      open: ambient && this.ambientAllowed && this.visible && this.load === 'ready',
-      order: this.guide?.tuneOrder ?? [],
+      open: ambient && this.ambientAllowed && this.visible && (this.load === 'ready' || Boolean(opening?.length)),
+      order: this.guide?.tuneOrder ?? opening ?? [],
       remembered: this.options.memory.get(this.rememberKey) ?? '',
       quiet: this.quiet,
       canPreview: this.canPreview,

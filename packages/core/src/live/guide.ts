@@ -442,6 +442,8 @@ export interface GuideReadOptions {
   opening?: string[];
   /** App-local metadata from the previous visit. Fresh listings and the whole lineup still come from the server. */
   openingRows?: Channel[];
+  /** The fresh opening lineup is known before the programme windows arrive. */
+  onOpeningLineup?(tuneOrder: readonly string[]): void;
   /** A held viewport only projects its requested rows. Other rows remain in the listings cache. */
   projectRequestedChannels?: boolean;
 }
@@ -497,6 +499,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
     channels: await openingLineup(api, scope, now, options.opening, options.revalidate),
     anchor: options.opening[0],
   };
+  if (opening && !options?.openingRows) options?.onOpeningLineup?.(guideLineup(opening.channels).tuneOrder);
   const requested = !opening && options?.projectRequestedChannels && !options.initialLineup && channelIds?.length
     ? new Set(channelIds) : undefined;
   const readAt = options?.clock?.() ?? now;
