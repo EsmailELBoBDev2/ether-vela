@@ -173,6 +173,7 @@ internal class Media3Engine(
   private var audioFallbackPending = false
   private var released = false
   @Volatile private var videoEnded = false
+  @Volatile private var previewStartup: PreviewStartup? = null
   private val sidecars = SidecarFiles { file -> main.post { sidecarFailed(file) } }
   private val player = ExoPlayer.Builder(context,
     VelaRenderersFactory(context,
@@ -215,7 +216,14 @@ internal class Media3Engine(
     .setTrackSelector(startupSelector ?: selector)
     .setMediaSourceFactory(DefaultMediaSourceFactory(ScopedMediaDataSource.Factory(grant, received,
       bodyTransfer = { spec ->
-        adaptiveVod.item?.let {
+        val startup = previewStartup
+        if (startup != null && !startup.segmentLogged) {
+          MediaBodyTransfer(onFirstByte = {
+            if (startup.firstBytes.size < 24) {
+              startup.firstBytes.putIfAbsent(spec.uri to spec.position, SystemClock.elapsedRealtime())
+            }
+          }) { _, _, _, _ -> }
+        } else adaptiveVod.item?.let {
           it.ladder.initRequested(spec.uri.path)
           it.throughput.open(spec)
         }
@@ -283,6 +291,11 @@ internal class Media3Engine(
 
   private var tracedVideoLoad = false
 
+  private class PreviewStartup(val actionId: String) {
+    val firstBytes = ConcurrentHashMap<Pair<Uri, Long>, Long>()
+    @Volatile var segmentLogged = false
+  }
+
   private fun trace(event: String, vararg facts: Pair<String, Any?>, time: AnalyticsListener.EventTime? = null,
                     atMs: Long = time?.realtimeMs ?: SystemClock.elapsedRealtime()) {
     val source = plan ?: return
@@ -328,6 +341,23 @@ internal class Media3Engine(
     player.addAnalyticsListener(object : AnalyticsListener {
       override fun onVideoDecoderReleased(eventTime: AnalyticsListener.EventTime, decoderName: String) {
         Log.i("vela-media3", "video decoder released decoder=$decoderName positionMs=${eventTime.eventPlaybackPositionMs}")
+      }
+    })
+    if (preview) player.addAnalyticsListener(object : AnalyticsListener {
+      override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
+        trace("rendered_first_frame", time = eventTime, atMs = renderTimeMs)
+      }
+      override fun onLoadCompleted(eventTime: AnalyticsListener.EventTime, loadEventInfo: LoadEventInfo,
+                                   mediaLoadData: MediaLoadData) {
+        val startup = previewStartup ?: return
+        if (startup.segmentLogged || mediaLoadData.dataType != C.DATA_TYPE_MEDIA || loadEventInfo.bytesLoaded <= 0) return
+        val spec = loadEventInfo.dataSpec
+        val firstByte = startup.firstBytes[spec.uri to spec.position]
+        startup.segmentLogged = true
+        startup.firstBytes.clear()
+        PlayStartLog.mark(startup.actionId, "preview_first_media_loaded", eventTime.realtimeMs,
+          "requestMs" to loadEventInfo.elapsedRealtimeMs - loadEventInfo.loadDurationMs,
+          "firstByteMs" to firstByte, "bytes" to loadEventInfo.bytesLoaded)
       }
     })
     if (!preview) player.addAnalyticsListener(object : AnalyticsListener {
@@ -608,6 +638,7 @@ internal class Media3Engine(
     videoTrial.reset()
     loggedLiveWindow = false
     startupHasFrame = false
+    previewStartup = if (preview) plan?.playActionId?.let(::PreviewStartup) else null
     val builder = MediaItem.Builder().setUri(url).setTag(plan?.selectedPath?.qualityBitrate)
     val adaptivePolicy = plan?.adaptiveVod?.takeUnless { preview || shared }
     val resume = continuation ?: adaptiveContinuation().takeIf { keepAdaptive }

@@ -288,24 +288,28 @@ test('rapid guide focus updates the tile immediately, aborts a pending tune and 
   }, () => {}, () => {});
   try {
     value.update({ open: true, order: ['holiday', 'sports', 'chroma'], remembered: '', quiet: false, canPreview: true });
-    value.focusSelection('sports');
+    value.focusSelection('sports', schedule);
     expect(pendingSignal?.aborted).toBe(true);
     expect(value.view()).toMatchObject({ channelId: 'sports', state: 'connecting', plan: null });
-    value.focusSelection('chroma');
+    const sportsDeadline = settleFocus;
+    value.focusSelection('chroma', schedule);
+    const chromaDeadline = settleFocus;
+    expect(chromaDeadline).toBeDefined();
+    expect(chromaDeadline).not.toBe(sportsDeadline);
     value.followSelection('sports', schedule);
-    expect(settleFocus).toBeUndefined();
+    expect(settleFocus).toBe(chromaDeadline);
     expect(value.view()).toMatchObject({ channelId: 'chroma', state: 'connecting', plan: null });
     first.resolve(plan('late-holiday'));
     await Promise.resolve();
     await Promise.resolve();
     expect(stopped).toEqual(['late-holiday']);
     expect(tuned).toEqual(['holiday']);
-    value.followSelection('chroma', schedule);
-    expect(tuned).toEqual(['holiday']);
     settleFocus?.();
     await Promise.resolve();
     expect(tuned).toEqual(['holiday', 'chroma']);
     expect(value.view().plan?.channelId).toBe('chroma');
+    value.followSelection('chroma', schedule);
+    expect(settleFocus).toBe(chromaDeadline);
   } finally { value.dispose(); }
 });
 
