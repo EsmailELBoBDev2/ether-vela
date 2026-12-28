@@ -11,7 +11,7 @@ const compiler = process.env.VELA_KOTLINC || Bun.which('kotlinc');
     const source = join(import.meta.dir, '../android/src/main/java/app/ether/vela/collection');
     const probe = join(import.meta.dir, 'fixtures/GridArtworkProbe.kt');
     const jar = join(scratch, 'grid.jar');
-    const compile = Bun.spawn([compiler!, join(source, 'GridArtwork.kt'), join(source, 'GridNavigation.kt'), probe,
+    const compile = Bun.spawn([compiler!, join(source, 'GridArtwork.kt'), join(source, 'GridNavigation.kt'), join(source, 'GridPosterAhead.kt'), probe,
       '-include-runtime', '-d', jar], { stderr: 'pipe' });
     expect(await compile.exited, await new Response(compile.stderr).text()).toBe(0);
     const classpath = [jar, process.env.VELA_KOTLIN_STDLIB].filter(Boolean).join(':');

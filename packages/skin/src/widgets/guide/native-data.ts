@@ -181,6 +181,18 @@ export function nativeTouchTimeRead(viewport: { from: number; to: number; reques
   return { from: left - (drive === 'left' ? 360 : 180), to: right + (drive === 'right' ? 360 : 180) };
 }
 
+/** Paint the first fling and a reversal from the standing viewport. Bucket the
+ * edges so routine finger movement can reuse the same prepared rows. */
+export function androidTouchDrawingWindow(viewport: { from: number; to: number },
+  minutes: number) {
+  const bucket = 90;
+  const runway = Math.max(90, (viewport.to - viewport.from) * 1.25);
+  return {
+    from: Math.max(0, Math.floor((viewport.from - runway) / bucket) * bucket),
+    to: Math.min(minutes, Math.ceil((viewport.to + runway) / bucket) * bucket),
+  };
+}
+
 type NativeChannel = { id: string; name: string; number: string; logo: string; logoKey: string; group?: string; favourite?: boolean };
 type CompareGuideRows = (previous: readonly GuideChannel[], next: readonly GuideChannel[]) => Iterable<number> | undefined;
 
