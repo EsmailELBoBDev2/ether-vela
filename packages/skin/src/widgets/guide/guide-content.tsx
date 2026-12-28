@@ -458,20 +458,20 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
       ) : null}
     </>
   ) : null;
-  const preview = previewContent && (phone ? (
-    <Animated.View style={[{ flexShrink: 0, overflow: 'hidden' }, foldStyle]} pointerEvents={phoneFolded ? 'none' : 'auto'}
+  // Portrait split screen can switch between the tablet and phone layout
+  // without changing the channel. Keep the playback surface mounted.
+  const preview = previewContent && (
+    <Animated.View collapsable={false} style={[
+      { flexShrink: 0, overflow: 'hidden' },
+      phone ? foldStyle : landscape ? { width: previewWidth } : { height: headerHeight },
+    ]} pointerEvents={phoneFolded ? 'none' : 'auto'}
       aria-hidden={phoneFolded} importantForAccessibility={phoneFolded ? 'no-hide-descendants' : 'auto'} {...{ inert: phoneFolded }}>
-      {/* Measure the copy independently of the animated clip. */}
-      <View style={{ position: 'absolute', top: 0, left: 0, right: 0 }}
-        onLayout={event => setPreviewHeight(event.nativeEvent.layout.height)}>
+      <View collapsable={false} style={phone ? { position: 'absolute', top: 0, left: 0, right: 0 } : { flex: 1 }}
+        onLayout={phone ? event => setPreviewHeight(event.nativeEvent.layout.height) : undefined}>
         {previewContent}
       </View>
     </Animated.View>
-  ) : (
-    <View style={{ ...(landscape ? { width: previewWidth } : { height: headerHeight }), flexShrink: 0, overflow: 'hidden' }}>
-      {previewContent}
-    </View>
-  ));
+  );
 
   return (
     <GuideFocusScope active={visible} enter={() => grid.current?.focusGrid()} leave={() => grid.current?.leaveGrid()}
