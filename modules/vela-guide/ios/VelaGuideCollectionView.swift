@@ -477,6 +477,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             lineupAnchor = LineupAnchor(channel: channel, inset: offset.y - CGFloat(first) * layout.row,
                 offset: offset, restoreFocus: focused != nil)
         }
+        finishVertical(clearTime: true)
         channels = lineup.channels; channelIndices = lineup.indices
         latestData = nil; dataWork?.cancel(); dataWork = nil
         lastMotion = 0; lastHorizontalMotion = 0; lastWindow = nil; pendingProgramme = nil; requestedMinute = nil
@@ -605,9 +606,6 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             }
         }
         if let anchor = lineupAnchor {
-            let left = verticalLeft
-            finishVertical(clearTime: true)
-            verticalLeft = left
             collection.layoutIfNeeded()
             let index = anchor.channel.flatMap { channelIndices[$0] }
             let y = index.map { CGFloat($0) * layout.row + min(anchor.inset, layout.row - 1) } ?? 0
