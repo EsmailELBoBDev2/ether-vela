@@ -245,6 +245,14 @@ private final class GuideTouchProgramme: GuideTouchButton {
     private(set) var cell = GuideTouchCell([:])
     private var normal = UIColor.clear, hover = UIColor.clear
     private var titleHeight: CGFloat = 0, detailHeight: CGFloat = 0, titleGap: CGFloat = 0
+    private struct Interior: Equatable {
+        let size: CGSize
+        let leading: CGFloat
+        let readableWidth: CGFloat
+        let fillInset: CGFloat
+        let rtl: Bool
+    }
+    private var interior: Interior?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -258,6 +266,7 @@ private final class GuideTouchProgramme: GuideTouchButton {
     func configure(_ cell: GuideTouchCell, drawing: [String: Any], palette: [String: UIColor], style: GuideTouchStyle,
                    rtl: Bool, activate: @escaping () -> Void) {
         self.cell = cell
+        interior = nil
         self.activate = activate
         accessibilityLabel = cell.label
         title.text = cell.title; detail.text = cell.detail
@@ -283,10 +292,26 @@ private final class GuideTouchProgramme: GuideTouchButton {
 
     func place(_ rect: CGRect, logicalLeft: CGFloat, viewportWidth: CGFloat, rtl: Bool, selected: Bool, hovered: Bool) {
         frame = rect
-        let width = rect.width, height = rect.height
-        let badgeWidth: CGFloat = (replay.isHidden ? 0 : 17) + (record.isHidden ? 0 : 13)
         let leading = max(0, -logicalLeft)
-        let readableWidth = max(0, min(width - leading, viewportWidth - max(0, logicalLeft)) - 22)
+        let readableWidth = max(0, min(rect.width - leading, viewportWidth - max(0, logicalLeft)) - 22)
+        let next = Interior(size: rect.size, leading: leading, readableWidth: readableWidth,
+                            fillInset: cell.elapsed > 0 ? max(0, 6 - logicalLeft) : 0, rtl: rtl)
+        if interior != next {
+            interior = next
+            placeContents(next)
+        }
+        let colour = hovered ? hover : normal
+        if backgroundColor != colour { backgroundColor = colour }
+        let traits: UIAccessibilityTraits = selected ? [.button, .selected] : .button
+        if accessibilityTraits != traits { accessibilityTraits = traits }
+        let border: CGFloat = selected ? 2 : 0
+        if layer.borderWidth != border { layer.borderWidth = border }
+    }
+
+    private func placeContents(_ layout: Interior) {
+        let width = layout.size.width, height = layout.size.height
+        let leading = layout.leading, readableWidth = layout.readableWidth, rtl = layout.rtl
+        let badgeWidth: CGFloat = (replay.isHidden ? 0 : 17) + (record.isHidden ? 0 : 13)
         let titleY = (height - titleHeight - detailHeight - titleGap) / 2
         func inside(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
             let w = max(0, w)
@@ -297,15 +322,9 @@ private final class GuideTouchProgramme: GuideTouchButton {
         replay.frame = inside(leading + 12, titleY + (titleHeight - 12) / 2, 12, 12)
         record.frame = inside(leading + (replay.isHidden ? 12 : 29), titleY + (titleHeight - 8) / 2, 8, 8)
         tone.frame = inside(0, 10, 3, max(0, height - 20))
-        let elapsed = min(width, cell.elapsed), fillStart = min(elapsed, max(0, -logicalLeft + 6))
+        let elapsed = min(width, cell.elapsed), fillStart = min(elapsed, layout.fillInset)
         fill.frame = inside(fillStart, 0, elapsed - fillStart, height)
         underline.frame = CGRect(x: 0, y: height - 2, width: fill.bounds.width, height: 2)
-        let colour = hovered ? hover : normal
-        if backgroundColor != colour { backgroundColor = colour }
-        let traits: UIAccessibilityTraits = selected ? [.button, .selected] : .button
-        if accessibilityTraits != traits { accessibilityTraits = traits }
-        let border: CGFloat = selected ? 2 : 0
-        if layer.borderWidth != border { layer.borderWidth = border }
     }
 }
 
