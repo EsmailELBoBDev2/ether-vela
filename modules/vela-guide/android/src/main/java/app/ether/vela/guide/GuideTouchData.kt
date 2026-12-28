@@ -57,7 +57,8 @@ internal fun decodeTouchData(json: String): GuideTouchData {
   }
   val grid = decodeData(raw, touch = true)
   return GuideTouchData(raw.getLong("generation"), raw.getLong("lineup"),
-    grid.copy(row = if (list) grid.row + maxOf(0f, fontScale - 1f) * 52 else grid.row,
+    grid.copy(loadedRanges = grid.loadedRanges?.let(::guideTouchListingRanges),
+      row = if (list) grid.row + maxOf(0f, fontScale - 1f) * 52 else grid.row,
       ruler = if (list) 0f else grid.ruler + maxOf(0f, fontScale - 1f) * 14),
     list, touch.optBoolean("phone"), touch.optBoolean("groupSwipe"), touch.optBoolean("reduceMotion"),
     fontScale, touch.optDouble("bottom", 0.0).toFloat(), touch.optDouble("leading", 0.0).toFloat(),

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { guideRowIndex, keepGuideRows, setGuideRowsBasis, type GuideChannel } from '@vela/core';
-import { appleGuidePaintRows, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuideWindowStart, nativeTouchChannelCount } from '../src/widgets/guide/native-data';
+import { appleGuidePaintRows, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow } from '../src/widgets/guide/native-data';
 import { logoIdentity } from '../src/widgets/guide/logo';
 
 test('Apple TV paints the visible rows when motion reaches either end of the lineup', () => {
@@ -123,6 +123,16 @@ test('an expanded lineup includes the previous viewport channel at its new posit
   expect(nativeGuideWindowStart(window, complete)).toBe(2);
   expect(nativeGuideWindowStart(window, nativeGuideIndex([{ id: 'sports' }]))).toBe(1);
   expect(nativeGuideWindowStart({ first: 1 }, complete)).toBe(1);
+});
+
+test('touch preparation extends toward the fling within the timeline and a bounded margin', () => {
+  const viewport = { from: 240, to: 420 };
+  expect(nativeTouchDrawingWindow(viewport, 720)).toEqual({ from: 180, to: 480 });
+  expect(nativeTouchDrawingWindow({ ...viewport, requestedMinute: 600 }, 720)).toEqual({ from: 180, to: 600 });
+  expect(nativeTouchDrawingWindow({ ...viewport, requestedMinute: 120 }, 720)).toEqual({ from: 60, to: 480 });
+  expect(nativeTouchDrawingWindow({ from: 0, to: 90, requestedMinute: -60 }, 200)).toEqual({ from: 0, to: 150 });
+  expect(nativeTouchDrawingWindow({ from: 90, to: 180, requestedMinute: 240 }, 200)).toEqual({ from: 30, to: 200 });
+  expect(nativeTouchDrawingWindow({ ...viewport, requestedMinute: 300 }, 720)).toEqual({ from: 180, to: 480 });
 });
 
 test('native touch time commands keep the viewport row while channel commands still target a row', () => {

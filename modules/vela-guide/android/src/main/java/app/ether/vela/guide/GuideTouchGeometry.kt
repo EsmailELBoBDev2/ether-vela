@@ -33,6 +33,50 @@ internal fun guideTouchCoveredOffset(current: Double, target: Double, from: Doub
   return target.coerceIn(minOf(current, from), maxOf(current, last))
 }
 
+internal fun guideTouchListingRanges(ranges: List<GuideTimeRange>): List<GuideTimeRange> {
+  val merged = mutableListOf<GuideTimeRange>()
+  for (range in ranges.sortedBy { it.from }) {
+    val previous = merged.lastOrNull()
+    if (previous != null && range.from <= previous.to) {
+      merged[merged.lastIndex] = GuideTimeRange(previous.from, maxOf(previous.to, range.to))
+    } else merged.add(range)
+  }
+  return merged
+}
+
+/** A drawing can be wider than the listing answer used to build it. Cache only the confirmed part. */
+internal fun guideTouchDrawingCoverage(drawing: GuideTimeRange, visible: GuideTimeRange,
+  ranges: List<GuideTimeRange>?): GuideTimeRange? {
+  if (ranges == null) return drawing
+  var best: GuideTimeRange? = null
+  var bestVisible = -1.0
+  var bestExtent = 0.0
+  for (range in ranges) {
+    val from = maxOf(range.from, drawing.from)
+    val to = minOf(range.to, drawing.to)
+    if (to <= from) continue
+    val overlap = maxOf(0.0, minOf(to, visible.to) - maxOf(from, visible.from))
+    val extent = to - from
+    if (overlap > bestVisible || overlap == bestVisible && extent > bestExtent) {
+      best = GuideTimeRange(from, to)
+      bestVisible = overlap
+      bestExtent = extent
+    }
+  }
+  return best
+}
+
+/** Keep the visible part of a confirmed listings window on screen while the next part loads. */
+internal fun guideTouchListingOffset(current: Double, target: Double, width: Double,
+  ranges: List<GuideTimeRange>?): Double {
+  if (ranges == null || current == target) return target
+  val right = current + width
+  val range = ranges.maxByOrNull { minOf(it.to, right) - maxOf(it.from, current) } ?: return current
+  if (range.from >= right || range.to <= current) return current
+  val end = range.to - width
+  return target.coerceIn(minOf(current, range.from, end), maxOf(current, range.from, end))
+}
+
 internal data class GuideTouchFlight(val distance: Int, val duration: Int)
 
 /** Give the next drawing window time to arrive before a fast fling reaches its edge. */
