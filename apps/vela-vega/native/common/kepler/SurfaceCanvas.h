@@ -18,7 +18,8 @@ gfx::Color toColor(RGBA rgba);
 
 class SurfaceCanvas : public DrawSink {
 public:
-    explicit SurfaceCanvas(apmf::View<gfx::IGraphicsModule> graphics, bool logoURLs = false);
+    explicit SurfaceCanvas(apmf::View<gfx::IGraphicsModule> graphics, bool logoURLs = false,
+                           float maxImageDimension = 640);
     void begin(apmf::View<gfx::ICanvas> canvas);
     void end();
 

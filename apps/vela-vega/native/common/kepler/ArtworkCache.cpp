@@ -26,6 +26,7 @@ constexpr size_t maxInflight = 4;
 constexpr size_t maxEntries = 80;
 constexpr size_t maxBytes = 16 * 1024 * 1024;
 constexpr size_t maxEncoded = (2 * 1024 * 1024 + 2) / 3 * 4;
+constexpr int legacyImageLimit = 640;
 
 apmf::StringView asApmf(std::string_view text) { return {text.data(), text.size()}; }
 
@@ -113,7 +114,8 @@ struct ArtworkPayload : apmf::ApmfBase<ArtworkPayload, IPayloadDelegate> {
 
 } // namespace
 
-ArtworkCache::ArtworkCache(apmf::View<gfx::IGraphicsModule> graphics) : graphics_(graphics) {}
+ArtworkCache::ArtworkCache(apmf::View<gfx::IGraphicsModule> graphics, float maxImageDimension)
+    : graphics_(graphics), maxImageDimension_(maxImageDimension) {}
 
 void ArtworkCache::beginRequests() {
     ++frame_;
@@ -175,7 +177,7 @@ bool ArtworkCache::receive(std::string_view key, std::string_view encoded) {
     if (it == entries_.end() || !it->second.loading) return false;
     it->second.loading = false;
     --loading_;
-    return install(it, encoded, 640);
+    return install(it, encoded, maxImageDimension_);
 }
 
 void ArtworkCache::storeSprite(std::string_view key, std::string_view uri) {
@@ -212,14 +214,17 @@ bool ArtworkCache::install(Entries::iterator it, std::string_view encoded, float
         const auto size = utilities ? utilities->getGraphicsUtils()->getImageSize(data) : encodedSize(bytes);
 
         if (size.width <= 0 || size.height <= 0 || size.width > 8192 || size.height > 8192) return false;
-        const float reduction = std::min(1.f, maxDimension / std::max(size.width, size.height));
-        if (reduction < 1) {
-            const auto decoder = graphics_.TryQueryInterface<IGraphicsModule3>();
-            if (!decoder) return false;
+        const int dimension = std::max(size.width, size.height);
+        const float reduction = std::min(1.f, maxDimension / dimension);
+        const auto scaledDecoder = reduction < 1 ? graphics_.TryQueryInterface<IGraphicsModule3>() : nullptr;
+        if (scaledDecoder) {
             const SizeI target{std::max(1, static_cast<int>(std::round(size.width * reduction))),
                                std::max(1, static_cast<int>(std::round(size.height * reduction)))};
-            entry.image = decoder->makeDecodedImageWithOptions(data, target, ImageFilterQuality{0}, false, nullptr);
+            entry.image = scaledDecoder->makeDecodedImageWithOptions(data, target, ImageFilterQuality{0}, false, nullptr);
         } else {
+            // Older runtimes can still show images they decoded before the
+            // per-surface dimensions were lowered.
+            if (reduction < 1 && dimension > legacyImageLimit) return false;
             const auto decoder = graphics_.TryQueryInterface<IGraphicsModule2>();
             if (!decoder) return false;
             entry.image = decoder->makeDecodedImage(data);

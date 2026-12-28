@@ -193,7 +193,7 @@ Ptr<IShader> gradientFrom(View<IGraphicsModule> graphics, float w, float h, std:
 }
 
 CollectionDrawing::CollectionDrawing(View<IGraphicsModule> graphics)
-    : SurfaceCanvas(graphics), gradientPaint_(graphics->makePaint()) {
+    : SurfaceCanvas(graphics, false, 480), gradientPaint_(graphics->makePaint()) {
     gradientPaint_->setAntiAlias(true);
 }
 

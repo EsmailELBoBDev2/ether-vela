@@ -17,7 +17,7 @@ int64_t nowNs() {
 }
 
 GuideDrawing::GuideDrawing(apmf::View<gfx::IGraphicsModule> graphics)
-    : canvas(graphics, true) {}
+    : canvas(graphics, true, 160) {}
 
 void GuideDrawing::traceInput(int64_t source, int64_t delivery, int64_t deliveryWall, int64_t handled) {
     inputTrace_ = InputTrace{source, delivery, deliveryWall, handled};

@@ -38,8 +38,8 @@ TextAlignment align(TextAlign align) {
 constexpr size_t maxLayouts = 1024;
 }
 
-SurfaceCanvas::SurfaceCanvas(View<IGraphicsModule> graphics, bool logoURLs)
-    : artwork(graphics), graphics_(graphics), paint_(graphics->makePaint()), logoURLs_(logoURLs) {
+SurfaceCanvas::SurfaceCanvas(View<IGraphicsModule> graphics, bool logoURLs, float maxImageDimension)
+    : artwork(graphics, maxImageDimension), graphics_(graphics), paint_(graphics->makePaint()), logoURLs_(logoURLs) {
     paint_->setAntiAlias(true);
     layouts_.reserve(maxLayouts);
 }

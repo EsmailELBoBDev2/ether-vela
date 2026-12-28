@@ -24,7 +24,7 @@ using Headers = std::vector<std::pair<std::string, std::string>>;
 
 class ArtworkCache {
 public:
-    explicit ArtworkCache(apmf::View<gfx::IGraphicsModule> graphics);
+    explicit ArtworkCache(apmf::View<gfx::IGraphicsModule> graphics, float maxImageDimension = 640);
     void beginRequests();
     void want(std::string_view key, std::string_view uri, std::string_view fit, const Headers* headers = nullptr);
     void emitRequests(apmf::View<ui::IView> view, apmf::View<fabric::IContext> react);
@@ -50,6 +50,7 @@ private:
     void evict(Entries::iterator);
     bool install(Entries::iterator, std::string_view encoded, float maxDimension);
     apmf::Ptr<gfx::IGraphicsModule> graphics_;
+    const float maxImageDimension_;
     Entries entries_;
     std::array<Entries::iterator, 48> requests_{};
     size_t wanted_ = 0, loading_ = 0, totalBytes_ = 0;
