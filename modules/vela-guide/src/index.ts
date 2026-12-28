@@ -114,8 +114,11 @@ function useAndroidGuideData(props: NativeGuideProps, lineup?: number) {
 }
 
 const AndroidGuide = AndroidSurface && Object.assign(memo(function AndroidGuide(props: NativeGuideProps) {
-  const lineup = useMemo(() => JSON.stringify(props.channels), [props.channels]);
-  const { encode, onDataApplied } = useAndroidGuideEncoder(props);
+  const lineup = useMemo(() => {
+    const generation = ++nextLineup;
+    return { generation, json: JSON.stringify({ generation, channels: props.channels }) };
+  }, [props.channels]);
+  const { encode, onDataApplied } = useAndroidGuideEncoder(props, lineup.generation);
   const view = useRef<{ deliverData(json: string): Promise<void> }>(null);
   const { channels: _channels, data, subscribeData, foldProgress: _fold, groups: _groups, ...surface } = props;
   useLayoutEffect(() => {
@@ -126,7 +129,7 @@ const AndroidGuide = AndroidSurface && Object.assign(memo(function AndroidGuide(
     if (subscribeData) return subscribeData(deliver);
     deliver(data);
   }, [data, encode, subscribeData]);
-  return createElement(AndroidSurface, { ...surface, lineup, ref: view, onDataApplied });
+  return createElement(AndroidSurface, { ...surface, lineup: lineup.json, ref: view, onDataApplied });
 }), { selfDrawn: true, rowDeltas: true, directRowDelivery: true });
 
 let nextLineup = 0;

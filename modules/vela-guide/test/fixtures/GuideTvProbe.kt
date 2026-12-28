@@ -3,6 +3,18 @@ package app.ether.vela.guide
 private data class Sample(override val start: Double, override val end: Double, val title: String) : GuideInterval
 
 fun main() {
+  val join = GuideLineupDelivery<String, String>()
+  join.frame(2, "new group rows")
+  check(join.take() == null)
+  join.lineup(1, "old group")
+  check(join.take() == null)
+  join.lineup(2, "new group")
+  check(join.take() == ("new group" to "new group rows"))
+  join.frame(1, "late old rows")
+  check(join.take() == null)
+  join.frame(2, "more new rows")
+  check(join.take() == (null to "more new rows"))
+
   val delivery = GuideRowDelivery()
   val available = setOf("cached", "replaced")
   val apply = GuideRowDelivery.Decision.Apply

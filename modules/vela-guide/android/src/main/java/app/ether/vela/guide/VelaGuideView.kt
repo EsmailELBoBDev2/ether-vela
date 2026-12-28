@@ -31,8 +31,16 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   private val logos = GuideLogos(context, ::requestFrame)
   private val accessibility = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
   private val clock = Choreographer.getInstance()
-  private val lineupDecoder = GuideDecoder(::decodeLineup, ::applyLineup)
-  private val dataDecoder = GuideDecoder(::decodeData, ::applyData)
+  private val lineupDelivery = GuideLineupDelivery<GuideLineup, GuideData>()
+  private val lineupDecoder = GuideDecoder(::decodeTouchLineup) { value ->
+    pendingLineup = null
+    lineupDelivery.lineup(value.generation, value.value)
+    applyPending()
+  }
+  private val dataDecoder = GuideDecoder(::decodeData) { value ->
+    lineupDelivery.frame(value.lineupGeneration, value)
+    applyPending()
+  }
   private val deliveries = GuideRowDelivery()
   private var lineup = GuideLineup(emptyList())
   private val rows = object : LinkedHashMap<String, GuideRow>(256, 0.75f, true) {
@@ -142,8 +150,13 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     if (active) dataDecoder.submit(json)
   }
 
+  private fun applyPending() {
+    val (replacement, frame) = lineupDelivery.take() ?: return
+    replacement?.let(::applyLineup)
+    applyData(frame)
+  }
+
   private fun applyLineup(value: GuideLineup) {
-    pendingLineup = null
     if (diagnostics && lineup.channels.size != value.channels.size) {
       Log.i("VelaGuide", "diagnostic lineup channels=${value.channels.size}")
     }
