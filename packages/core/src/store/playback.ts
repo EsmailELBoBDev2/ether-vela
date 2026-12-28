@@ -1675,7 +1675,7 @@ export class Playback {
    */
   readonly server = {
     startPlayback: async (request: V.PlaybackRequest, signal?: AbortSignal, mark?: (event: string) => void): Promise<V.PlaybackPlan | V.PlaybackPreparing> => {
-      const connection = await this.session.ready();
+      const connection = await this.session.ready(mark);
       signal?.throwIfAborted();
       await this.session.negotiate(connection.adapter, mark);
       signal?.throwIfAborted();

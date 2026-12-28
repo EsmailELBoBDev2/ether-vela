@@ -23,6 +23,12 @@ export interface LiveAdapter extends GuideApi {
 
 const key = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
+const previewStartGates = new Set([
+  'sign_in_wait', 'sign_in_ready', 'validation_wait', 'validation_ready',
+  'session_credentials_wait', 'session_credentials_ready', 'capabilities_wait', 'capabilities_ready',
+  'client_declare', 'http_auth_wait', 'http_auth_ready', 'http_auth_refresh',
+]);
+
 /** A LiveSource over an adapter. A channel that answers "preparing" has no picture to preview. */
 export function liveSource(adapter: LiveAdapter, client: V.ClientCapabilities): LiveSource {
   return {
@@ -33,6 +39,7 @@ export function liveSource(adapter: LiveAdapter, client: V.ClientCapabilities): 
     async tune(channelId, signal) {
       const mark = process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1' ? (event: string) => {
         if (event === 'http_dispatch') previewTiming('dispatched', channelId);
+        else if (previewStartGates.has(event)) console.info(`Vela preview gate ${event} ${channelId} ${Date.now()}`);
       } : undefined;
       const answer = await adapter.startPlayback({ channelId, client, idempotencyKey: key('tune') }, signal, mark);
       if ('state' in answer && answer.state === 'preparing')
