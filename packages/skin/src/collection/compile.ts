@@ -133,7 +133,9 @@ export function compileCollectionCard(root: RNode): CardCompilation {
         viewport = options.viewport;
         styles.clear();
       }
-      const key = JSON.stringify([inherited, rows]);
+      const parentDirection = out[parent]?.style.flexDirection;
+      const rowParent = parentDirection === 'row' || parentDirection === 'row-reverse';
+      const key = JSON.stringify([inherited, rows, rowParent]);
       let paint = styles.get(key);
       if (!paint) {
         const inheritedRows = Object.fromEntries(Object.entries(rows).filter(([row]) => INHERITED.has(row)));
@@ -143,6 +145,9 @@ export function compileCollectionCard(root: RNode): CardCompilation {
         const lettering = node.kind === 'box' || node.kind === 'image' ? undefined : textStyle(text.rows, measure);
         const output = { ...style, ...lettering?.style };
         if (lettering) output.fontSize = text.fontSize;
+        // Match the skin renderer's column rule. Fixed tracks can leave less room for a long
+        // caption, but that must not shrink a poster or move its artwork relative to its peers.
+        if (!rowParent && rows['flex-shrink'] === undefined && rows.flex === undefined) output.flexShrink = 0;
         paint = { style: drawingStyle(output),
           text, hidden: fx.hidden, fit: fx.contentFit, lines: lettering?.numberOfLines };
         if (styles.size >= cacheLimit) styles.clear();

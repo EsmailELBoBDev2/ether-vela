@@ -9,6 +9,7 @@ import android.graphics.Matrix
 import android.graphics.RadialGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.text.Layout
@@ -78,6 +79,7 @@ internal class CardDrawing(private val context: Context) {
     var translateX = 0f
     var translateY = 0f
     val imageBounds = RectF()
+    val imageSource = Rect()
   }
 
   internal class Scene(val layers: Array<Layer>, val images: Array<Layer>, val order: List<Layer>)
@@ -414,7 +416,7 @@ internal class CardDrawing(private val context: Context) {
     val bitmap = layer.bitmap
     if (bitmap != null && !bitmap.isRecycled) {
       paint.alpha = opacity
-      canvas.drawBitmap(bitmap, null, layer.imageBounds, paint)
+      canvas.drawBitmap(bitmap, layer.imageSource, layer.imageBounds, paint)
       if (layer.brightness < 1f) {
         paint.color = Color.BLACK
         paint.alpha = ((1f - layer.brightness.coerceAtLeast(0f)) * opacity).toInt()

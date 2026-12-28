@@ -272,6 +272,17 @@ export function planCollection(node: Box, ctx: Ctx, host: SkinHost, inherited: I
   fontScale: number, route: boolean, horizontal: boolean, allowRows: boolean): CollectionPlan | undefined {
   if (!host.nativeCollections || ctx.screen || width <= 0 || (!route && !horizontal)) return;
   const { env } = host;
+  // Home's hero, opening offset and row frames belong to the skin's existing route scroll.
+  // The native header slot cannot reproduce that layout or retain the hero through warmup.
+  if (env.route === 'home') {
+    if (!horizontal || host.doc.id !== 'cinematic-doc' || !ctx.row) return;
+    // Continue Watching may mix episode stills and film posters, and ranked shelves have
+    // different card widths and offsets. Their authored per-card Yoga layout stays in use.
+    if (ctx.row.purpose === 'continue' || ctx.row.purpose === 'nextUp' || ctx.row.presentation === 'ranked'
+      || ctx.row.previewOnFocus || (ctx.row.card && ctx.row.card !== 'poster')
+      || ctx.row.layout !== 'standard' || ctx.row.items.length > 64
+      || ctx.row.items.some(card => card.network || card.kind === 'episode' || (card.cardShape && card.cardShape !== 'poster'))) return;
+  }
   if (horizontal) {
     const rail = findRail(node, ctx, env);
     if (!rail || rail.box !== node || !ctx.row) return;
