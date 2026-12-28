@@ -253,10 +253,10 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     time.current = e.minute + delta;
     if (e.startsAt !== undefined) origin.current = p.model.startsAt;
     nativeChannel.current = channel.id;
+    p.onPreviewFocus(channel.id);
     const programme = (e.id ? channel.programmes.find(p => p.id === e.id) : programmeOverlapping(channel, time.current)) ?? null;
     if (e.id && !programme) return;
     if (!touch && e.focused !== false) navigation?.focused('guide-native-grid');
-    p.onPreviewFocus(channel.id);
     pendingSelection.current = { channel, programme };
     if (e.press || e.action === 'details') flushSelection();
     else { clearTimeout(selectionTimer.current); selectionTimer.current = setTimeout(flushSelection, 250); }

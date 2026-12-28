@@ -84,6 +84,7 @@ export interface LiveOptions {
 const MINUTE = 60000;
 const DAYS = 7;
 const HOME_ZAP_WAIT = 800;
+const GUIDE_ZAP_WAIT = 400;
 const GUIDE_HOLD_MS = 3000;
 type GuideRange = { from: number; to: number };
 
@@ -323,17 +324,19 @@ export class LiveController {
   /** Native or React grid focus can commit before the programme details are published. */
   focusGuideSelection(channelId: string): void {
     if (this.disposed || !this.surfaces.get('guide')?.previews) return;
-    this.tile.focusSelection(channelId);
+    this.tile.focusSelection(channelId, this.scheduleGuidePreview);
   }
 
-  /** Tune only after the settled guide selection has had time to change again. */
+  /** Acknowledge the focus move, or schedule a preview for selection changes without grid focus. */
   followGuideSelection(channelId: string): void {
     if (this.disposed || !this.surfaces.get('guide')?.previews) return;
-    this.tile.followSelection(channelId, ready => {
-      const timer = this.timing.set(ready, HOME_ZAP_WAIT);
-      return () => this.timing.clear(timer);
-    });
+    this.tile.followSelection(channelId, this.scheduleGuidePreview);
   }
+
+  private scheduleGuidePreview = (ready: () => void): (() => void) => {
+    const timer = this.timing.set(ready, GUIDE_ZAP_WAIT);
+    return () => this.timing.clear(timer);
+  };
 
   private opensGuide = false;
 

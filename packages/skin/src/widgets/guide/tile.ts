@@ -180,7 +180,7 @@ export class Tile {
   private settle(): void {
     // An obsolete tune can still return a session we own. Retire it (or the
     // held preview) before the next start competes for the same broker/tuner.
-    if (this.wanted && !this.held && !this.pendingTune && !this.awaitingGuideFocus && !this.cancelSelection && this.stopping.size === 0
+    if (this.wanted && !this.held && !this.pendingTune && !this.cancelSelection && this.stopping.size === 0
         && this.requesting !== this.generation) this.request();
     if (!this.wanted && (this.held || this.requesting === this.generation)) this.release();
   }
@@ -199,6 +199,7 @@ export class Tile {
           this.stop(plan);
           return;
         }
+        if (!this.fullscreen) previewTiming('plan', channelId);
         this.held = plan;
         this.playing = false;
         this.retries = 0;
@@ -267,7 +268,10 @@ export class Tile {
     const { clock, advanced } = audioClockProgress(this.audioClock, audio && running ? snapshot : {});
     this.audioClock = clock;
     const presented = (snapshot.videoPresented === true || advanced) && snapshot.sessionId !== this.presentedSession;
-    if (presented) this.presentedSession = snapshot.sessionId;
+    if (presented) {
+      this.presentedSession = snapshot.sessionId;
+      if (surface === 'preview') previewTiming('presented', this.target);
+    }
     // A host can present video before (or without) updating its frame statistics.
     const videoReady = snapshot.videoPresented ?? (snapshot.totalFrames !== 0);
     const playing = running && (audio ? this.presentedSession === snapshot.sessionId : videoReady);
@@ -285,10 +289,11 @@ export class Tile {
   }
 
   /** The grid committed a focus move. Retire the old preview while navigation settles. */
-  focusSelection(channelId: string): void {
+  focusSelection(channelId: string, schedule: (ready: () => void) => () => void): void {
     if (!this.inputs.open || this.fullscreen || channelId === this.target) return;
     this.selectPreview(channelId);
     this.awaitingGuideFocus = true;
+    this.scheduleSelection(schedule);
     this.changed();
   }
 
@@ -298,16 +303,21 @@ export class Tile {
     if (this.awaitingGuideFocus) {
       if (channelId !== this.target) return;
       this.awaitingGuideFocus = false;
-    } else {
-      if (channelId === this.target) return;
-      this.selectPreview(channelId);
+      return;
     }
-    this.cancelSelection = schedule?.(() => {
+    if (channelId === this.target) return;
+    this.selectPreview(channelId);
+    if (schedule) this.scheduleSelection(schedule);
+    this.settle();
+    this.changed();
+  }
+
+  private scheduleSelection(schedule: (ready: () => void) => () => void): void {
+    previewTiming('focused', this.target);
+    this.cancelSelection = schedule(() => {
       this.cancelSelection = undefined;
       this.settle();
     });
-    this.settle();
-    this.changed();
   }
 
   private selectPreview(channelId: string): void {
@@ -453,6 +463,7 @@ export class Tile {
 
   private stop(plan: PlaybackPlan): void {
     if (this.stopping.has(plan.sessionId)) return;
+    if (plan.channelId) previewTiming('retiring', plan.channelId);
     const entry: Stopping = { plan, tries: 0, failed: false };
     this.stopping.set(plan.sessionId, entry);
     this.send(entry);
@@ -480,6 +491,7 @@ export class Tile {
     clearTimeout(entry.timer);
     clearTimeout(entry.deadline);
     this.stopping.delete(entry.plan.sessionId);
+    if (entry.plan.channelId) previewTiming('retired', entry.plan.channelId);
     this.settle();
     this.changed();
   }

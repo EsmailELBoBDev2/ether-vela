@@ -9,7 +9,7 @@ import type { WidgetProps } from '../../host';
 import { useHost } from '../../host';
 import { useLiveContext, useLiveTile } from './live';
 
-type Picture = { key: number; plan: PlaybackPlan };
+type Picture = { key: number; plan: PlaybackPlan; actionId?: string };
 const freeze: Command = { id: Number.MAX_SAFE_INTEGER, type: 'pause' };
 
 export const TilePicture = memo(function TilePicture({ silent = false }: { silent?: boolean }) {
@@ -27,7 +27,10 @@ function PreviewPictures({ silent }: { silent: boolean }) {
   const [pictures, setPictures] = useState<Picture[]>([]);
   const incoming = pictures.at(-1);
   if (tile.plan && incoming?.plan.sessionId !== tile.plan.sessionId) {
-    setPictures(old => [...old.filter(p => p.key === displayed.current).slice(-1), { key: ++sequence.current, plan: tile.plan! }]);
+    const key = ++sequence.current;
+    const actionId = process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1' ? `play-${Date.now()}-${key}` : undefined;
+    if (actionId) console.info(`Vela preview mount ${actionId}`);
+    setPictures(old => [...old.filter(p => p.key === displayed.current).slice(-1), { key, plan: tile.plan!, actionId }]);
   }
   const commands = useRef(new PreviewMuteCommands()).current;
   const command = commands.next(tile.command?.id, tile.muted, silent);
@@ -38,6 +41,7 @@ function PreviewPictures({ silent }: { silent: boolean }) {
     <View testID="live-preview-picture" style={styles.picture} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       {pictures.map((picture, index) => {
         const active = picture.plan.sessionId === tile.plan?.sessionId && index === pictures.length - 1;
+        const plan = active ? tile.plan! : picture.plan;
         return <PictureLayer key={picture.key} ready={active && readyKey === picture.key} still={env.still}
           onRevealed={() => {
             if (sequence.current !== picture.key) return;
@@ -45,7 +49,7 @@ function PreviewPictures({ silent }: { silent: boolean }) {
             if (active) previewTiming('visible', tile.channelId);
             setPictures(old => old.at(-1)?.key === picture.key ? [old[old.length - 1]!] : old);
           }}>
-          <Player plan={active ? tile.plan! : picture.plan} command={active ? command : freeze} ambient
+          <Player plan={plan} playActionId={picture.actionId} command={active ? command : freeze} ambient
             onSnapshot={active ? snapshot => {
               if (snapshot.sessionId !== picture.plan.sessionId) return;
               if (live.controller.tileSnapshot(snapshot, 'preview')) setReadyKey(picture.key);
