@@ -192,7 +192,10 @@ Ptr<IShader> gradientFrom(View<IGraphicsModule> graphics, float w, float h, std:
 }
 }
 
-CollectionDrawing::CollectionDrawing(View<IGraphicsModule> graphics) : SurfaceCanvas(graphics) {}
+CollectionDrawing::CollectionDrawing(View<IGraphicsModule> graphics)
+    : SurfaceCanvas(graphics), gradientPaint_(graphics->makePaint()) {
+    gradientPaint_->setAntiAlias(true);
+}
 
 void CollectionDrawing::onDraw(View<ICanvas> target, View<IDrawableLayer>) {
     begin(target);
@@ -245,10 +248,10 @@ void CollectionDrawing::gradient(float x, float y, float width, float height, fl
     if (!entry->second.shader) return;
     canvas_->save();
     canvas_->translate({x, y});
-    paint(detail::fade(0xffffffff, opacity), 0);
-    paint_->setShader(entry->second.shader);
-    canvas_->drawRRect(rounded({0, 0, width, height}, radius), paint_);
-    paint_->setShader(nullptr);
+    // Vega's shader setter expects a shader. The separate paint keeps solid draws shader-free.
+    gradientPaint_->setColor(toColor(detail::fade(0xffffffff, opacity)));
+    gradientPaint_->setShader(entry->second.shader);
+    canvas_->drawRRect(rounded({0, 0, width, height}, radius), gradientPaint_);
     canvas_->restore();
 }
 

@@ -41,6 +41,7 @@ private:
         int outset = 0;
     };
     std::map<std::string, apmf::Ptr<gfx::IPath>, std::less<>> paths_[2];
+    apmf::Ptr<gfx::IPaint> gradientPaint_;
     std::unordered_multimap<size_t, Gradient> gradients_;
     std::unordered_map<size_t, ShadowImage> shadows_;
     size_t shadowBytes_ = 0;
