@@ -109,6 +109,17 @@ test('Apple TV paints the visible rows when motion reaches either end of the lin
   }
 });
 
+test('holding Left has the next programmes ready before the view reaches the ones it keeps in reserve', () => {
+  // The view stops at the end of the outermost programme it holds: up to a two-hour film past the loaded edge.
+  const longest = 120;
+  for (let from = 1260; from > 360; from -= 30) {
+    const held = tvGuideDrawingWindow({ from, to: from + 180, drive: 'left' }, 1440);
+    expect(from - held.from).toBeGreaterThan(longest + 60);
+    expect(held.to).toBe(tvGuideDrawingWindow({ from, to: from + 180 }, 1440).to);
+  }
+  expect(tvGuideDrawingWindow({ from: 90, to: 270, drive: 'left' }, 1440).from).toBe(0);
+});
+
 test('Apple TV keeps its raster bounds across nearby moves and clamps them to the timeline', () => {
   expect(tvGuideDrawingWindow({ from: 270, to: 450 }, 1440)).toEqual({ from: 180, to: 540 });
   expect(tvGuideDrawingWindow({ from: 300, to: 480 }, 1440)).toEqual({ from: 180, to: 540 });

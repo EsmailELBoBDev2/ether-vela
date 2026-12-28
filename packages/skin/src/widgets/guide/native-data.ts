@@ -202,10 +202,16 @@ export function appleGuidePaintRows(first: number, count: number, visible: numbe
 }
 
 /** Keep a TV row raster at the same origin across nearby focus steps. */
-export function tvGuideDrawingWindow(viewport: { from: number; to: number }, minutes: number, gutter = 60) {
+/**
+ * Prepare whole three-hour buckets around the viewport. A view holding Right already reports its far edge three
+ * hours ahead; its near edge stays at the ruler, so Left adds that lead here. Without it the view stops at the
+ * long programme it keeps in reserve before the next bucket is asked for.
+ */
+export function tvGuideDrawingWindow(viewport: { from: number; to: number; drive?: string }, minutes: number, gutter = 60) {
   const bucket = 180;
+  const lead = viewport.drive === 'left' ? bucket : 0;
   return {
-    from: Math.max(0, Math.floor((viewport.from - gutter) / bucket) * bucket),
+    from: Math.max(0, Math.floor((viewport.from - gutter - lead) / bucket) * bucket),
     to: Math.min(minutes, Math.ceil((viewport.to + gutter) / bucket) * bucket),
   };
 }
