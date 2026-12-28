@@ -17,7 +17,7 @@ import { paintBackground } from './background-paint';
 import { LargeProfileMenuText, ProfileMenuTextLayout } from './profile-menu/text-layout';
 import { searchTimingEnabled } from '@vela/core';
 import { ScreenActive } from './screen-active';
-import { fitHomeHero, homeLiveMonitor } from './home-lead';
+import { fitHomeHero, homeLiveMonitor, usesHeroViewport } from './home-lead';
 import { HomeSecondaryContent } from './home-secondary-content';
 import { pagerEnds, pagerStep, reportPager } from './pager-book';
 import { scrollAudience } from './lazy-items';
@@ -29,7 +29,7 @@ import { BelowPinnedToolbar, PinnedLibraryStrip, useLibraryCard } from './widget
 import { EpisodeNavigation } from './episode-navigation';
 import { inheritText as inheritFrom } from './text-inheritance';
 import { MediaFrameViewport, TitleChromeLayout } from './blocks/media/viewport';
-import { pageViewport, usePageTopForRows } from './page-header';
+import { PageHeaderBottom, pageViewport, usePageTopForRows } from './page-header';
 import { clearFilledLabel, clearHeaderPaint, headerFill, hasHomeHero, headerSharesHero, headerTopClearance, heroBehindHeader } from './shell-header';
 import { isHeroControl, isHeroSegment, isPointerRow } from './hero-pager';
 import { holdHero } from './hero-hold';
@@ -340,7 +340,9 @@ function useBoxLayout(node: Extract<RNode, { kind: 'box' }>, rows: Css, host: Sk
   const parentDirection = useContext(Direction);
   const pageBottom = usePageTopForRows(own, host);
   const tvHome = host.env.isTV && host.env.route === 'home' && node !== host.doc.routes.home && !ctx.row && !ctx.card;
-  const heroFrame = tvHome && own.position !== 'absolute' && (own.height !== undefined || own['min-height'] !== undefined) && (hero || hasHomeHero(node));
+  const heroFrame = tvHome && own.position !== 'absolute' && (own.height !== undefined || own['min-height'] !== undefined)
+    && (hero || hasHomeHero(node) || (!!ctx.hero && usesHeroViewport(own)));
+  const measuredHeader = heroFrame ? use(PageHeaderBottom) : undefined;
   const liveMonitor = tvHome && !!own['aspect-ratio'] && homeLiveMonitor(node);
   const lead = heroFrame || liveMonitor ? use(HomeLeadLayout) : undefined;
   // The lead already carries the page's header clearance.
@@ -371,7 +373,13 @@ function useBoxLayout(node: Extract<RNode, { kind: 'box' }>, rows: Css, host: Sk
   }
   style = usePreviewArtworkStyle(node, style);
   if (lead?.height) {
-    if (heroFrame) style = fitHomeHero(style, rows, lead.height, lead.viewportHeight) as typeof style;
+    if (heroFrame) {
+      style = fitHomeHero(style, rows, lead.height, lead.viewportHeight) as typeof style;
+      // A literal top inset can reserve the same clearance as the header token.
+      if (!ctx.hero && pageBottom === undefined && typeof measuredHeader === 'number' && typeof style.paddingTop === 'number') {
+        style = { ...style, paddingTop: Math.max(0, style.paddingTop - Math.min(measuredHeader, lead.height)) };
+      }
+    }
     if (liveMonitor) {
       // The live monitor's station heading and controls sit outside the picture.
       const chrome = 144 * documentScale(host.viewport);
