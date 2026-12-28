@@ -36,6 +36,7 @@ export function GuideTile({ look, tile, channelName, height, small, phone = fals
   const hasSpeaker = tile.state === 'playing';
   return (
     <View
+      nativeID={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1' ? 'vela-guide-picture' : undefined}
       testID="guide-tile-container"
       style={{
         position: 'relative',

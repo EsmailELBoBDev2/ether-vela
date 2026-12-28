@@ -8,9 +8,11 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
 import android.view.KeyEvent
+import android.view.View
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
+import com.facebook.react.uimanager.util.ReactFindViewUtil
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
@@ -85,6 +87,16 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, "debug.vela.guide") as String
     }.getOrDefault("")
     renderer.trial = mode
+    val hidden = when (mode) {
+      "hero-off" -> "vela-guide-hero"
+      "picture-off" -> "vela-guide-picture"
+      else -> null
+    }
+    if (hidden != null) post {
+      val layer = ReactFindViewUtil.findView(rootView, hidden)
+      layer?.visibility = View.INVISIBLE
+      Log.i("VelaGuide", "diagnostic $mode applied=${layer != null}")
+    }
     var view: android.view.View? = parent as? android.view.View
     while (view != null) {
       Log.i("VelaGuide", "layer ${view.javaClass.simpleName} ${view.width}x${view.height} bg=${view.background?.javaClass?.simpleName} " +

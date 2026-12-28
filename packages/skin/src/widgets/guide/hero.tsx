@@ -46,7 +46,8 @@ export const GuideHero = memo(function GuideHero({ look, channel, programme, sma
   const top = fitCopy ? copyTop + guideCopyTop(height) : copyTop;
   const bottom = small ? 12 : 8;
   return (
-    <View style={phone ? { minHeight: height, justifyContent: 'center' } : StyleSheet.absoluteFill}>
+    <View nativeID={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1' ? 'vela-guide-hero' : undefined}
+      style={phone ? { minHeight: height, justifyContent: 'center' } : StyleSheet.absoluteFill}>
       {programme && !deferArtwork ? (
         <HeroArt look={look} programme={programme} small={small} still={still} />
       ) : null}
