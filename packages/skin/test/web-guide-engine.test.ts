@@ -213,10 +213,15 @@ test('an explicit return restores the programme while retaining the wheel positi
   expect([guide.x, guide.y]).toEqual([350, 150]);
 });
 
-test('Select watches only a painted programme overlapping the live marker', () => {
+test('text zoom resizes the rows and ruler around the same containing row', () => {
   const guide = engine();
-  expect(guide.airing(0, 49)).toBe(true);
-  expect(guide.airing(0, 29)).toBe(false);
-  expect(guide.airing(0, 120)).toBe(false);
-  expect(guide.airing(0, 350)).toBe(false);
+  guide.scroll(guide.x, guide.rowHeight * 2.25);
+  const { first } = guide.window();
+  const row = guide.rowHeight;
+  const ruler = guide.ruler;
+  guide.resize(guide.width, guide.height, 2);
+  expect(guide.window().first).toBe(first);
+  expect(guide.y).toBe(row * 4.5);
+  expect(guide.rowHeight).toBe(row * 2);
+  expect(guide.ruler).toBe(ruler * 2);
 });

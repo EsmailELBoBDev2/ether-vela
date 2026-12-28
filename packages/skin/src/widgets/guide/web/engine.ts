@@ -127,12 +127,13 @@ export class GuideEngine {
   private pendingStep: number | undefined;
   private serial: number | undefined;
   private positioned = false;
+  private textScale = 1;
   private openingAiring = false;
 
   get origin() { return (this.data?.startsAt ?? 0) / MINUTE; }
   get rail() { return this.data?.rail ?? 0; }
-  get ruler() { return this.data?.android?.ruler ?? 44; }
-  get rowHeight() { return this.data?.row ?? 1; }
+  get ruler() { return Math.round((this.data?.android?.ruler ?? 44) * Math.max(1, this.textScale)); }
+  get rowHeight() { return Math.round((this.data?.row ?? 1) * Math.max(1, this.textScale)); }
   get scale() { return this.data?.scale ?? 1; }
   get timeline() { return Math.max(0, this.width - this.rail); }
   get body() { return Math.max(0, this.height - this.ruler); }
@@ -189,7 +190,12 @@ export class GuideEngine {
     this.layout();
   }
 
-  resize(width: number, height: number) {
+  resize(width: number, height: number, textScale = this.textScale) {
+    const row = this.rowHeight;
+    this.textScale = textScale;
+    const rowRatio = this.rowHeight / row;
+    this.y *= rowRatio;
+    if (this.targetY !== undefined) this.targetY *= rowRatio;
     this.width = width;
     this.height = height;
     this.layout();
@@ -275,13 +281,7 @@ export class GuideEngine {
     }
   }
 
-  airing(index: number, minute: number) {
-    const now = this.data?.now ?? -1;
-    if (now < 0) return false;
-    const cell = this.cell(index, minute);
-    const live = now + this.origin;
-    return !!cell && cell.from <= live && cell.to > live;
-  }
+  indexOf(channel: string) { return this.lineup.get(channel); }
 
   pending(index: number, from: number, to = from + 0.000001) {
     const row = this.channels[index] && this.rows.get(this.channels[index]!.id);
@@ -342,8 +342,8 @@ export class GuideEngine {
     if (!key.startsWith('Page')) this.glide = { key, frame: now + HOLD, position: this.index };
   }
 
-  keyUp(key: string) {
-    if (this.glide?.key === key) this.glide = undefined;
+  keyUp(key?: string) {
+    if (key === undefined || this.glide?.key === key) this.glide = undefined;
   }
 
   stop() {

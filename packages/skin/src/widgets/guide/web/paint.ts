@@ -49,6 +49,9 @@ export class GuidePainter {
   private readonly replayGlyph = typeof Path2D === 'function' ? new Path2D(SYMBOLS.replay!.paths[0]) : undefined;
   private look: GuideLook | undefined;
   private key = '';
+  private rtl = false;
+  private railFocused = false;
+  private textScale = 1;
   private fontsReady = false;
   private generation = 0;
   private hovered: Hover | undefined;
@@ -75,6 +78,26 @@ export class GuidePainter {
     });
   }
 
+  setLayout(rtl: boolean, textScale: number) {
+    if (rtl === this.rtl && textScale === this.textScale) return;
+    this.rtl = rtl;
+    this.textScale = textScale;
+    this.previous = undefined;
+    this.textCache.clear();
+    this.widths.clear();
+    this.invalidateRows();
+  }
+
+  focusRail(focused: boolean) {
+    if (focused === this.railFocused) return;
+    this.railFocused = focused;
+    this.previous = undefined;
+  }
+
+  private font(weight: number, size: number) {
+    return guideFont(this.look!, weight, size * this.textScale);
+  }
+
   hover(target: Hover | undefined) {
     const before = this.hovered;
     if (before?.index === target?.index && before?.programme === target?.programme && before?.rail === target?.rail) return;
@@ -99,10 +122,11 @@ export class GuidePainter {
     return width;
   }
 
-  private text(ctx: Context, value: string, x: number, y: number, width: number, colour: string, size = 14, weight = 400) {
+  private text(ctx: Context, value: string, x: number, y: number, width: number, colour: string, size = 14, weight = 400, omitOverflow = false) {
     if (!value || width <= 4) return;
-    const font = guideFont(this.look!, weight, size);
+    const font = this.font(weight, size);
     if (ctx.font !== font) ctx.font = font;
+    if (omitOverflow && this.measure(ctx, value) > width) return;
     const key = `${font}\n${Math.floor(width)}\n${value}`;
     let text = this.textCache.get(key);
     if (text === undefined) {
@@ -122,7 +146,17 @@ export class GuidePainter {
     }
     ctx.fillStyle = colour;
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, x, y);
+    if (this.rtl) {
+      // Mirror geometry around the viewport, then unmirror glyphs.
+      ctx.save();
+      ctx.translate(x, 0);
+      ctx.scale(-1, 1);
+      const firstLetter = /\p{L}/u.exec(value)?.[0] ?? '';
+      ctx.direction = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/u.test(firstLetter) ? 'rtl' : 'ltr';
+      ctx.textAlign = 'right';
+      ctx.fillText(text, 0, y);
+      ctx.restore();
+    } else ctx.fillText(text, x, y);
   }
 
   private image(url: string) {
@@ -155,11 +189,16 @@ export class GuidePainter {
     const hovered = this.hovered?.index === index && this.hovered.rail;
     rect(ctx, index === engine.index || hovered ? look.railOn : look.rail, 0, 0, rail, rowHeight);
     rect(ctx, look.hairline, 0, rowHeight - 1, rail, 1);
+    if (this.railFocused && index === engine.index) {
+      ctx.strokeStyle = look.accent;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(2, 2, rail - 4, rowHeight - 4);
+    }
     const small = engine.data?.web?.small;
     const logoWidth = small ? 64 : 58, logoHeight = small ? 40 : 36;
     const logoX = small ? (rail - logoWidth) / 2 : 70, logoY = (rowHeight - logoHeight) / 2;
     if (!small) {
-      ctx.font = guideFont(look, 400, 12);
+      ctx.font = this.font(400, 12);
       this.text(ctx, channel.number, 58 - this.measure(ctx, channel.number), rowHeight / 2, 42, look.inkQuiet, 12);
     }
     round(ctx, logoX + 0.5, logoY + 0.5, logoWidth - 1, logoHeight - 1, 8);
@@ -172,30 +211,38 @@ export class GuidePainter {
     if (image) {
       const scale = Math.min((logoWidth - 12) / image.naturalWidth, (logoHeight - 12) / image.naturalHeight);
       const width = image.naturalWidth * scale, height = image.naturalHeight * scale;
-      ctx.drawImage(image, logoX + (logoWidth - width) / 2, logoY + (logoHeight - height) / 2, width, height);
+      const left = logoX + (logoWidth - width) / 2;
+      const top = logoY + (logoHeight - height) / 2;
+      if (this.rtl) {
+        ctx.save();
+        ctx.translate(left + width, top);
+        ctx.scale(-1, 1);
+        ctx.drawImage(image, 0, 0, width, height);
+        ctx.restore();
+      } else ctx.drawImage(image, left, top, width, height);
     } else {
       const letters = monogram(channel.name);
-      ctx.font = guideFont(look, 750, 13);
+      ctx.font = this.font(750, 13);
       this.text(ctx, letters, logoX + (logoWidth - this.measure(ctx, letters)) / 2, rowHeight / 2, logoWidth - 8, look.inkSecondary, 13, 750);
     }
     if (small) {
-      ctx.font = guideFont(look, 700, 12);
+      ctx.font = this.font(700, 12);
       this.text(ctx, channel.number, logoX + logoWidth - this.measure(ctx, channel.number) - 3,
         logoY + logoHeight - 8, logoWidth - 6, look.ink, 12, 700);
       return;
     }
     const nameX = 140, room = rail - nameX - 14;
     const nameWidth = room - (row?.favourite ? 16 : 0);
-    this.text(ctx, channel.name, nameX, rowHeight / 2 - 4, nameWidth, look.ink, 14, 620);
+    this.text(ctx, channel.name, nameX, rowHeight / 2 - 4 * this.textScale, nameWidth, look.ink, 14, 620);
     if (row?.favourite) this.text(ctx, '★', nameX + Math.min(nameWidth, this.measure(ctx, channel.name)) + 5,
-      rowHeight / 2 - 4, 11, look.accent, 10, 600);
+      rowHeight / 2 - 4 * this.textScale, 11, look.accent, 10, 600);
     if (row?.progress != null) {
-      rect(ctx, look.track, nameX, rowHeight / 2 + 9, room, 2);
-      rect(ctx, look.accent, nameX, rowHeight / 2 + 9, room * row.progress, 2);
+      rect(ctx, look.track, nameX, rowHeight / 2 + 9 * this.textScale, room, 2);
+      rect(ctx, look.accent, nameX, rowHeight / 2 + 9 * this.textScale, room * row.progress, 2);
     } else {
       const subtitle = row && !row.listed && !engine.pending(index, engine.minute)
         ? engine.data?.emptyLabel : channel.group;
-      this.text(ctx, subtitle ?? '', nameX, rowHeight / 2 + 12, room, look.inkQuiet, 12);
+      this.text(ctx, subtitle ?? '', nameX, rowHeight / 2 + 12 * this.textScale, room, look.inkQuiet, 12);
     }
   }
 
@@ -225,13 +272,14 @@ export class GuidePainter {
     }
     let textX = left + 12;
     const title = cell.android?.title ?? cell.title;
-    const labelY = engine.rowHeight / 2 + (width > 110 ? -9 : 0);
+    const detail = width > 110 * this.textScale;
+    const labelY = engine.rowHeight / 2 - (detail ? 9 * this.textScale : 0);
     if (title) {
       if (cell.android?.replay ?? cell.replay) {
         if (this.replayGlyph) {
           ctx.save();
-          ctx.translate(textX, labelY - 6);
-          ctx.scale(0.5, 0.5);
+          ctx.translate(textX + (this.rtl ? 12 : 0), labelY - 6);
+          ctx.scale(this.rtl ? -0.5 : 0.5, 0.5);
           ctx.lineWidth = 1.8;
           ctx.lineCap = ctx.lineJoin = 'round';
           ctx.strokeStyle = look.accent;
@@ -252,8 +300,8 @@ export class GuidePainter {
     const room = right - textX - 12;
     this.text(ctx, title, textX, labelY,
       room, look.programmeInk, 14, cell.airing ? 680 : 600);
-    if (width > 110 && title)
-      this.text(ctx, cell.detail, textX, engine.rowHeight / 2 + 11, room,
+    if (detail && title)
+      this.text(ctx, cell.detail, textX, engine.rowHeight / 2 + 11 * this.textScale, room,
         cell.airing ? look.programmeLiveInk : look.programmeSecondary, 12);
     ctx.restore();
     if (selected) {
@@ -296,7 +344,7 @@ export class GuidePainter {
         const cell = row.cells[i]!;
         if (cell.from >= to + engine.origin) break;
         const hovered = this.hovered?.index === index && this.hovered.programme === cell.id;
-        this.programme(ctx, engine, cell, selected === cell, hovered);
+        this.programme(ctx, engine, cell, !this.railFocused && selected === cell, hovered);
       }
     }
     const unavailable = engine.unavailable(index, from);
@@ -321,7 +369,8 @@ export class GuidePainter {
       canvas.width = physicalWidth;
       canvas.height = physicalHeight;
     }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setTransform(this.rtl ? -dpr : dpr, 0, 0, dpr, this.rtl ? width * dpr : 0, 0);
+    ctx.direction = 'ltr';
     const previous = this.previous;
     this.previous = undefined;
     const data = engine.data;
@@ -382,7 +431,7 @@ export class GuidePainter {
       // need a different row bitmap.
       const selection = i === engine.index ? engine.cell()?.id ?? engine.gap(i, engine.minute)?.from ?? 'empty' : '';
       const hover = this.hovered?.index === i ? this.hovered.programme ?? (this.hovered.rail ? 'rail' : '') : '';
-      const cacheKey = `${channel.id}:${selection}:${hover}`;
+      const cacheKey = `${channel.id}:${i === engine.index && this.railFocused ? 'rail' : selection}:${hover}`;
       const row = engine.rows.get(channel.id);
       const logo = this.image(channel.logo);
       let cached = this.rows.get(cacheKey);
@@ -392,6 +441,7 @@ export class GuidePainter {
         bitmap.height = Math.ceil(rowHeight * dpr);
         const rowContext = bitmap.getContext('2d')!;
         rowContext.scale(dpr, dpr);
+        rowContext.direction = 'ltr';
         this.row(rowContext, engine, i);
         if (this.rows.size >= CACHE_ROWS && !cached) this.rows.delete(this.rows.keys().next().value!);
         cached = { bitmap, channel, row, logo };
@@ -406,25 +456,25 @@ export class GuidePainter {
     rect(ctx, look.edge, rail - 1, 0, 1, height);
     rect(ctx, look.edge, 0, ruler - 1, width, 1);
     this.text(ctx, data.dayLabel.toLocaleUpperCase(), 20, ruler / 2, rail - 30, look.inkSecondary, 12, 650);
-    const pin = nowPillOffset(nowX, width - rail, 88);
+    ctx.font = this.font(650, 12);
+    const pillWidth = this.measure(ctx, data.nowLabel) + 16;
+    const pillHeight = 23 * this.textScale;
+    const pin = nowPillOffset(nowX, width - rail, pillWidth);
     for (const tick of data.ticks) {
       const at = tick.minute * engine.scale - x;
       if (at < 0 || at >= width - rail) continue;
       rect(ctx, tick.hour ? look.edgeStrong : look.edge, rail + at, ruler - (tick.hour ? 10 : 6), 1, tick.hour ? 10 : 6);
       const labelLeft = at + 10;
-      const labelWidth = 82;
-      if (labelLeft + labelWidth <= width - rail && (data.now < 0 || rulerLabelVisible(labelLeft, labelWidth, pin, 88)))
+      const labelWidth = 82 * this.textScale;
+      if (labelLeft + labelWidth <= width - rail && (data.now < 0 || rulerLabelVisible(labelLeft, labelWidth, pin, pillWidth)))
         this.text(ctx, tick.label, rail + labelLeft, ruler / 2, labelWidth,
-          tick.hour ? look.ink : look.inkQuiet, 12, tick.hour ? 650 : 500);
+          tick.hour ? look.ink : look.inkQuiet, 12, tick.hour ? 650 : 500, true);
     }
     if (data.now >= 0 && nowX >= 0 && nowX < width - rail) {
-      ctx.font = guideFont(look, 650, 12);
-      const size = this.measure(ctx, data.nowLabel);
-      const pill = nowPillOffset(nowX, width - rail, size + 16);
-      round(ctx, rail + pill, (ruler - 23) / 2, size + 16, 23, 12);
+      round(ctx, rail + pin, (ruler - pillHeight) / 2, pillWidth, pillHeight, pillHeight / 2);
       ctx.fillStyle = look.now;
       ctx.fill();
-      this.text(ctx, data.nowLabel, rail + pill + 8, ruler / 2, size + 1, look.liveInk, 12, 650);
+      this.text(ctx, data.nowLabel, rail + pin + 8, ruler / 2, pillWidth - 15, look.liveInk, 12, 650);
     }
     this.previous = { data, channels: engine.channels, generation: this.generation, hovered: this.hovered,
       width, height, dpr, x, y, index: engine.index };
