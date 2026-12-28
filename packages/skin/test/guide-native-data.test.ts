@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 import { guideRowIndex, keepGuideRows, setGuideRowsBasis, type GuideChannel } from '@vela/core';
-import { appleGuidePaintRows, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow } from '../src/widgets/guide/native-data';
+import { appleGuidePaintRows, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow } from '../src/widgets/guide/native-data';
 import { logoIdentity } from '../src/widgets/guide/logo';
+import { guideReadRows } from '../src/widgets/guide/geometry';
 
 test('Apple TV paints the visible rows when motion reaches either end of the lineup', () => {
   expect(appleGuidePaintRows(0, 150, 9, -1)).toEqual({ start: 0, end: 64 });
@@ -159,4 +160,44 @@ test('an empty native window distinguishes unlisted channels from a gap or pendi
   expect(pending).toMatchObject({ cells: [], loaded: false, listed: false, unavailable: false });
   expect(empty).toMatchObject({ cells: [], loaded: true, listed: false, unavailable: false });
   expect(unavailable).toMatchObject({ cells: [], loaded: false, listed: false, unavailable: true });
+});
+
+
+test('TV payload includes newly fetched rows ahead of the current viewport without walking the lineup', () => {
+  const base = Array.from({ length: 20_000 }, (_, i) => ({ id: String(i), programmes: [] })) as unknown as GuideChannel[];
+  const index = nativeGuideIndex(base);
+  const fresh = base.slice();
+  const changed = new Set([80, 100, 114, 400]);
+  for (const at of changed) fresh[at] = { ...base[at]!, programmes: [{ id: 'listed', at: 0, span: 60 }] as GuideChannel['programmes'] };
+  let reads = 0;
+  const tracked = new Proxy(fresh, {
+    get(target, key, receiver) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  setGuideRowsBasis(tracked, { base, changed, index });
+  expect(nativeGuidePayloadRows(base, tracked, index, 100, 103, true)).toEqual([
+    fresh[100], base[101], base[102], fresh[80], fresh[114],
+  ]);
+  expect(reads).toBe(10);
+  expect(nativeGuidePayloadRows(base, tracked, index, 100, 103, false)).toEqual([fresh[100], base[101], base[102]]);
+});
+
+
+test('TV payload resends an unacknowledged row and a row reverting while a newer write is in flight', () => {
+  const confirmed = new Map([['first', 'old'], ['steady', 'steady']]);
+  const current = new Map([['first', 'old'], ['steady', 'steady'], ['new', 'listed']]);
+  const pending = new Map([['first', 'newer'], ['new', 'listed']]);
+  expect([...nativeGuideRowUpdates(current, confirmed, [pending])]).toEqual([['first', 'old'], ['new', 'listed']]);
+  expect([...nativeGuideRowUpdates(current, confirmed, [])]).toEqual([['new', 'listed']]);
+});
+
+
+test('a remote preloads row runway, then narrows the channel set for time movement', () => {
+  expect(guideReadRows(207, 15_000, 5, 0, 0, 'rest')).toEqual({ start: 180, end: 278 });
+  expect(guideReadRows(207, 15_000, 5, 0, 0, 'down')).toEqual({ start: 188, end: 286 });
+  expect(guideReadRows(207, 15_000, 5, 0, 0, 'up')).toEqual({ start: 130, end: 226 });
+  expect(guideReadRows(207, 15_000, 5, 0, 0, 'right')).toEqual({ start: 196, end: 218 });
+  expect(guideReadRows(2, 8, 5, 0, 0, 'up')).toEqual({ start: 0, end: 8 });
 });

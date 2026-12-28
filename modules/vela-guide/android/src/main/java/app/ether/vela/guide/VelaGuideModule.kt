@@ -10,7 +10,7 @@ class VelaGuideModule : Module() {
     Name("VelaGuide")
 
     View(VelaGuideView::class) {
-      Events("onWindow", "onProgramme", "onExit")
+      Events("onWindow", "onProgramme", "onExit", "onDataApplied")
       Prop("lineup") { view: VelaGuideView, json: String -> view.setLineup(json) }
       Prop("data") { view: VelaGuideView, json: String -> view.setData(json) }
       Prop("command") { view: VelaGuideView, command: Map<String, Any?> -> view.navigate(command) }

@@ -335,7 +335,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   useEffect(() => () => controller.setRetainedChannels([]), [controller]);
   const onRange = useCallback<BodyProps['onRange']>((from, to, near) => controller.setGuideRange(from, to, near), [controller]);
   const onVisible = useCallback((ids: string[]) => controller.setGuideChannels(ids), [controller]);
-  const onViewport = useCallback<GridProps['onViewport']>((rows, first, visible) => controller.setGuideViewport(rows, first, visible), [controller]);
+  const onViewport = useCallback<GridProps['onViewport']>((rows, first, visible, drive) => controller.setGuideViewport(rows, first, visible, drive), [controller]);
   const pickDay = (day: number) => {
     controller.chooseDay(day);
     grid.current?.jumpDay(day);

@@ -17,6 +17,7 @@ import com.facebook.react.uimanager.util.ReactFindViewUtil
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
+import kotlin.math.ceil
 import kotlin.math.floor
 
 /** Focus, motion and painting all belong to this one Android view. Expo supplies facts and commands. */
@@ -24,6 +25,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   private val onProgramme by EventDispatcher<Map<String, Any?>>()
   private val onWindow by EventDispatcher<Map<String, Any?>>()
   private val onExit by EventDispatcher<Map<String, Any?>>()
+  private val onDataApplied by EventDispatcher<Map<String, Int>>()
 
   private val renderer = GuideCanvas(context)
   private val logos = GuideLogos(context, ::requestFrame)
@@ -42,6 +44,9 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   private var selected = 0
   private var minute = 0.0
   private var positioned = false
+  private var travelSpeed = 0.0
+  private var travelAnchor = 0.0
+  private var timeKeyAt = 0L
   private var requestedEdge: Double? = null
   private var command: Command? = null
   private var serial = Long.MIN_VALUE
@@ -59,6 +64,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
 
   private val windowGate = GuideEventGate(150)
   private var lastRequestedEdge: Double? = null
+  private var lastDrive = ""
   private var lastWindow: GuideWindow? = null
   private var heldKey = KeyEvent.KEYCODE_UNKNOWN
   private var refocusPending = false
@@ -166,20 +172,43 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       }
     }
     for (row in value.rows) {
-      // An answer for a new window can include a pending row. Leave any last-known
-      // cells in place while the request runs. A completed answer replaces the row.
       val previous = rows[row.id]
-      if (!row.loaded && !row.unavailable && previous?.loaded == true && row.intervals.cells.isEmpty()) {
-        rows[row.id] = previous.copy(favourite = row.favourite, group = row.group, progress = row.progress)
-      } else {
+      if (previous == null || previous.intervals.cells.isEmpty()) {
         rows[row.id] = row
+        continue
       }
+      // Cache prepared programmes by channel and absolute time across pending and overlapping windows.
+      val offset = previous.originIn(row.startsAt)
+      val saved = previous.intervals.cells
+      val keepFrom = row.from - 1440
+      val keepTo = row.to + 1440
+      val first = previous.intervals.firstEndingAfter(keepFrom - offset)
+      val kept = saved.asSequence().drop(first).takeWhile { it.start + offset < keepTo }
+        .map { if (offset == 0.0) it else it.copy(start = it.start + offset, end = it.end + offset) }.toList()
+      val intervals = mergeGuideIntervals(GuideIntervals(kept), row.intervals)
+      rows[row.id] = row.copy(
+        from = minOf(row.from, intervals.cells.firstOrNull()?.start ?: row.from),
+        to = maxOf(row.to, intervals.cells.lastOrNull()?.end ?: row.to),
+        listed = row.listed || intervals.cells.isNotEmpty(),
+        intervals = intervals,
+      )
     }
+    if (value.delivery > 0) onDataApplied(mapOf("delivery" to value.delivery))
     if (diagnostics && heldKey != KeyEvent.KEYCODE_UNKNOWN) {
       val first = value.rows.firstOrNull()?.let { lineup.index[it.id] } ?: -1
       val last = value.rows.lastOrNull()?.let { lineup.index[it.id] } ?: -1
       val supplied = value.rows.count { it.intervals.cells.isNotEmpty() }
-      Log.i("VelaGuide", "diagnostic held listings selected=$selected suppliedRows=$first..$last rowsWithCells=$supplied")
+      val start = (vertical.position / value.row).toInt().coerceIn(0, lineup.channels.size)
+      val end = ceil((vertical.position + bodyHeight(value)) / value.row).toInt().coerceIn(start, lineup.channels.size)
+      val left = horizontal.position / value.scale
+      val right = left + timelineWidth(value) / value.scale
+      val cached = (start until end).count { at ->
+        val row = rows[lineup.channels[at].id] ?: return@count false
+        val offset = row.originIn(value.startsAt)
+        val cell = row.intervals.cells.getOrNull(row.intervals.firstEndingAfter(left - offset))
+        cell != null && cell.start + offset < right
+      }
+      Log.i("VelaGuide", "diagnostic held listings selected=$selected suppliedRows=$first..$last rowsWithCells=$supplied cachedVisible=$cached/${end - start}")
     }
     if (!applyCommand()) {
       val edge = requestedEdge
@@ -334,6 +363,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       }
       else -> {
         if (heldKey == KeyEvent.KEYCODE_UNKNOWN) windowGate.reset()
+        if (heldKey != keyCode) travelSpeed = 0.0
         heldKey = keyCode
         val current = data ?: return true
         if (keyCode == KeyEvent.KEYCODE_DPAD_UP && selected == 0) {
@@ -341,8 +371,21 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
             endDirection()
             onExit(mapOf("toolbar" to false, "navigation" to true))
           }
+        } else if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+          if (event.repeatCount > 0) {
+            if (travelSpeed == 0.0) {
+              travelAnchor = (minute * current.scale - horizontal.position).coerceIn(0.0, timelineWidth(current))
+              requestedEdge = null
+            }
+            val direction = if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1
+            val repeatMs = event.eventTime - timeKeyAt
+            if (repeatMs < 200L || travelSpeed == 0.0) travelSpeed = direction * guideTravelSpeed(if (repeatMs < 200L) repeatMs else 55)
+          } else {
+            step(keyCode, current)
+          }
+          timeKeyAt = event.eventTime
         } else {
-          step(keyCode, current)
+          step(keyCode, current, event.repeatCount > 0)
         }
       }
     }
@@ -366,7 +409,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     else -> false
   }
 
-  private fun step(key: Int, current: GuideData) {
+  private fun step(key: Int, current: GuideData, repeat: Boolean = false) {
     val oldRow = selected
     val oldMinute = minute
     command = null
@@ -386,6 +429,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       }
     }
     selected = selected.coerceIn(0, lineup.channels.lastIndex)
+    if (repeat && selected != oldRow && !rowRunway(selected, current)) selected = oldRow
     if (selected != oldRow) requestedEdge = null
     if (selected != oldRow || minute != oldMinute) {
       positioned = true
@@ -394,11 +438,28 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     }
   }
 
+  private fun rowRunway(next: Int, current: GuideData): Boolean {
+    val height = bodyHeight(current)
+    val top = bandOffset(next * current.row.toDouble(), current.row.toDouble(), vertical.target,
+      height, lineup.channels.size * current.row.toDouble())
+    val first = (top / current.row).toInt().coerceIn(0, lineup.channels.size)
+    val end = ceil((top + height) / current.row).toInt().coerceIn(first, lineup.channels.size)
+    val left = horizontal.position / current.scale
+    val right = left + timelineWidth(current) / current.scale
+    return (first until end).all { position ->
+      val row = rows[lineup.channels[position].id] ?: return@all false
+      val offset = row.originIn(current.startsAt)
+      val cell = row.intervals.cells.getOrNull(row.intervals.firstEndingAfter(left - offset))
+      cell?.let { it.start + offset < right } ?: (row.unavailable || row.loaded && !row.listed && left >= row.from + offset && left < row.to + offset)
+    }
+  }
+
   private fun pageRows(current: GuideData) = maxOf(1, floor(bodyHeight(current) / current.row).toInt())
 
   private fun endDirection(wasFocused: Boolean = isFocused) {
     val hadInput = heldKey != KeyEvent.KEYCODE_UNKNOWN
     heldKey = KeyEvent.KEYCODE_UNKNOWN
+    travelSpeed = 0.0
     if (hadInput) selectionChanged(focused = wasFocused)
     windowAtRest = windowAtRest || hadInput
     requestFrame()
@@ -513,7 +574,18 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     val movingBefore = horizontal.moving || vertical.moving
     val elapsed = if (lastFrame == 0L) 1.0 / 60 else ((frameTime - lastFrame) / 1e9).coerceIn(0.0, 0.05)
     lastFrame = frameTime
-    horizontal.advance(elapsed)
+    if (travelSpeed != 0.0) {
+      val edge = (horizontal.position + if (travelSpeed > 0) timelineWidth(current) else 0.0) / current.scale
+      val runway = guideTimeRunway(edge, travelSpeed, current.loadedRanges)
+      val speed = kotlin.math.sign(travelSpeed) * minOf(kotlin.math.abs(travelSpeed), runway / 0.55)
+      val next = guideTravelMinute(minute, speed, elapsed, current.minutes)
+      if (next != minute) {
+        minute = next
+        horizontal.snap(guideTimeOffset(minute - travelAnchor / current.scale, current.scale,
+          timelineWidth(current), current.minutes))
+        needsPrepare = true
+      }
+    } else horizontal.advance(elapsed)
     vertical.advance(elapsed)
     if (needsPrepare || movingBefore) {
       needsPrepare = false
@@ -531,7 +603,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     reportWindow(current, windowAtRest && !moving && !held)
     removeCallbacks(logoQuiet)
     if (!moving && !held) postDelayed(logoQuiet, 110)
-    if (moving || diagnostics && (held || metrics.awaitingDraw())) scheduleFrame()
+    if (moving || travelSpeed != 0.0 || diagnostics && (held || metrics.awaitingDraw())) scheduleFrame()
     else lastFrame = 0L
   }
 
@@ -540,13 +612,24 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     val x = horizontal.target
     val window = windowBucket(vertical.target, bodyHeight(current), current.row, lineup.channels.size,
       x / current.scale, (x + timelineWidth(current)) / current.scale)
-    val edge = requestedEdge
-    if ((window != lastWindow || edge != lastRequestedEdge || trailing) && windowGate.take(SystemClock.uptimeMillis(), trailing)) {
+    val edge = if (travelSpeed != 0.0) {
+      val lead = (travelSpeed * 2).coerceIn(-720.0, 720.0)
+      floor((minute + lead) / 180) * 180
+    } else requestedEdge
+    val drive = when (heldKey) {
+      KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> "down"
+      KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_PAGE_UP -> "up"
+      KeyEvent.KEYCODE_DPAD_LEFT -> "left"
+      KeyEvent.KEYCODE_DPAD_RIGHT -> "right"
+      else -> "rest"
+    }
+    if ((window != lastWindow || edge != lastRequestedEdge || drive != lastDrive || trailing) && windowGate.take(SystemClock.uptimeMillis(), trailing)) {
       windowAtRest = false
       lastWindow = window
       lastRequestedEdge = edge
+      lastDrive = drive
       onWindow(mapOf("first" to window.first, "last" to window.last, "from" to window.from, "to" to window.to,
-        "requestedMinute" to edge))
+        "requestedMinute" to edge, "drive" to drive))
     }
   }
 

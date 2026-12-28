@@ -63,6 +63,34 @@ internal data class GuideTimeRange(val from: Double, val to: Double)
 internal fun guideTimeAvailable(minute: Double, total: Double, ranges: List<GuideTimeRange>?): Boolean =
   minute >= 0 && minute < total && (ranges == null || ranges.any { minute >= it.from && minute < it.to })
 
+/** Keep earlier time windows. A refreshed programme replaces intersecting older intervals. */
+internal fun <T : GuideInterval> mergeGuideIntervals(previous: GuideIntervals<T>, current: GuideIntervals<T>): GuideIntervals<T> {
+  if (current.cells.isEmpty()) return previous
+  val old = previous.cells.filter { cell ->
+    val next = current.cells.getOrNull(current.firstEndingAfter(cell.start))
+    next == null || next.start >= cell.end
+  }
+  return if (old.isEmpty()) current else GuideIntervals((old + current.cells).sortedBy { it.start })
+}
+
+internal fun guideTravelSpeed(repeatMs: Long): Double =
+  6_000.0 / repeatMs.coerceIn(45L, 100L)
+
+/** How much already-loaded time lies beyond the moving edge of the picture. */
+internal fun guideTimeRunway(edge: Double, direction: Double, ranges: List<GuideTimeRange>?): Double {
+  if (ranges == null) return Double.POSITIVE_INFINITY
+  var limit = edge
+  for (range in if (direction > 0) ranges else ranges.asReversed()) {
+    if (direction > 0) {
+      if (range.from <= limit + 0.01) limit = maxOf(limit, range.to)
+    } else if (range.to >= limit - 0.01) limit = minOf(limit, range.from)
+  }
+  return abs(limit - edge)
+}
+
+internal fun guideTravelMinute(minute: Double, speed: Double, seconds: Double, total: Double): Double =
+  (minute + speed * seconds).coerceIn(0.0, maxOf(0.0, total - 0.01))
+
 internal fun bandOffset(position: Double, size: Double, offset: Double, viewport: Double, total: Double): Double {
   val margin = minOf(maxOf(size, viewport * 0.18), viewport / 4)
   val extent = minOf(size, viewport - 2 * margin)
