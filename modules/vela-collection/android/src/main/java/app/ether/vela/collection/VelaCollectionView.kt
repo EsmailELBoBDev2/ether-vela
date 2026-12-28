@@ -425,15 +425,6 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
               return super.onRequestChildFocus(parent, state, child, focused)
             }
 
-            override fun onLayoutCompleted(state: RecyclerView.State) {
-              super.onLayoutCompleted(state)
-              val destination = pendingGridReveal ?: return
-              // The child can already be attached when the row is re-anchored.
-              outer.post {
-                if (pendingGridReveal == destination) tryPending(outer, 1)
-              }
-            }
-
             override fun calculateExtraLayoutSpace(state: RecyclerView.State, extraLayoutSpace: IntArray) {
               super.calculateExtraLayoutSpace(state, extraLayoutSpace)
               val hold = gridHold ?: return
@@ -734,10 +725,10 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     data[position.lane]?.remembered = position.index
     if (pendingFocus == position) pendingFocus = null
     if (pendingGridReveal == position) {
-      outer.isFocusable = false
       view.post {
         if (pendingGridReveal == position && view.position == position && view.isFocused) {
           pendingGridReveal = null
+          outer.isFocusable = false
         }
       }
     }
@@ -893,13 +884,19 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     val position = index + prefix
     val card = recycler.findViewHolderForAdapterPosition(position)?.itemView as? CollectionCardView
     val manager = recycler.layoutManager as? LinearLayoutManager ?: return
-    if (focus && recycler === outer && pendingGridReveal == pendingFocus && pendingGridReveal != null) {
-      // Attach the restored row inside the viewport before requesting focus. The previous
-      // location may be partially visible, or outside the viewport in the prefetched area.
+    val restore = pendingGridReveal
+    if (focus && recycler === outer && restore != null && restore == pendingFocus) {
+      // Scroll the attached row into view before moving focus from the grid back to its card.
       val lane = state.lane
       val space = recycler.height - recycler.paddingTop - recycler.paddingBottom
       val offset = ((space - pixels(lane.cardHeight + lane.rowGap)) / 2).coerceAtLeast(0)
-      manager.scrollToPositionWithOffset(position, offset)
+      val row = manager.findViewByPosition(position) as? CollectionCardView
+      if (row?.position == restore && !recycler.isComputingLayout) {
+        recycler.scrollBy(0, row.top - recycler.paddingTop - offset)
+      } else {
+        manager.scrollToPositionWithOffset(position, offset)
+      }
+      restoreGridFocus(manager, position, restore)
       return
     }
     if (focus && card != null && card.requestFocus()) return
@@ -926,6 +923,13 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     }
     manager.scrollToPositionWithOffset(position, if (!focus || position < before) 0 else (extent - stride).coerceAtLeast(0))
     if (focus) recycler.postOnAnimation { tryPending(recycler, prefix) }
+  }
+
+  private fun restoreGridFocus(manager: LinearLayoutManager, index: Int, destination: Position, retries: Int = 12) {
+    if (pendingGridReveal != destination || pendingFocus != destination || outer.layoutManager !== manager) return
+    val view = manager.findViewByPosition(index) as? CollectionCardView
+    if (view?.position == destination && !outer.isComputingLayout && !outer.isLayoutRequested && view.requestFocus()) return
+    if (retries > 0) outer.postOnAnimation { restoreGridFocus(manager, index, destination, retries - 1) }
   }
 
   private fun tryPending(recycler: RecyclerView, prefix: Int) {
