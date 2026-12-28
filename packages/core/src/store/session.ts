@@ -536,8 +536,10 @@ export class Session {
 
   /** Declare the client to a server that tailors plans to it, once per session and declaration. */
   async negotiate(api: ServerAdapter, mark?: (event: string) => void): Promise<void> {
+    const openingEpoch = this.epoch;
     mark?.('capabilities_wait');
     await this.media;
+    this.check(openingEpoch, 'negotiation');
     mark?.('capabilities_ready');
     if (!hasClientDeclaration(api)) return;
     for (;;) {
