@@ -104,6 +104,7 @@
       },
       "peerDependencies": {
         "expo": "*",
+        "expo-image": "*",
         "expo-modules-core": "*",
         "react": "*",
         "react-native": "*",

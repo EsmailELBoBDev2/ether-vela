@@ -2,6 +2,7 @@ package app.ether.vela.guide
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.Build
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -10,88 +11,81 @@ import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
-import com.bumptech.glide.Glide
-import com.bumptech.glide.load.engine.DiskCacheStrategy
-import com.bumptech.glide.load.engine.bitmap_recycle.BitmapPool
-import com.bumptech.glide.load.resource.bitmap.BitmapTransformation
-import com.bumptech.glide.request.target.CustomTarget
-import com.bumptech.glide.request.transition.Transition
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.views.ExpoView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.security.MessageDigest
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** One opaque image for the page, composed on Glide's decode thread before it reaches the view. */
-class VelaPagePaintView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
+/** Compose one opaque image off the UI thread from an Expo Image reference. */
+class VelaPagePaintView(context: Context, private val contextScope: AppContext) : ExpoView(context, contextScope) {
   private val imagePaint = Paint(Paint.FILTER_BITMAP_FLAG)
   private val fillPaint = Paint()
   private val destination = RectF()
   private var spec: ArtworkPaint? = null
-  private var target: CustomTarget<Bitmap>? = null
+  private var submitted: Input? = null
+  private var pending: Job? = null
   private var bitmap: Bitmap? = null
+  var artwork: Drawable? = null
+
+  private data class Input(val spec: ArtworkPaint, val source: Drawable, val width: Int, val height: Int)
 
   init { setWillNotDraw(false) }
 
   fun setPaint(json: String) {
     if (spec?.key == json) return
     spec = runCatching { ArtworkPaint(json, JSONObject(json), resources.displayMetrics.density) }.getOrNull()
-    load()
   }
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
-    load()
+    refresh()
   }
 
   override fun onDetachedFromWindow() {
-    clearTarget()
+    pending?.cancel()
+    pending = null
+    submitted = null
+    bitmap = null
     super.onDetachedFromWindow()
   }
 
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
     super.onSizeChanged(w, h, oldw, oldh)
     destination.set(0f, 0f, w.toFloat(), h.toFloat())
-    load()
+    refresh()
   }
 
-  private fun clearTarget() {
+  fun refresh() {
+    val paint = spec
+    val source = artwork
+    val next = if (paint != null && source != null && width > 0 && height > 0 && isAttachedToWindow) {
+      Input(paint, source, max(1, width / 2), max(1, height / 2))
+    } else null
+    if (submitted == next) {
+      if (next == null) invalidate()
+      return
+    }
+    submitted = next
+    pending?.cancel()
     bitmap = null
-    val previous = target
-    target = null
-    if (previous != null) Glide.with(context.applicationContext).clear(previous)
-  }
-
-  private fun load() {
-    clearTarget()
     invalidate()
-    val next = spec ?: return
-    if (!isAttachedToWindow || width <= 0 || height <= 0) return
-    val requestWidth = max(1, width / 2)
-    val requestHeight = max(1, height / 2)
-    val request = object : CustomTarget<Bitmap>(requestWidth, requestHeight) {
-      override fun onResourceReady(resource: Bitmap, transition: Transition<in Bitmap>?) {
-        if (target !== this) return
-        bitmap = resource
-        invalidate()
-      }
-
-      override fun onLoadCleared(placeholder: Drawable?) {
-        if (target !== this) return
-        bitmap = null
+    if (next == null) return
+    pending = contextScope.backgroundCoroutineScope.launch(Dispatchers.Default) {
+      val result = runCatching { next.spec.render(next.source, next.width, next.height) }.getOrNull()
+      withContext(Dispatchers.Main) {
+        bitmap = result
         invalidate()
       }
     }
-    target = request
-    Glide.with(context.applicationContext).asBitmap().load(next.uri)
-      .override(requestWidth, requestHeight)
-      .diskCacheStrategy(DiskCacheStrategy.DATA)
-      .transform(next)
-      .into(request)
   }
 
   override fun onDraw(canvas: Canvas) {
@@ -106,12 +100,11 @@ class VelaPagePaintView(context: Context, appContext: AppContext) : ExpoView(con
   }
 }
 
-private class ArtworkPaint(val key: String, private val configuration: JSONObject, private val density: Float) : BitmapTransformation() {
-  val uri: String = configuration.getString("uri")
+private class ArtworkPaint(val key: String, private val configuration: JSONObject, private val density: Float) {
   val fill: Int = configuration.getInt("fill") or Color.BLACK
 
-  override fun transform(pool: BitmapPool, source: Bitmap, width: Int, height: Int): Bitmap {
-    val result = pool.get(width, height, Bitmap.Config.ARGB_8888)
+  fun render(source: Drawable, width: Int, height: Int): Bitmap {
+    val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     result.eraseColor(fill)
     val canvas = Canvas(result)
     val paint = Paint(Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -131,23 +124,37 @@ private class ArtworkPaint(val key: String, private val configuration: JSONObjec
     return result
   }
 
-  private fun drawArtwork(canvas: Canvas, paint: Paint, layer: JSONObject, bounds: RectF, source: Bitmap) {
+  private fun drawArtwork(canvas: Canvas, paint: Paint, layer: JSONObject, bounds: RectF, source: Drawable) {
     val inset = (layer.optDouble("inset", 0.0) * density / 2).toFloat()
     bounds.inset(inset, inset)
     if (bounds.isEmpty) return
-    val xScale = bounds.width() / source.width
-    val yScale = bounds.height() / source.height
+    val decoded = (source as? BitmapDrawable)?.bitmap
+    val original = if (Build.VERSION.SDK_INT >= 26 && decoded?.config == Bitmap.Config.HARDWARE) {
+      decoded.copy(Bitmap.Config.ARGB_8888, false)
+    } else decoded
+    val frame = if (original == null) source.constantState?.newDrawable()?.mutate() ?: return else null
+    val sourceWidth = original?.width ?: frame?.intrinsicWidth?.takeIf { it > 0 } ?: bounds.width().roundToInt().coerceAtLeast(1)
+    val sourceHeight = original?.height ?: frame?.intrinsicHeight?.takeIf { it > 0 } ?: bounds.height().roundToInt().coerceAtLeast(1)
+    val xScale = bounds.width() / sourceWidth
+    val yScale = bounds.height() / sourceHeight
     val scale = if (layer.optString("fit") == "contain") min(xScale, yScale) else max(xScale, yScale)
-    val halfWidth = source.width * scale / 2
-    val halfHeight = source.height * scale / 2
+    val halfWidth = sourceWidth * scale / 2
+    val halfHeight = sourceHeight * scale / 2
     val box = RectF(bounds.centerX() - halfWidth, bounds.centerY() - halfHeight,
       bounds.centerX() + halfWidth, bounds.centerY() + halfHeight)
-    paint.alpha = (255 * layer.optDouble("opacity", 1.0)).roundToInt().coerceIn(0, 255)
+    val opacity = (255 * layer.optDouble("opacity", 1.0)).roundToInt().coerceIn(0, 255)
     canvas.save()
     canvas.clipRect(bounds)
-    canvas.drawBitmap(source, null, box, paint)
+    if (original != null) {
+      paint.alpha = opacity
+      canvas.drawBitmap(original, null, box, paint)
+      paint.alpha = 255
+    } else if (frame != null) {
+      frame.alpha = opacity
+      frame.setBounds(box.left.roundToInt(), box.top.roundToInt(), box.right.roundToInt(), box.bottom.roundToInt())
+      frame.draw(canvas)
+    }
     canvas.restore()
-    paint.alpha = 255
   }
 
   private fun shader(layer: JSONObject, width: Int, height: Int): Shader {
@@ -169,11 +176,6 @@ private class ArtworkPaint(val key: String, private val configuration: JSONObjec
     return LinearGradient(from.x(width), from.y(height), to.x(width), to.y(height), palette, offsets, Shader.TileMode.CLAMP)
   }
 
-  override fun equals(other: Any?) = other is ArtworkPaint && key == other.key && density == other.density
-  override fun hashCode() = 31 * key.hashCode() + density.hashCode()
-  override fun updateDiskCacheKey(messageDigest: MessageDigest) {
-    messageDigest.update("vela-page-paint-1:$density:$key".toByteArray(Charsets.UTF_8))
-  }
 }
 
 private fun JSONArray.x(width: Int) = (getDouble(0) * width).toFloat()

@@ -56,7 +56,7 @@ export const GuideHero = memo(function GuideHero({ look, channel, programme, sma
   return (
     <View nativeID={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1' ? 'vela-guide-hero' : undefined}
       style={phone ? { minHeight: height, justifyContent: 'center' } : StyleSheet.absoluteFill}>
-      <PagePaint composition={composition} plain={artwork ? <HeroArt look={look} programme={artwork} small={small} still={still} /> : null}>
+      <PagePaint composition={composition} plain={artwork ? <HeroArt look={look} programme={artwork} small={small} still={still} glowOpacity={0.04} /> : null}>
         {artwork ? <HeroArt look={look} programme={artwork} small={small} still={still} /> : null}
         <LinearGradient
           colors={[look.page, look.scrimMid, look.scrimClear]}
@@ -136,11 +136,13 @@ const HeroArt = memo(function HeroArt({
   programme,
   small,
   still,
+  glowOpacity = 0.14,
 }: {
   look: GuideLook;
   programme: GuideProgramme;
   small: boolean;
   still: boolean;
+  glowOpacity?: number;
 }) {
   const { frame, contentFit } = artworkPresentation(programme.artFit);
   const glow = {
@@ -149,7 +151,8 @@ const HeroArt = memo(function HeroArt({
     top: '-60%',
     width: '60%',
     height: '200%',
-    opacity: 0.14,
+    // The full artwork uses scrims above this tint. The artwork-free pane paints only the subdued tone.
+    opacity: glowOpacity,
     backgroundImage: `radial-gradient(closest-side, ${look.tone(programme.tone)} 0%, transparent 100%)`,
   } as unknown as ViewStyle;
   return (
@@ -178,7 +181,7 @@ const HeroArt = memo(function HeroArt({
       {programme.tone >= 0 ? <View style={glow} /> : null}
     </View>
   );
-}, (a, b) => a.look === b.look && a.small === b.small && a.still === b.still
+}, (a, b) => a.look === b.look && a.small === b.small && a.still === b.still && a.glowOpacity === b.glowOpacity
   && a.programme.art === b.programme.art && a.programme.artFit === b.programme.artFit && a.programme.tone === b.programme.tone);
 
 function Eyebrow({ look, children, size = 12 }: { look: GuideLook; children: string; size?: number }) {
