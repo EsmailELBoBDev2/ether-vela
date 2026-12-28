@@ -16,6 +16,10 @@ export function vegaCaptionTime(titleTime: number, delay: number): number {
   return titleTime - delay;
 }
 
+export function needsVegaCaptionWindow(start: number, time: number): boolean {
+  return Math.max(0, time) < start - 1 || time >= start + 60;
+}
+
 /** Window cursors and cue timestamps are both on the title timeline. */
 export async function readCaptionWindow(url: string, fromSeconds: number | null, signal: AbortSignal) {
   const target = mediaReference(url);
