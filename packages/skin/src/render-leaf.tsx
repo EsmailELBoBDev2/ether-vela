@@ -231,7 +231,8 @@ export function ImageNode({ node, ctx, artwork: availability, renderNode: SkinNo
   const Picture = node.detailBackdrop && !contain ? BackdropImage : Image;
   // Windowed posters can leave and reenter the tree during a scroll. Use the
   // browser's decoded image cache without remounting a crossfade for each tile.
-  const browserPoster = web && !failed && !probe && !fx.imageBlur && !node.detailBackdrop && !ctx.screen && ctx.card
+  const browserPoster = web && !host.env.small && !host.env.landscapePhone
+    && !failed && !probe && !fx.imageBlur && !node.detailBackdrop && !ctx.screen && ctx.card
     && (host.env.route === 'home' || host.env.route === 'library' || host.env.route === 'search')
     && (src === ctx.card.poster || src === ctx.card.backdrop)
     && typeof source === 'object' && !source.headers ? source.uri : undefined;

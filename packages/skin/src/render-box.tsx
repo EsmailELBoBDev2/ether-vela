@@ -832,7 +832,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   const pluginFrame = !!route && env.route === 'screen' && node === host.doc.pluginPage;
   const routeScroll = !!route && !clipsModal && !pluginFrame;
   const collectionPage = env.route === 'home' || env.route === 'library' || env.route === 'title' || env.route === 'search';
-  const scrollHint = web && !env.small && collectionPage
+  const wideBrowse = web && !env.small && !env.landscapePhone;
+  const scrollHint = wideBrowse && collectionPage
     && (routeScroll || !pluginFrame && !!fx.scrollY && !fx.scrollX);
   useLayoutEffect(() => {
     if (!scrollHint) return;
@@ -980,7 +981,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
     if (web && typeof ResizeObserver !== 'undefined' && repeat?.kind === 'repeat' && repeat.over === 'library.items'
       && !repeat.when.length && (style.rowGap === undefined || typeof style.rowGap === 'number')) {
       const cards = env.library?.model?.items ?? [];
-      const loadNext = !env.small && env.route === 'library' && repeat.implicitLimit
+      const loadNext = wideBrowse && env.route === 'library' && repeat.implicitLimit
         && env.library?.model?.more && env.library.viewLoad === 'ready';
       const item = (i: number) => {
         const context = { ...ctx, card: cards[i]!, index: i };
