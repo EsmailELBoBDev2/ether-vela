@@ -440,7 +440,7 @@ function SkinNodeView({ node, ctx: given, route, hero, changed, artwork }: { nod
   if (__DEV__) (globalThis as { __velaRenderProbe?: (node: RNode, ctx: Ctx) => void }).__velaRenderProbe?.(node, ctx);
   // A row's arrows read its pager: they, and nothing else, redraw when the row reports its ends.
   usePager(readsPager(node) ? ctx.row?.id : undefined);
-  const { env, doc, nativeGridIntent } = useHost();
+  const { env, doc, nativeCollections, nativeGridIntent } = useHost();
   const loadingLibraryNav = useContext(LoadingLibraryNav);
   const hiddenLibraryNav = useContext(HiddenLibraryNav);
   const surfaceSlots = useContext(SurfaceSlots);
@@ -489,7 +489,10 @@ function SkinNodeView({ node, ctx: given, route, hero, changed, artwork }: { nod
       return <SkinNode key={key} node={item} ctx={context} hero={node.over === 'home.hero'} />;
     };
     const seasonEpisodes = node.over === 'detail.episodes' && env.detail?.title[0]?.kind === 'season';
-    const repeat = !node.items && (seasonEpisodes || lazyRepeats()) ? LAZY_REPEATS[node.over] : undefined;
+    // Native shelves prepare their own cards. Keep the loaded shelf frames
+    // available to vertical focus even while an adjacent page is still arriving.
+    const nativeHomeRows = node.over === 'home.rows' && env.tv && !!nativeCollections;
+    const repeat = !nativeHomeRows && !node.items && (seasonEpisodes || lazyRepeats()) ? LAZY_REPEATS[node.over] : undefined;
     const homeShelf = env.route === 'home' && (node.over === 'home.rows' || node.over === 'row.items');
     const lazy = repeat && {
       ...repeat,

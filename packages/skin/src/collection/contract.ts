@@ -84,6 +84,8 @@ export interface CollectionRange {
   end: number;
   instance?: string;
   sequence?: number;
+  /** Forward movement through the lane, in items per second. */
+  speed?: number;
 }
 
 export interface CollectionSelection {
@@ -149,4 +151,9 @@ export function collectionPageBounds(total: number, first: number, end: number, 
     pages.push({ start, end: Math.min(start + size, total) });
   }
   return pages;
+}
+
+export function collectionFetchEnd(end: number, speed = 0) {
+  // Cursors are sequential. Lead by up to two pages while the viewer is moving.
+  return end + Math.max(8, Math.min(200, Math.ceil(speed * 3)));
 }
