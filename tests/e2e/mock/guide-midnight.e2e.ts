@@ -29,7 +29,8 @@ for (const minute of [30, 92]) {
       if (!scroller) return Infinity;
       // The default three-hour zoom fits the visible timeline. Check that
       // yesterday has been prepended before checking the scroll offset.
-      const width = scroller.getBoundingClientRect().width;
+      const rail = scroller.querySelector('[data-testid^="guide-rail-"]');
+      const width = scroller.getBoundingClientRect().width - (rail?.getBoundingClientRect().width ?? 0);
       const pixelsPerMinute = width / 180;
       if (scroller.scrollWidth + 1 < 2880 * pixelsPerMinute) return Infinity;
       // Live opens with the half hour before now at the left edge.
@@ -97,7 +98,9 @@ for (const minute of [22 * 60 + 49, 23 * 60 + 55]) {
       while (scroller && (scroller.scrollWidth <= scroller.clientWidth || getComputedStyle(scroller).overflowX !== 'auto'))
         scroller = scroller.parentElement;
       if (!scroller) return -1;
-      return Math.round(scroller.scrollLeft / (scroller.getBoundingClientRect().width / 180)) % 1440;
+      const rail = scroller.querySelector('[data-testid^="guide-rail-"]');
+      const width = scroller.getBoundingClientRect().width - (rail?.getBoundingClientRect().width ?? 0);
+      return Math.round(scroller.scrollLeft / (width / 180)) % 1440;
     });
     const expected = Math.floor((minute - 30) / 30) * 30;
     try {

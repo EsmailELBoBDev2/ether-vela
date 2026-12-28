@@ -41,7 +41,7 @@ for (const action of ['Enter', 'click'] as const) {
     await page.evaluate(relaunchClock);
     await page.getByRole('button', { name: /Watch Replacement channel/ }).waitFor();
     await old!.evaluate((node, action) => {
-      if (action === 'click') node.click();
+      if (action === 'click') (node as HTMLButtonElement).click();
       else node.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     }, action);
     await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
