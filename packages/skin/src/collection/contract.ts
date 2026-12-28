@@ -30,6 +30,8 @@ export interface CollectionCard {
 export interface CollectionLane {
   id: string;
   total: number;
+  /** Android library exposes scroll space once the title addresses are known. */
+  available?: number;
   cardWidth: number;
   cardHeight: number;
   columnGap: number;
