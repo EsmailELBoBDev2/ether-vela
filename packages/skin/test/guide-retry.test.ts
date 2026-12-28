@@ -1011,7 +1011,7 @@ test('Android TV sends its opening runway before requesting a second lineup page
 test('Android TV verifies a saved opening channel against the current lineup', async () => {
   const time = clock();
   const scope = `guide-tv-saved-${++sequence}`;
-  const removed = { id: 'removed', name: 'Removed channel', kind: 'tv' as const, favorite: false, artwork: [] };
+  const removed = { id: 'removed', name: 'Removed channel', number: '1', kind: 'tv' as const, favorite: false, artwork: [] };
   const current = { ...removed, id: 'current', name: 'Current channel' };
   let finish!: () => void;
   const loading = new Promise<void>(resolve => { finish = resolve; });
@@ -1042,7 +1042,7 @@ test('Android TV verifies a saved opening channel against the current lineup', a
 
 test('Android TV refreshes an expired runway without waiting for the viewer to scroll', async () => {
   const time = clock();
-  const channels = [{ id: 'one', name: 'One', kind: 'tv' as const, favorite: false, artwork: [] }];
+  const channels = [{ id: 'one', name: 'One', number: '1', kind: 'tv' as const, favorite: false, artwork: [] }];
   const start = time.timing.now();
   let cancelled = false;
   let wideReads = 0;

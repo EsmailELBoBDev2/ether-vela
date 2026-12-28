@@ -1041,7 +1041,8 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
     programmes: budget === undefined ? collect(windows) : await unique(windows),
     loaded: new Set([...windows[0]?.loaded ?? []].filter(id => (!requested || requested.has(id)) && windows.every(w => w.loaded.has(id)))),
     unavailable: new Set(windows.flatMap(w => [...w.unavailable])),
-    retryAt: Math.min(...windows.map(w => w.retryAt ?? Infinity)) };
+    retryAt: Math.min(...windows.map(w => w.retryAt ?? Infinity)),
+    validUntil: Math.min(...windows.map(w => w.validUntil)) };
   if (opening) guideModelTrace('opening listings', window.loaded.size, window.programmes.length);
   // Mobile now/next and the channel column stay current even while the grid browses another day.
   const currentStart = options?.currentUntil
@@ -1152,7 +1153,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
     const frame = {
       retryAt: Number.isFinite(retryAt) ? retryAt : undefined, currentUntil: coverageEnd, startsAt: start,
       loadedRanges,
-      ...(runway && { runwayValidUntil: Math.min(...windows.map(window => window.validUntil)) }),
+      ...(runway && { runwayValidUntil: window.validUntil }),
       ...(partialLineup ? { partialLineup } : {}),
       day, dayLabel: day === 0 ? msg('live.today') : long.format(start), fromLabel: time(start), untilLabel: time(end), minutes, nowMinute, nowLabel: time(now),
       // The time of day to land on: now today, the same clock time on a later day. The skin places it.
