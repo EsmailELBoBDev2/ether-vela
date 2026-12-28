@@ -97,6 +97,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
     private static let focusLog = Logger(subsystem: "app.ether.vela", category: "native-list")
     private lazy var menuPress = UITapGestureRecognizer(target: self, action: #selector(handleMenuPress(_:)))
     private var glideLink: CADisplayLink?
+    private var glideOffset: CGPoint?
     private var glideTime: CFTimeInterval = 0
     private var lastGlideFocus: CFTimeInterval = 0
     #endif
@@ -366,7 +367,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
         // UIKit's directional search can miss rows in a popover outside its
         // trigger's bounds. Wait until that search finishes before moving focus.
         DispatchQueue.main.async { [weak self, weak cell] in
-            guard let self, self.active, let cell, cell.isFocused,
+            guard let self, self.active, self.glideLink == nil, let cell, cell.isFocused,
                   let path = self.collection.indexPath(for: cell),
                   let system = UIFocusSystem(for: self) else { return }
             let end = step > 0 ? self.rows.count : -1
@@ -486,6 +487,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
               collection.indexPath(for: focus) != nil,
               collection.contentOffset.y < collection.contentSize.height - collection.bounds.height else { return }
         collection.isScrollEnabled = false
+        glideOffset = collection.contentOffset
         glideTime = CACurrentMediaTime()
         let link = CADisplayLink(target: self, selector: #selector(advanceGlide(_:)))
         link.add(to: .main, forMode: .common)
@@ -503,7 +505,11 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
         let limit = max(0, collection.contentSize.height - collection.bounds.height)
         let offset = collection.contentOffset
         let next = min(limit, offset.y + collection.bounds.height * 1.1 * elapsed)
-        if next > offset.y { collection.setContentOffset(CGPoint(x: offset.x, y: next), animated: false) }
+        if next > offset.y {
+            let position = CGPoint(x: offset.x, y: next)
+            glideOffset = position
+            collection.setContentOffset(position, animated: false)
+        }
         guard now - lastGlideFocus >= 0.09, let system = UIFocusSystem.focusSystem(for: self) else { return }
         let band = collection.bounds.minY + collection.bounds.height * 0.75
         let previous = (system.focusedItem as? DrawnCell).flatMap { collection.indexPath(for: $0) }
@@ -521,6 +527,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
     private func finishGlide() {
         guard let link = glideLink else { return }
         link.invalidate(); glideLink = nil
+        glideOffset = nil
         collection.isScrollEnabled = true
     }
 
@@ -537,8 +544,8 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
     }
 
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        if presses.contains(where: { $0.type == .downArrow }) { finishGlide() }
         if active && dismissible && presses.contains(where: { $0.type == .menu }) {
+            finishGlide()
             onClose([:])
             return
         }
@@ -574,7 +581,15 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
         if let path, let event = fact(path) { onRowMenu(event) }
     }
 
-    func scrollViewDidScroll(_ scrollView: UIScrollView) { requestWindow() }
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        #if os(tvOS)
+        if let glideOffset, abs(scrollView.contentOffset.y - glideOffset.y) > 0.5 {
+            scrollView.setContentOffset(glideOffset, animated: false)
+            return
+        }
+        #endif
+        requestWindow()
+    }
 
     private struct ListWindow: Equatable {
         let first: Int, last: Int
