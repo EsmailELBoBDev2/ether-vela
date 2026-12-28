@@ -175,6 +175,12 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
         rows[row.id] = row
       }
     }
+    if (diagnostics && heldKey != KeyEvent.KEYCODE_UNKNOWN) {
+      val first = value.rows.firstOrNull()?.let { lineup.index[it.id] } ?: -1
+      val last = value.rows.lastOrNull()?.let { lineup.index[it.id] } ?: -1
+      val supplied = value.rows.count { it.intervals.cells.isNotEmpty() }
+      Log.i("VelaGuide", "diagnostic held listings selected=$selected suppliedRows=$first..$last rowsWithCells=$supplied")
+    }
     if (!applyCommand()) {
       val edge = requestedEdge
       if (edge != null && guideTimeAvailable(edge, value.minutes, value.loadedRanges)) {
