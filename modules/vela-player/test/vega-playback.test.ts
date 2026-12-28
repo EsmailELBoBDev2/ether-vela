@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test';
 import type { PlaybackPlan } from '../../../packages/player-api/src/types';
 import { mediaReference, mediaRequest, mediaURL, setBrokerOrigin, setMediaAccess } from '../src/vega/media-access';
-import { fileHlsFallback, fileOpenTimeout, mediaTime, pictureFacts, pictureSize, qualityForVariant, titleTime, variantForQuality } from '../src/vega/timeline';
+import { fileHlsFallback, fileOpenTimeout, mediaTime, pictureFacts, pictureSize, qualityForVariant, runningMediaTime, titleTime, variantForQuality } from '../src/vega/timeline';
 import { askWithinBitrateLimit } from '../src/vega/decoding-query';
 import { decodedVideoFrame } from '../web/engine/first-video-frame';
 import { SeekLanding } from '../web/engine/seek-landing';
@@ -19,6 +19,15 @@ test('a reissued HLS presentation keeps its offset out of the decoder clock', ()
   expect(mediaTime(96, 90)).toBe(6);
   expect(mediaTime(87, 90)).toBe(0);
   expect(titleTime(6, 90)).toBe(96);
+});
+
+test('Vega can report a running clock with current data and ignores seeks and pauses', () => {
+  const playing = { readyState: 2, currentTime: 12.5, seeking: false, paused: false };
+  expect(runningMediaTime(playing)).toBe(12.5);
+  expect(runningMediaTime({ ...playing, seeking: true, currentTime: 75 })).toBeUndefined();
+  expect(runningMediaTime({ ...playing, paused: true })).toBeUndefined();
+  expect(runningMediaTime({ ...playing, readyState: 1 })).toBeUndefined();
+  expect(runningMediaTime({ ...playing, currentTime: Number.NaN })).toBeUndefined();
 });
 
 test('a rebased Vega seek to 100 accepts a stable landing at 96 after 750 ms', () => {

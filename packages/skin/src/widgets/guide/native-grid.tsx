@@ -27,6 +27,8 @@ export type NativeGuideSurface = ComponentType<NativeGuideProps> & {
   selfDrawn?: boolean;
   /** The canvas host uses the desktop grid's dimensions and DOM focus. */
   web?: boolean;
+  /** This host frees the covered guide views while the full-screen live decoder is active. */
+  releaseDuringPlayback?: boolean;
 };
 
 export interface NativeGuideGroupStripProps {

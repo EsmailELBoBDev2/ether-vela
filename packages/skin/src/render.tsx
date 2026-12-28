@@ -494,10 +494,13 @@ function SkinNodeView({ node, ctx: given, route, hero, changed, artwork }: { nod
     const nativeHomeRows = node.over === 'home.rows' && env.tv && !!nativeCollections;
     const repeat = !nativeHomeRows && !node.items && (seasonEpisodes || lazyRepeats()) ? LAZY_REPEATS[node.over] : undefined;
     const homeShelf = env.route === 'home' && (node.over === 'home.rows' || node.over === 'row.items');
+    // Some native scrollers move during a held key before the next focus target mounts.
+    const clampToDrawnShelves = homeShelf && nativeCollections?.clampHomeScroll === true;
     const lazy = repeat && {
       ...repeat,
-      viewportOnly: homeShelf && liteRender(),
-      quietAfterScroll: homeShelf,
+      viewportOnly: homeShelf && liteRender() && !clampToDrawnShelves,
+      quietAfterScroll: homeShelf && !clampToDrawnShelves,
+      reserveSpace: !clampToDrawnShelves,
       laterShelf: node.over === 'row.items' && !!ctx.row && ctx.index > 0,
       // Authored rails left to the document renderer also need a populated
       // leading viewport before the vertical Home scroll passes them.

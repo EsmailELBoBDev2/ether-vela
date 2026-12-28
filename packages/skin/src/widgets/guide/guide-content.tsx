@@ -408,6 +408,9 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     ? { channel: picked.channel.id, programme: picked.programme?.id ?? '' }
     : { channel: '', programme: '' };
 
+  // Keep the selection and return place in GuidePage, while freeing the native
+  // lineup, artwork and drawable layers for the full-screen decoder.
+  if (Surface?.releaseDuringPlayback && tile.fullscreen) return null;
   if (handOffOffset === undefined) return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} sectionEntry={active} busy />;
 
   const tileVisible = !landscape && tile.state !== 'off' && guideRowIndex(rows, tile.channelId) >= 0;
