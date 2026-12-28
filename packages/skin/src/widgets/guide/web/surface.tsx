@@ -123,11 +123,10 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     return element && metadata.has(element) ? element : undefined;
   }
 
-  function programme(index: number, minute: number, selected = false): Target | undefined {
+  function programme(index: number, minute: number, selected = false, cell = engine.cell(index, minute)): Target | undefined {
     const channel = engine.channels[index];
     if (!channel) return;
     const row = engine.rows.get(channel.id);
-    const cell = engine.cell(index, minute);
     const rowTop = index * engine.rowHeight + 5;
     const top = Math.max(rowTop, engine.y);
     const height = Math.max(1, Math.min(rowTop + engine.rowHeight - 11, engine.y + engine.body) - top);
@@ -245,7 +244,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
       if (row) for (let c = firstEndingAfter(row.ends, from); c < row.cells.length; c++) {
         const cell = row.cells[c]!;
         if (cell.from >= to) break;
-        const target = programme(i, Math.max(from, cell.from) - engine.origin);
+        const target = programme(i, Math.max(from, cell.from) - engine.origin, false, cell);
         if (target) targets.push(target.id === selected?.id ? selected : target);
       }
       if (!targets.length) {
@@ -649,21 +648,23 @@ function CanvasGuide(props: NativeGuideProps) {
     return () => surface.current?.dispose();
   }, [engine]);
   useLayoutEffect(() => { surface.current?.update(props); });
-  return <div ref={root} data-vela-guide-surface="" role="group" aria-keyshortcuts="Home"
-    aria-label={msg('ui.programmeGuideUseArrowKeysToMoveAndEnterToWatch')}
+  return <div ref={root} data-vela-guide-surface=""
     style={{ position: 'relative', flex: 1, minHeight: 0, isolation: 'isolate', overflow: 'hidden',
       borderRadius: 8, background: look?.page }}>
-    <div ref={scroll} className="vela-guide-canvas-scroll"
-      style={{ ...layer, overflow: 'auto', overflowAnchor: 'none', scrollbarWidth: 'none',
-        overscrollBehavior: 'contain', touchAction: 'pan-x pan-y' }}>
-      <div ref={spacer} style={{ position: 'relative' }}>
-        <div ref={buttons} style={layer} />
+    <div role="group" aria-keyshortcuts="Home"
+      aria-label={msg('ui.programmeGuideUseArrowKeysToMoveAndEnterToWatch')} style={layer}>
+      <div ref={scroll} className="vela-guide-canvas-scroll"
+        style={{ ...layer, overflow: 'auto', overflowAnchor: 'none', scrollbarWidth: 'none',
+          overscrollBehavior: 'contain', touchAction: 'pan-x pan-y' }}>
+        <div ref={spacer} style={{ position: 'relative' }}>
+          <div ref={buttons} style={layer} />
+        </div>
       </div>
+      <span ref={textSize} aria-hidden="true" style={{ position: 'absolute', visibility: 'hidden',
+        top: 0, left: 0, pointerEvents: 'none', fontSize: '1rem', lineHeight: 1 }}>M</span>
+      <canvas ref={canvas} aria-hidden="true"
+        style={{ ...layer, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 1, transform: 'translateZ(0)' }} />
     </div>
-    <span ref={textSize} aria-hidden="true" style={{ position: 'absolute', visibility: 'hidden',
-      top: 0, left: 0, pointerEvents: 'none', fontSize: '1rem', lineHeight: 1 }}>M</span>
-    <canvas ref={canvas} aria-hidden="true"
-      style={{ ...layer, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 1, transform: 'translateZ(0)' }} />
     <button ref={top} type="button" hidden data-testid="guide-back-to-top" aria-label={msg('live.backToTop')}
       style={{ position: 'absolute', bottom: 16, insetInlineEnd: 16, zIndex: 3, borderRadius: look?.radiusControl ?? 20,
         padding: '9px 14px', fontSize: '0.875rem', cursor: 'pointer', color: look?.ink, background: look?.ui.popover,
