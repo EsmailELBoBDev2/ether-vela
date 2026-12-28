@@ -919,7 +919,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         if let y = verticalDestination, let left = verticalLeft {
             let offset = collection.contentOffset
             let delta = y - offset.y
-            let step = layout.row * 8 * elapsed
+            let step = layout.row * 11 * elapsed
             let atEnd = abs(delta) <= max(step, 0.5) || UIAccessibility.isReduceMotionEnabled
             let nextY = atEnd ? y : offset.y + (delta > 0 ? step : -step)
             verticalRowOffset = nextY
@@ -936,7 +936,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         }
         if let press = verticalPress, now >= verticalNextStep, verticalDestination == nil,
            let path = target, collection.cellForItem(at: path)?.isFocused == true {
-            verticalNextStep = now + 0.12
+            verticalNextStep = now + 0.108
             beginVerticalMove(from: path, step: press == .upArrow ? -1 : 1, repeated: true)
         }
         if verticalPress == nil, verticalDestination == nil {
