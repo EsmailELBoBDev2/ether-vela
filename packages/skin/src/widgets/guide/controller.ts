@@ -94,6 +94,7 @@ type GuideRange = { from: number; to: number };
 
 export class LiveController {
   private disposed = false;
+  private refreshOnStart = true;
   private readonly backoff: ReturnType<typeof guideRetry>;
   private readonly timing: GuideTiming;
   private readonly clockWork: ReturnType<typeof guideClockWork>;
@@ -232,6 +233,7 @@ export class LiveController {
   /** The app is in the foreground (the tab is visible). */
   setVisible(visible: boolean): void {
     this.visible = visible;
+    if (!visible) this.refreshOnStart = true;
     this.sync();
   }
 
@@ -665,8 +667,14 @@ export class LiveController {
   private sync(): void {
     if (this.disposed) return;
     if (this.active && this.timer === undefined) {
-      this.pendingRead = {};
-      this.invalidateReads();
+      // In-app navigation can stop the clock when Home has no live surface.
+      // The saved lineup is still valid for this session and the new viewport
+      // will request its own listings. Revalidate after app backgrounding.
+      if (this.refreshOnStart) {
+        this.refreshOnStart = false;
+        this.pendingRead = {};
+        this.invalidateReads();
+      }
       this.tick(true);
       this.fetch();
     }
