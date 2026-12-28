@@ -116,7 +116,7 @@ internal class GuideCanvas(private val context: Context) {
       val subtitle = if (row?.loaded == true && !row.listed) data.style.emptyLabel else row?.group ?: channel.group
       frame.subtitle = if (style.small || progress != null) null else text(subtitle, fonts.secondary, nameWidth)
       frame.bitmap = logos.bitmap(channel)
-      frame.monogram = if (channel.logo.isEmpty()) text(channel.monogram, fonts.monogram, 46f) else null
+      frame.monogram = if (frame.bitmap == null) text(channel.monogram, fonts.monogram, 46f) else null
       frame.cellCount = 0
       val rowOrigin = row?.originIn(data.startsAt) ?: 0.0
       val previousWindow = row == null || row.to + rowOrigin <= from || row.from + rowOrigin >= to
