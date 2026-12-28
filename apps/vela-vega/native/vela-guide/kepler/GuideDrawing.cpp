@@ -19,8 +19,8 @@ int64_t nowNs() {
 GuideDrawing::GuideDrawing(apmf::View<gfx::IGraphicsModule> graphics)
     : canvas(graphics, true) {}
 
-void GuideDrawing::traceInput(int64_t source, int64_t delivery, int64_t handled) {
-    inputTrace_ = InputTrace{source, delivery, handled};
+void GuideDrawing::traceInput(int64_t source, int64_t delivery, int64_t deliveryWall, int64_t handled) {
+    inputTrace_ = InputTrace{source, delivery, deliveryWall, handled};
 }
 
 void GuideDrawing::traceAdvance(int64_t start, int64_t end) {
@@ -42,7 +42,7 @@ void GuideDrawing::onDraw(apmf::View<gfx::ICanvas> target, apmf::View<gfx::IDraw
         const auto end = nowNs();
         auto& trace = *inputTrace_;
         APMF_LOG(VelaGuidePaint, INFO) << "input=" << trace.source << " delivery=" << trace.delivery
-            << " keyDone=" << trace.handled << " advanceStart=" << trace.advanceStart
+            << " deliveryWall=" << trace.deliveryWall << " keyDone=" << trace.handled << " advanceStart=" << trace.advanceStart
             << " advanceEnd=" << trace.advanceEnd << " paintStart=" << start << " paintEnd=" << end;
         if (++trace.pictures >= 4 || end - trace.delivery > 500000000) inputTrace_.reset();
     }

@@ -259,13 +259,21 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
         }
         if (!focused_ || !key) return fallback->dispatchKeyEvent(view, event, nullptr);
         const bool down = state->state() != KeyState::UP;
+        const bool trace = diagnostics_ && down && held_ != key;
+        const auto deliveryWall = trace ? std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count() : 0;
         const auto delivery = monotonicNow();
         if (!drawing_->engine.key(*key, down, delivery)) {
             return fallback->dispatchKeyEvent(view, event, nullptr);
         }
-        if (diagnostics_ && down && held_ != key) {
+        if (trace) {
+            const auto handled = monotonicNow();
             const auto source = state->timestamp().time;
-            drawing_->traceInput(source.seconds * 1000000000LL + source.nanoseconds, delivery, monotonicNow());
+            // Some injected events carry an unset timestamp on this runtime.
+            const auto input = source.seconds >= 0 && source.seconds <= delivery / 1000000000 &&
+                source.nanoseconds >= 0 && source.nanoseconds < 1000000000
+                ? source.seconds * 1000000000LL + source.nanoseconds : 0;
+            drawing_->traceInput(input <= delivery ? input : 0, delivery, deliveryWall, handled);
         }
         if (down) held_ = key;
         else if (held_ == key) held_.reset();
