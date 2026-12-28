@@ -27,7 +27,7 @@ type WireProps = Omit<NativeGuideProps, 'channels' | 'data' | 'groups' | 'foldPr
 const AndroidSurface = Platform.OS === 'android' && Platform.isTV
   ? requireNativeViewManager<WireProps>('VelaGuide') : undefined;
 const AndroidTouchSurface = Platform.OS === 'android' && !Platform.isTV
-  ? Animated.createAnimatedComponent(requireNativeViewManager<WireProps & {
+  ? Animated.createAnimatedComponent(requireNativeViewManager<Omit<WireProps, 'onExit'> & {
     groups?: string;
     onFoldProgress?: (event: { nativeEvent: { progress: number } }) => void;
   }>('VelaGuide', 'VelaGuideTouchView')) : undefined;
