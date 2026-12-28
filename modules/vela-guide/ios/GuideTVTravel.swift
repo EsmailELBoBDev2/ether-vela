@@ -14,4 +14,3 @@ enum GuideTVDirection: String {
         return CGFloat(step) * speed * CGFloat(min(0.04, max(0, elapsed)))
     }
 }
-
