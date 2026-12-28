@@ -279,29 +279,36 @@ void CollectionDrawing::shadows(float x, float y, float w, float h, float radius
         const int pad = static_cast<int>(std::ceil(std::min(outset, 128.f)));
         const SizeI size{static_cast<int>(std::ceil(w)) + 2 * pad, static_cast<int>(std::ceil(h)) + 2 * pad};
         auto surface = surfaces->makeSurface(size);
+        if (!surface) return;
         auto target = surface->getCanvas();
         const float edge = static_cast<float>(pad);
-        const auto ink = graphics_->makePaint();
-        ink->setAntiAlias(true);
+        const auto solid = graphics_->makePaint();
+        const auto blurred = graphics_->makePaint();
+        solid->setAntiAlias(true);
+        blurred->setAntiAlias(true);
+        const auto shadowPaint = [&](const Shadow& shadow) {
+            const auto filter = shadow.blur > 0 ? graphics_->makeBlurMaskFilter(shadow.blur / 2, BlurStyle::NORMAL) : nullptr;
+            // The SDK expects a real mask filter. Reuse a separate solid paint for unblurred shapes.
+            const auto& ink = filter ? blurred : solid;
+            if (filter) ink->setMaskFilter(filter);
+            ink->setColor(toColor(detail::fade(shadow.rgba, opacity)));
+            return ink;
+        };
         for (size_t i = count; i > 0; --i) {
             const auto& s = values[i - 1];
             if (s.inset) continue;
             const float spread = s.spread;
-            ink->setColor(toColor(detail::fade(s.rgba, opacity)));
-            auto blur = s.blur > 0 ? graphics_->makeBlurMaskFilter(s.blur / 2, BlurStyle::NORMAL) : nullptr;
-            ink->setMaskFilter(blur);
             target->drawRRect(rounded({edge + s.dx - spread, edge + s.dy - spread,
-                                       edge + s.dx + w + spread, edge + s.dy + h + spread}, radius + spread), ink);
+                                       edge + s.dx + w + spread, edge + s.dy + h + spread}, radius + spread), shadowPaint(s));
         }
-        ink->setMaskFilter(nullptr);
         const auto card = rounded({edge, edge, edge + w, edge + h}, radius);
-        ink->setBlendMode(BlendMode::DST_OUT);
-        ink->setColor({1, 1, 1, 1});
-        target->drawRRect(card, ink);
+        solid->setBlendMode(BlendMode::DST_OUT);
+        solid->setColor({1, 1, 1, 1});
+        target->drawRRect(card, solid);
         if (inset) {
             target->save();
             target->clipRRect(card);
-            ink->setBlendMode(BlendMode::SRC_OVER);
+            solid->setBlendMode(BlendMode::SRC_OVER);
             for (size_t i = count; i > 0; --i) {
                 const auto& s = values[i - 1];
                 if (!s.inset) continue;
@@ -314,10 +321,7 @@ void CollectionDrawing::shadows(float x, float y, float w, float h, float radius
                                             edge + s.dx + w - s.spread, edge + s.dy + h - s.spread}, radius - s.spread),
                                   WindingDirection::CLOCKWISE);
                 }
-                ink->setColor(toColor(detail::fade(s.rgba, opacity)));
-                auto blur = s.blur > 0 ? graphics_->makeBlurMaskFilter(s.blur / 2, BlurStyle::NORMAL) : nullptr;
-                ink->setMaskFilter(blur);
-                target->drawPath(mask->build(), ink);
+                target->drawPath(mask->build(), shadowPaint(s));
             }
             target->restore();
         }
