@@ -229,6 +229,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       rows[row.id] = row.copy(
         from = minOf(row.from, intervals.cells.firstOrNull()?.start ?: row.from),
         to = maxOf(row.to, intervals.cells.lastOrNull()?.end ?: row.to),
+        loaded = row.loaded || previous.loaded && intervals.cells.isNotEmpty(),
         listed = row.listed || intervals.cells.isNotEmpty(),
         intervals = intervals,
       )
@@ -507,20 +508,32 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     if ((wanted - edge) * direction < 0) return true
     val left = horizontal.position / current.scale
     val right = left + timelineWidth(current) / current.scale
+    val coverage = guidePaintCoverage(left, right, current.loadedRanges)
+    if (top == vertical.target && rowPainted(next, current, coverage)) return true
     var position = edge
     while (position in 0 until count && (position - edge) * direction <= 8) {
-      val row = rows[lineup.channels[position].id] ?: break
-      val offset = row.originIn(current.startsAt)
-      val cell = row.intervals.cells.getOrNull(row.intervals.firstEndingAfter(left - offset))
-      val confirmedEmpty = row.unavailable || row.loaded && !row.listed && left >= row.from + offset && left < row.to + offset
-      val filled = cell?.let { it.start + offset < right } ?: confirmedEmpty
-      if (!filled) break
+      if (!rowPainted(position, current, coverage)) break
       position += direction
     }
     val now = SystemClock.uptimeMillis()
-    val waiting = runwayGate.waiting(now, (position - direction).toDouble() * direction, position != edge)
-    if (position !in 0 until count || (position - wanted) * direction >= 2) return true
+    val room = position !in 0 until count || (position - wanted) * direction >= 2
+    val waiting = runwayGate.waiting(now, (position - direction).toDouble() * direction, position != edge, blocked = !room)
+    if (room) return true
     return !waiting && runwayGate.takeUncoveredRow(now)
+  }
+
+  private fun rowPainted(position: Int, current: GuideData, coverage: GuideTimeRange?): Boolean {
+    val row = rows[lineup.channels[position].id] ?: return false
+    val known = coverage ?: return false
+    val origin = row.originIn(current.startsAt)
+    val from = maxOf(known.from - origin, row.from)
+    val to = minOf(known.to - origin, row.to)
+    if (from >= to) return false
+    if (row.unavailable) return true
+    if (!row.loaded || minute < row.from + origin || minute >= row.to + origin) return false
+    if (!row.listed) return guideTimeAvailable(minute, current.minutes, current.loadedRanges)
+    val cell = row.intervals.cells.getOrNull(row.intervals.firstEndingAfter(from)) ?: return false
+    return cell.start < to
   }
 
   private fun timeRunway(edge: Double, direction: Int, current: GuideData): Double {
@@ -674,7 +687,8 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       val direction = if (travelSpeed > 0) 1 else -1
       val edge = (horizontal.position + if (direction > 0) timelineWidth(current) else 0.0) / current.scale
       val runway = timeRunway(edge, direction, current)
-      val waiting = runwayGate.waiting(SystemClock.uptimeMillis(), edge * direction + runway, runway > 0.0)
+      val waiting = runwayGate.waiting(SystemClock.uptimeMillis(), edge * direction + runway, runway > 0.0,
+        blocked = runway <= 0.01)
       val step = guideRunwayStep(kotlin.math.abs(travelSpeed), runway, elapsed, waiting)
       val next = guideTravelMinute(minute, step * direction, 1.0, current.minutes)
       if (next != minute) {
