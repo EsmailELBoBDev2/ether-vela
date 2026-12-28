@@ -338,6 +338,27 @@ struct Command {
     bool retain;
 };
 
+double bandOffset(double at, double size, double offset, double viewport, double maximum) {
+    const double margin = std::min(std::max(size, viewport * 0.18), viewport / 4);
+    const double extent = std::min(size, viewport - 2 * margin);
+    if (at < offset + margin) offset = at - margin;
+    else if (at + extent > offset + viewport - margin) offset = at + extent - viewport + margin;
+    return std::clamp(offset, 0.0, maximum);
+}
+
+struct Glide {
+    Key key;
+    int64_t started;
+    int64_t lastFrame;
+    size_t row;
+    double minute;
+    double position;
+};
+
+constexpr double rowsPerSecond = 8;
+constexpr int64_t tapNs = 145000000;
+constexpr int64_t smoothingNs = 110000000;
+
 struct Canvas {
     DrawSink& sink;
     float density;
@@ -381,6 +402,11 @@ struct GuideEngine::State {
     size_t selected = 0;
     double serial = -std::numeric_limits<double>::infinity();
     std::optional<Command> command;
+    std::optional<Glide> held;
+    std::optional<double> settleY;
+    int64_t lastFrame = 0;
+    bool selectDown = false;
+
 
     bool ready() const { return hasData && !channels.empty() && width > 0 && height > 0; }
     float rail() const { return std::min(width, data.rail); }
@@ -407,6 +433,7 @@ struct GuideEngine::State {
     }
 
     void setLineup(std::vector<Channel> next) {
+        stopMotion();
         auto old = channels.empty() ? std::string() : channels[selected].id;
         index.clear();
         for (size_t i = 0; i < next.size(); ++i) index.try_emplace(next[i].id, i);
@@ -444,6 +471,65 @@ struct GuideEngine::State {
         minute = boundedMinute(minute);
         x = std::clamp(x, 0.0, maxX());
         y = std::clamp(y, 0.0, maxY());
+    }
+
+    void stopMotion() {
+        held.reset();
+        settleY.reset();
+        selectDown = false;
+    }
+
+    void start(Key key, int64_t ns) {
+        command.reset();
+        settleY.reset();
+        held = Glide{key, ns, ns, selected, minute, static_cast<double>(selected)};
+    }
+
+    void tap(const Glide& glide) {
+        const auto direction = glide.key == Key::Up ? -1 : 1;
+        const double target = std::clamp(static_cast<double>(glide.row) + direction,
+                                        0.0, static_cast<double>(channels.size() - 1));
+        selected = static_cast<size_t>(target);
+        settleY = bandOffset(target * data.row, data.row, y, body(), maxY());
+    }
+
+    void stepGlide(int64_t ns) {
+        if (!held || ns <= held->lastFrame) return;
+        auto& glide = *held;
+        const double seconds = std::min(0.05, (static_cast<double>(ns) - glide.lastFrame) / 1e9);
+        glide.lastFrame = ns;
+        const double direction = glide.key == Key::Up ? -1 : 1;
+        const double before = glide.position;
+        glide.position = std::clamp(before + direction * rowsPerSecond * seconds, 0.0,
+                                    static_cast<double>(channels.size() - 1));
+        // Start at the current offset, then keep the initial focus position in
+        // the viewport. At either bound the cursor keeps moving over the final
+        // visible rows with no discontinuity in the scroll offset.
+        y = std::clamp(y + (glide.position - before) * data.row, 0.0, maxY());
+        selected = static_cast<size_t>(std::round(glide.position));
+        if (body() >= data.row) {
+            const auto first = static_cast<size_t>(std::ceil(y / data.row));
+            const auto last = static_cast<size_t>(std::max(0.0, std::floor((y + body()) / data.row) - 1));
+            if (first <= last) selected = std::clamp(selected, first, std::min(last, channels.size() - 1));
+        }
+    }
+
+    bool advance(int64_t ns) {
+        const auto oldY = y;
+        const auto oldRow = selected;
+        if (ready()) {
+            if (held) stepGlide(ns);
+            if (settleY) {
+                const double elapsed = std::clamp(static_cast<double>(ns) - lastFrame, 0.0, 50e6);
+                y += (*settleY - y) * (1 - std::exp(-elapsed / (smoothingNs / 6.0)));
+                if (std::abs(*settleY - y) < 0.05) {
+                    y = *settleY;
+                    settleY.reset();
+                }
+            }
+        }
+        lastFrame = ns;
+        return std::exchange(dirty, false) || oldY != y || oldRow != selected;
     }
 
     void drawCell(const Canvas& canvas, const Cell& cell, float left, float right, float top, float bottom,
@@ -652,6 +738,7 @@ void GuideEngine::setCommand(std::string_view json) noexcept {
             raw.get("startsAt").numeric(std::numeric_limits<double>::quiet_NaN()),
             left.kind == Json::Kind::Number ? std::optional<double>(left.number) : std::nullopt,
             raw.get("retainPosition").flag()};
+        state->stopMotion();
         state->serial = serial;
         state->layout();
     } catch (...) {}
@@ -665,16 +752,30 @@ void GuideEngine::setSize(float w, float h, float density) noexcept {
     state->layout();
 }
 
-bool GuideEngine::key(Key, bool, int64_t) noexcept { return false; }
+bool GuideEngine::key(Key key, bool down, int64_t ns) noexcept {
+    if (!state || !state->focused || !state->ready()) return false;
+    auto& s = *state;
+    if (key != Key::Up && key != Key::Down) return false;
+    if (down) {
+        if (!s.held || s.held->key != key) s.start(key, ns);
+    } else if (s.held && s.held->key == key) {
+        const auto glide = *s.held;
+        s.held.reset();
+        if (static_cast<double>(ns) - glide.started < tapNs) s.tap(glide);
+        s.dirty = true;
+    }
+    return true;
+}
 
 void GuideEngine::focus(bool focused) noexcept {
     if (!state || state->focused == focused) return;
     state->focused = focused;
+    if (!focused) state->stopMotion();
     state->dirty = true;
 }
 
-bool GuideEngine::advance(int64_t) noexcept {
-    return state && std::exchange(state->dirty, false);
+bool GuideEngine::advance(int64_t ns) noexcept {
+    return state && state->advance(ns);
 }
 
 void GuideEngine::draw(DrawSink& sink) noexcept {
