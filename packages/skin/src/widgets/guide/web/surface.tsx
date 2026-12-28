@@ -336,7 +336,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     const target = metadata.get(event.target as HTMLButtonElement);
     if (!target || target.rail) return;
     engine.select(target.index, target.minute);
-    sendSelection(false, target);
+    selectionPending = true;
     invalidate();
   }
 
@@ -348,8 +348,18 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
   }
 
   function keyDown(event: KeyboardEvent) {
-    if (!read().active || !activeButton() || event.altKey || event.metaKey || event.ctrlKey) return;
+    const active = activeButton();
+    if (!read().active || !active || event.altKey || event.metaKey || event.ctrlKey) return;
     const key = event.key;
+    const target = metadata.get(active)!;
+    if (key === 'Enter') {
+      // Activate the programme on this keydown. The next listings frame can
+      // move a transparent button before the browser dispatches its click.
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) activate(target);
+      return;
+    }
     if (key === 'Escape' || key === 'ArrowUp' && engine.index === 0) {
       event.preventDefault();
       engine.stop();
@@ -358,8 +368,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
       return;
     }
     if (!directions.has(key)) return;
-    if (metadata.get(activeButton()!)?.rail && key === 'ArrowRight') {
-      const target = metadata.get(activeButton()!)!;
+    if (target.rail && key === 'ArrowRight') {
       engine.select(target.index, engine.minute);
       focusRequest = true;
       selectionPending = true;
@@ -367,7 +376,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
       event.preventDefault();
       return;
     }
-    if (metadata.get(activeButton()!)?.rail) return;
+    if (target.rail) return;
     event.preventDefault();
     event.stopPropagation();
     if (held === key) return;
@@ -391,7 +400,10 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
   function click(event: MouseEvent) {
     if (suppressClick) { event.preventDefault(); return; }
     const target = metadata.get(event.target as HTMLButtonElement);
-    if (!target) return;
+    if (target) activate(target);
+  }
+
+  function activate(target: Target) {
     if (!target.rail) engine.select(target.index, target.minute);
     sendSelection(true, target);
   }
