@@ -52,6 +52,8 @@ export class GuidePainter {
   private fontsReady = false;
   private generation = 0;
   private hovered: Hover | undefined;
+  private previous: { data: GuideEngine['data']; channels: GuideEngine['channels']; generation: number; hovered?: Hover;
+    width: number; height: number; dpr: number; x: number; y: number; index: number } | undefined;
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly ctx: Context,
     private readonly paintAgain: () => void) {}
@@ -310,7 +312,7 @@ export class GuidePainter {
     }
   }
 
-  paint(engine: GuideEngine, dpr: number) {
+  paint(engine: GuideEngine, dpr: number, firstKeyPicture = false) {
     const { ctx, canvas, look } = this;
     if (!engine.data || !look || engine.width <= 0 || engine.height <= 0) return false;
     const { width, height, rail, ruler, x, y, rowHeight } = engine;
@@ -320,10 +322,39 @@ export class GuidePainter {
       canvas.height = physicalHeight;
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const previous = this.previous;
+    this.previous = undefined;
+    const data = engine.data;
+    const nowX = data.now * engine.scale - x;
+    if (firstKeyPicture && this.fontsReady && !this.hovered && previous?.data === data && !previous.hovered
+      && previous.channels === engine.channels && previous.generation === this.generation
+      && previous.width === width && previous.height === height && previous.dpr === dpr
+      && Math.min(previous.index, engine.index) * rowHeight >= y
+      && ruler + (Math.max(previous.index, engine.index) + 1) * rowHeight - y <= height
+      && previous.x === x && previous.y === y && Number.isInteger((ruler - y) * dpr) && Number.isInteger(rowHeight * dpr)) {
+      // A tap within the viewport changes only the old and new focus rows.
+      // Paint those rows before asking the compositor for a new picture.
+      for (const index of new Set([previous.index, engine.index])) {
+        const top = ruler + index * rowHeight - y;
+        rect(ctx, look.page, 0, top, width, rowHeight);
+        rect(ctx, look.panel, 0, top, width, rowHeight);
+        for (const tick of data.ticks) {
+          const at = rail + tick.minute * engine.scale - x;
+          if (at >= rail && at < width) rect(ctx, tick.hour ? look.hour : look.half, at, top, 1, rowHeight);
+        }
+        ctx.save();
+        ctx.translate(0, top);
+        this.row(ctx, engine, index);
+        ctx.restore();
+        if (data.now >= 0 && nowX >= 0 && nowX < width - rail) rect(ctx, look.now, rail + nowX, top, 1, rowHeight);
+        rect(ctx, look.edge, rail - 1, top, 1, rowHeight);
+      }
+      this.previous = { ...previous, index: engine.index };
+      return true;
+    }
     rect(ctx, look.page, 0, 0, width, height);
     rect(ctx, look.panel, 0, 0, width, height);
     if (!this.fontsReady) return false;
-    const data = engine.data;
     const key = `${width}:${dpr}:${x}:${data.now}:${data.scale}:${engine.origin}:${rail}:${rowHeight}:${data.emptyLabel}`;
     const horizontal = this.key !== key;
     if (horizontal) { this.key = key; this.invalidateRows(); }
@@ -368,7 +399,6 @@ export class GuidePainter {
       }
       ctx.drawImage(cached.bitmap, 0, top, width, rowHeight);
     }
-    const nowX = data.now * engine.scale - x;
     if (data.now >= 0 && nowX >= 0 && nowX < width - rail) rect(ctx, look.now, rail + nowX, ruler, 1, height - ruler);
     ctx.restore();
     rect(ctx, look.ruler, 0, 0, width, ruler);
@@ -381,8 +411,10 @@ export class GuidePainter {
       const at = tick.minute * engine.scale - x;
       if (at < 0 || at >= width - rail) continue;
       rect(ctx, tick.hour ? look.edgeStrong : look.edge, rail + at, ruler - (tick.hour ? 10 : 6), 1, tick.hour ? 10 : 6);
-      if (data.now < 0 || rulerLabelVisible(at + 10, 82, pin, 88))
-        this.text(ctx, tick.label, rail + at + 10, ruler / 2, Math.min(82, width - rail - at - 10),
+      const labelLeft = at + 10;
+      const labelWidth = 82;
+      if (labelLeft + labelWidth <= width - rail && (data.now < 0 || rulerLabelVisible(labelLeft, labelWidth, pin, 88)))
+        this.text(ctx, tick.label, rail + labelLeft, ruler / 2, labelWidth,
           tick.hour ? look.ink : look.inkQuiet, 12, tick.hour ? 650 : 500);
     }
     if (data.now >= 0 && nowX >= 0 && nowX < width - rail) {
@@ -394,6 +426,8 @@ export class GuidePainter {
       ctx.fill();
       this.text(ctx, data.nowLabel, rail + pill + 8, ruler / 2, size + 1, look.liveInk, 12, 650);
     }
+    this.previous = { data, channels: engine.channels, generation: this.generation, hovered: this.hovered,
+      width, height, dpr, x, y, index: engine.index };
     return true;
   }
 }
