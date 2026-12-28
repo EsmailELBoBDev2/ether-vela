@@ -345,6 +345,7 @@ struct Glide {
 
 constexpr double rowsPerSecond = 8;
 constexpr double minutesPerSecond = 70;
+constexpr double timeRunwaySeconds = 0.55;
 
 bool horizontal(Key key) { return key == Key::Left || key == Key::Right; }
 int directionFor(Key key) { return key == Key::Up || key == Key::Left ? -1 : 1; }
@@ -563,6 +564,23 @@ struct GuideEngine::State {
         settleY = bandOffset(target * data.row, data.row, y, body(), maxY());
     }
 
+    double timeGlideSpeed(int direction) const {
+        if (!data.hasLoadedRanges) return minutesPerSecond;
+        const double edge = (x + (direction > 0 ? timeline() : 0)) / data.scale;
+        // The viewport stops at the end of the timeline while the cursor can
+        // still travel. Elsewhere, advance only into contiguous loaded time.
+        if ((direction > 0 && x >= maxX()) || (direction < 0 && x <= 0)) return minutesPerSecond;
+        for (const auto& range : data.loaded) {
+            if (range.from > edge) break;
+            if (range.to < edge) continue;
+            if (direction > 0 && range.to >= data.minutes) return minutesPerSecond;
+            if (direction < 0 && range.from <= 0) return minutesPerSecond;
+            const double runway = direction > 0 ? range.to - edge : edge - range.from;
+            return std::min(minutesPerSecond, runway / timeRunwaySeconds);
+        }
+        return 0;
+    }
+
     void stepGlide(int64_t ns) {
         if (!held || ns <= held->lastFrame) return;
         auto& glide = *held;
@@ -571,7 +589,7 @@ struct GuideEngine::State {
         const int direction = directionFor(glide.key);
         if (horizontal(glide.key)) {
             const double before = minute;
-            const double target = before + direction * minutesPerSecond * seconds;
+            const double target = before + direction * timeGlideSpeed(direction) * seconds;
             minute = boundedMinute(target);
             x = std::clamp(x + (minute - before) * data.scale, 0.0, maxX());
             if (minute != target || !available(minute)) requestedMinute = minute == target ? target : nextTime(minute, direction);

@@ -355,6 +355,29 @@ void sustainedGlides() {
                 allocations, std::chrono::duration<double, std::micro>(frameCost).count() / totalFrames, maxCalls);
 }
 
+void glidesWaitForListings() {
+    GuideEngine engine;
+    engine.setChannels(lineup(7));
+    engine.setSize(490, 172, 1);
+    engine.setData(payload(0, 7, 0, 120));
+    engine.setCommand(R"({"serial":0,"channel":"0","minute":0,"left":0})");
+    engine.focus(true);
+    engine.advance(second);
+    engine.takeEvents();
+    engine.key(Key::Right, true, second);
+    for (int i = 1; i <= 180; ++i) engine.advance(second + i * frameNs);
+    auto frame = draw(engine);
+    CHECK(!frame.emptyLabel && frame.rowCount == static_cast<size_t>(frame.rails));
+    CHECK(engine.accessibilityLabel() == "0-30");
+    engine.setData(payload(0, 7, 0, 360));
+    for (int i = 1; i <= 90; ++i) engine.advance(4 * second + i * frameNs);
+    frame = draw(engine);
+    CHECK(!frame.emptyLabel && engine.accessibilityLabel() == "0-150");
+    engine.key(Key::Right, false, 5500000000);
+    CHECK(engine.accessibilityLabel() == "0-150");
+    std::puts("PASS held Right preserves loaded rows and continues when listings arrive");
+}
+
 void bounds() {
     GuideEngine engine;
     engine.setChannels(lineup(6));
@@ -387,5 +410,6 @@ int main(int argc, char** argv) {
     capturedPayload(argv[1]);
     cacheAndNavigation();
     sustainedGlides();
+    glidesWaitForListings();
     bounds();
 }
