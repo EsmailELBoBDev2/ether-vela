@@ -53,12 +53,15 @@ struct HomeScrollView : ApmfBase<HomeScrollView, IViewDelegate, IViewLifecycleLi
     }
 
     void onMount(View<IView>) {}
-    void onUnmount(View<IView>) { finish(); atEnd_ = false; }
+    void onUnmount(View<IView>) { finish(); atEnd_ = false; downHeld_ = false; }
 
     bool dispatchKeyEvent(View<IView> view, View<IUIKeyEvent> event, View<IEventDelegate> fallback) {
         const auto key = event->getKeyStateEvent();
         const bool down = key->keyCode().value == KeyCode::DOWN.value;
-        const bool repeatDown = down && key->state() == KeyState::REPEAT;
+        const bool pressed = down && key->state() != KeyState::UP;
+        // The Vega remote can deliver consecutive DOWN events for one hold.
+        const bool repeatDown = pressed && (downHeld_ || key->state() == KeyState::REPEAT);
+        downHeld_ = pressed;
         if (!repeatDown) atEnd_ = false;
         if (repeatDown && !atEnd_) {
             const auto focused = focus_->getFocusState()->findFocus(view_);
@@ -150,6 +153,7 @@ private:
     Ptr<IView> anchor_, next_;
     Clock::time_point lastRepeat_, lastFrame_, findAfter_;
     bool atEnd_ = false;
+    bool downHeld_ = false;
 };
 
 struct HomeScrollManager : ApmfBase<HomeScrollManager, IViewManager, ILayoutDelegate, IMountDelegate> {
