@@ -22,6 +22,8 @@ interface LiveContextValue {
   controller: LiveController;
   /** Draws a session's picture; absent until the app has a player view, and then the tile stays off. */
   Player?: ComponentType<VelaPlayerViewProps>;
+  /** The ambient player presents its first decoded buffer without waiting for a JS snapshot. */
+  nativeFirstPicture?: boolean;
   GuideRow?: ComponentType<GuideRowDrawingProps>;
   GuideSurface?: NativeGuideSurface;
 }
@@ -42,6 +44,7 @@ interface ProviderProps {
   /** The controller may still come: whoever would start a channel without it waits. */
   pending?: boolean;
   Player?: ComponentType<VelaPlayerViewProps>;
+  nativeFirstPicture?: boolean;
   GuideRow?: ComponentType<GuideRowDrawingProps>;
   GuideSurface?: NativeGuideSurface;
   children: ReactNode;
@@ -49,7 +52,7 @@ interface ProviderProps {
 
 /** Wraps the app (always, so the tree never remounts when a controller arrives). It follows the
  * foreground, reduced motion and Save-Data for the controller it is given. */
-export function LiveProvider({ controller, pending = false, Player, GuideRow, GuideSurface, children }: ProviderProps) {
+export function LiveProvider({ controller, pending = false, Player, nativeFirstPicture, GuideRow, GuideSurface, children }: ProviderProps) {
   useEffect(() => {
     controller?.setCanPreview(Player !== undefined);
   }, [controller, Player]);
@@ -77,7 +80,8 @@ export function LiveProvider({ controller, pending = false, Player, GuideRow, Gu
     return () => sub.remove();
   }, [controller]);
 
-  const value = useMemo(() => (controller ? { controller, Player, GuideRow, GuideSurface } : null), [controller, Player, GuideRow, GuideSurface]);
+  const value = useMemo(() => (controller ? { controller, Player, nativeFirstPicture, GuideRow, GuideSurface } : null),
+    [controller, Player, nativeFirstPicture, GuideRow, GuideSurface]);
   return <LivePendingContext.Provider value={pending && !controller}>
     <LiveContext.Provider value={value}>{children}</LiveContext.Provider>
   </LivePendingContext.Provider>;
