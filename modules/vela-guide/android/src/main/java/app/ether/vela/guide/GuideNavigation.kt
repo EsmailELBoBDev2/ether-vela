@@ -175,3 +175,7 @@ internal class GuideEventGate(private val interval: Long) {
     last = -interval
   }
 }
+
+/** An ordered decoder can deliver completed snapshots while newer work is queued. */
+internal fun guideDecodeCanApply(decoded: Long, latest: Long, cancelledThrough: Long, applyCompleted: Boolean): Boolean =
+  decoded > cancelledThrough && (applyCompleted || decoded == latest)

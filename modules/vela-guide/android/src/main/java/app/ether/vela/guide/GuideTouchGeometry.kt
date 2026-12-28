@@ -88,7 +88,21 @@ internal fun guideTouchHorizontalFlight(distance: Int, viewport: Int): GuideTouc
   return GuideTouchFlight(bounded, duration)
 }
 
-/** Keep cells beyond the replaced drawing window, with at most two hours of overlap on either side. */
+/** Preserve confirmed columns next to the visible viewport while a new drawing is committed. */
+internal fun guideTouchRetainedRange(drawing: GuideTimeRange, previous: GuideTimeRange,
+  visible: GuideTimeRange): GuideTimeRange {
+  val margin = 120.0
+  if (previous.to < drawing.from || previous.from > drawing.to) {
+    val previousContainsViewport = previous.from <= visible.from && previous.to >= visible.to
+    return if (previousContainsViewport) previous else drawing
+  }
+  val keepFrom = minOf(visible.from, drawing.from) - margin
+  val keepTo = maxOf(visible.to, drawing.to) + margin
+  return GuideTimeRange(minOf(drawing.from, maxOf(previous.from, keepFrom)),
+    maxOf(drawing.to, minOf(previous.to, keepTo)))
+}
+
+/** Keep cells beyond the replaced drawing window inside the confirmed retained extent. */
 internal fun <T : GuideInterval> guideTouchRetainCells(previous: List<T>, incoming: List<T>,
   from: Double, to: Double, keepFrom: Double, keepTo: Double): List<T> = buildList {
   addAll(previous.filter { it.end > keepFrom && it.end <= from })
