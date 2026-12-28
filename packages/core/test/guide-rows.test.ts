@@ -10,7 +10,7 @@ const channels: Channel[] = Array.from({ length: 15000 }, (_, i) => ({
 }));
 function api() {
   return {
-    channels: async () => ({ items: channels }), guideLineup: async () => channels,
+    channels: async () => ({ items: channels, continuation: 'exhausted' as const }), guideLineup: async () => channels,
     guide: async () => { throw new Error('The window request answers this'); },
     guideWindow: async (query: GuideWindowRequest) => ({
       from: query.from, until: query.until, revision: '1', validUntil: new Date(NOW + 3_600_000).toISOString(),
