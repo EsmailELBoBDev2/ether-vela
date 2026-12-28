@@ -314,6 +314,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     private var verticalPress: UIPress.PressType?
     private var verticalRemoteHold = false
     private var verticalLeft: CGFloat?
+    private var verticalRowOffset: CGFloat?
     private var verticalDestination: CGFloat?
     private var verticalTarget: IndexPath?
     private var verticalLink: CADisplayLink?
@@ -866,6 +867,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         let offset = collection.contentOffset
         let left = verticalLeft ?? offset.x
         verticalLeft = left
+        verticalRowOffset = offset.y
         requestedMinute = nil
         resetDrive()
         let row = layout.row
@@ -922,7 +924,9 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             let delta = y - offset.y
             let step = layout.row * 8 * elapsed
             let atEnd = abs(delta) <= max(step, 0.5) || UIAccessibility.isReduceMotionEnabled
-            collection.setContentOffset(CGPoint(x: left, y: atEnd ? y : offset.y + (delta > 0 ? step : -step)), animated: false)
+            let nextY = atEnd ? y : offset.y + (delta > 0 ? step : -step)
+            verticalRowOffset = nextY
+            collection.setContentOffset(CGPoint(x: left, y: nextY), animated: false)
             if atEnd { verticalDestination = nil }
             if let path = verticalTarget, layout.layoutAttributesForItem(at: path).map({ collection.bounds.contains($0.frame) }) == true {
                 collection.layoutIfNeeded()
@@ -948,6 +952,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         verticalRemoteHold = false
         if clearTime {
             verticalLeft = nil
+            verticalRowOffset = nil
             tracedVerticalClamp = false
             verticalDestination = nil; verticalTarget = nil
             verticalLink?.invalidate(); verticalLink = nil
@@ -1045,12 +1050,14 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         lastMotion = CACurrentMediaTime()
         let offset = scrollView.contentOffset
-        if let left = verticalLeft, abs(offset.x - left) > 0.5 {
+        let left = verticalLeft ?? offset.x
+        let y = verticalRowOffset ?? offset.y
+        if abs(offset.x - left) > 0.5 || abs(offset.y - y) > 0.5 {
             if diagnostics, !tracedVerticalClamp {
                 tracedVerticalClamp = true
-                GuideNativeDiagnostics.trace("Vela native guide motion vertical preservedTime=\(left / layout.scale) proposedTime=\(offset.x / layout.scale)")
+                GuideNativeDiagnostics.trace("Vela native guide motion vertical preservedTime=\(left / layout.scale) proposedTime=\(offset.x / layout.scale) preservedRow=\(y / layout.row) proposedRow=\(offset.y / layout.row)")
             }
-            collection.setContentOffset(CGPoint(x: left, y: offset.y), animated: false)
+            collection.setContentOffset(CGPoint(x: left, y: y), animated: false)
             return
         }
         let verticalDelta = offset.y - lastScrollOffset.y
