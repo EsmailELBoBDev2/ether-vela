@@ -28,4 +28,9 @@ fun main() {
   check(gridArtworkURL(other, 238) == other)
   val ambiguous = "http://server:7867/vela/v0/images/poster?w=600&w=400"
   check(gridArtworkURL(ambiguous, 238) == ambiguous)
+
+  val motion = CollectionHoldMotion(0)
+  check(motion.pixels(10, 150f) == 1)
+  check(motion.pixels(20, 150f) == 2)
+  check(motion.pixels(120, 150f) == 6)
 }
