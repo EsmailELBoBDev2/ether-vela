@@ -1184,7 +1184,6 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
     // A phone's letter handle stands in for the vertical indicator, which measures only the loaded
     // window: only while its grip is on screen, so the indicator never goes with nothing in its place.
     const letterHandle = route && handleOn;
-    const HomeGlide = homeRoute && !horizontal ? host.nativeCollections?.HomeGlide : undefined;
     const scroller = nativePlan ? (
       <CollectionView key={nativePlan.key} plan={nativePlan} allowPull={!!route}
         connectPager={connectNativePager} onPagerScroll={nativePagerScroll} style={horizontal
@@ -1210,7 +1209,6 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
         {...homeViewportClipping(homeRoute, liteRender(), focusAwareClipping())}>
         {content}
         {posterOutline && <HomePosterRing outline={posterOutline} />}
-        {HomeGlide && <HomeGlide reduceMotion={env.still} pointerEvents="none" style={StyleSheet.absoluteFill} />}
       </AScroll>
     );
     element = horizontal || nativePlan ? scroller : <KeyboardScrollRegion scroll={scrollRef}>{scroller}</KeyboardScrollRegion>;
