@@ -392,9 +392,10 @@ export class LiveController {
   /** Android TV can reserve the future in its listing cache while the guide is idle. */
   setAndroidGuideRunway(rows: readonly GuideChannel[], first: number, visible: number, right: number, drive?: GuideDrive): boolean {
     const capacity = this.options.source.guideWindowCapacity?.();
-    if (!capacity || !this.guide?.startsAt || !this.surfaces.has('guide')) return false;
+    if (!capacity || capacity.maxWindowMinutes <= 0 || !this.guide?.startsAt || !this.surfaces.has('guide')) return false;
     this.cancelRunway();
     const ids = rows.slice(Math.max(0, first - 10), first + visible + 10).map(row => row.id);
+    if (!ids.length || ids.length > capacity.maxChannels) return false;
     const key = JSON.stringify(ids);
     this.guideMovingRight = drive === 'right';
     if (drive === 'rest' && this.horizontalGuideRows === key) {
