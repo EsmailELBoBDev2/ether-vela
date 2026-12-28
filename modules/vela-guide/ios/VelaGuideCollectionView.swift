@@ -190,7 +190,7 @@ private final class GuideRail: UIView {
     private let separator = CALayer(), logoTile = UIView()
     private lazy var logo = GuideLogoRequest(image)
     private var colourVersion = -1
-    private var focused = false
+    private var lastPaintedFocus = false
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = guideInitialBackground
@@ -205,8 +205,8 @@ private final class GuideRail: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     func cancel() { logo.cancel() }
     func colours(_ palette: [String: UIColor], version: Int, focused: Bool) {
-        guard version != colourVersion || focused != self.focused else { return }
-        colourVersion = version; self.focused = focused
+        guard version != colourVersion || focused != lastPaintedFocus else { return }
+        colourVersion = version; lastPaintedFocus = focused
         backgroundColor = palette[focused ? "railOn" : "rail"]; image.backgroundColor = .clear
         logoTile.backgroundColor = palette["logo"]; separator.backgroundColor = palette["separator"]?.cgColor
         title.textColor = palette["ink"]; number.textColor = palette["secondary"]
