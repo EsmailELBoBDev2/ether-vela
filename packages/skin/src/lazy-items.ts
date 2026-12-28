@@ -121,6 +121,12 @@ export function searchGridAhead(columns: number, wideAndroidTouch: boolean, narr
   return { reach: wideAndroidTouch ? 0.75 : 0, batch: columns * (wideAndroidTouch ? 2 : 1) };
 }
 
+/** A narrow touch search still needs a measurable sentinel. Leave its scroll
+ * extent at the last painted row so a fling cannot land in estimated space. */
+export function gridSpacerHeight(rows: number, rowHeight: number, gap: number, clampToDrawn: boolean) {
+  return clampToDrawn ? 1 : Math.max(1, rows * (rowHeight + gap) - gap);
+}
+
 /** Which scroll a scroll box's movement tells: the route's (its own scroll, and any vertical box
  * scrolling inside it, such as a title or person modal's body, whose grids and lazily drawn rows
  * draw ahead as it moves), a horizontal row's (its lazily drawn items), or none. */

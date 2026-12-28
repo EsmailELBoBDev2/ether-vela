@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { shelfLookahead, extendLazyPrefix, gridDrawn, homeShelfScrollDelay, lazyBatch, lazyExtent, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, matchesLazyDemand, railFocusSlots, scrollAudience, searchGridAhead } from '../src/lazy-items';
+import { shelfLookahead, extendLazyPrefix, gridDrawn, gridSpacerHeight, homeShelfScrollDelay, lazyBatch, lazyExtent, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, matchesLazyDemand, railFocusSlots, scrollAudience, searchGridAhead } from '../src/lazy-items';
 
 test('rail focus keeps its destinations across undrawn and nonfocusable slots', () => {
   const rail = railFocusSlots([true, false, true, true, false, true]);
@@ -162,6 +162,11 @@ describe('drawing ahead while scrolling and while still', () => {
     const ahead = searchGridAhead(2, false, true);
     expect(gridDrawn(2, 2, 40, 2000, 1000, ahead.reach, ahead.batch)).toBe(8);
     expect(gridDrawn(8, 8, 40, 2800, 1000, ahead.reach, ahead.batch)).toBe(8);
+  });
+
+  test('search can measure its sentinel without offering undrawn scroll extent', () => {
+    expect(gridSpacerHeight(20, 260, 8, true)).toBe(1);
+    expect(gridSpacerHeight(20, 260, 8, false)).toBe(5352);
   });
 
   test('a grid that grows (Show more: 50 titles to 100) draws on from where it stopped', () => {
