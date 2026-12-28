@@ -62,7 +62,9 @@ export const NativePlayerControls = Timeline && forwardRef<View, NativePlayerCon
   model, preferred, enabled, preview, nextUp, diagnostics: _diagnostics, onTimelineFocus, onAccessibilityAction, ...props
 }, forwarded) {
   const ref = useRef<View>(null);
-  useImperativeHandle(forwarded, () => ref.current!, []);
+  useImperativeHandle(forwarded, () => Object.assign(ref.current!, {
+    requestTVFocus: () => sendSurfaceCommand(ref, 'focus'),
+  }), []);
   const layer = useContext(FocusLayer);
   const payload = useMemo(() => JSON.stringify(model), [model]);
   useLayoutEffect(() => subscribeVegaControlsClock(model.session, model.source, sample => {
@@ -114,7 +116,7 @@ const VegaButton = Button &&
 // The Vega host ref and the shared React Native ref expose the same View handle at runtime.
 export const NativeControlsButton = VegaButton as unknown as ControlsButtonView | undefined;
 
-export const NativeControlsVolume: ComponentType<NativeControlsVolumeProps> | undefined = Volume && memo(function NativeVolume({
+export const NativeControlsVolume = Volume && Object.assign(memo(function NativeVolume({
   level, label, track, knob, trackColor, ink, onAccessibilityAction, ...props
 }: NativeControlsVolumeProps) {
   const ref = useRef<View>(null);
@@ -125,7 +127,7 @@ export const NativeControlsVolume: ComponentType<NativeControlsVolumeProps> | un
     controlsEnabled={shown} accessible={shown} focusable={shown} accessibilityRole="adjustable"
     accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
     onAccessibilityAction={onAccessibilityAction ?? (event => adjust(ref, event))} />;
-});
+}), { remoteAdjustable: true as const });
 
 export const NativeControlsLayer: ComponentType<NativeControlsLayerProps> | undefined = Layer && memo(function NativeLayer({
   shown, onControlMove, children, armed: _armed, still: _still, diagnostics: _diagnostics, ...props
