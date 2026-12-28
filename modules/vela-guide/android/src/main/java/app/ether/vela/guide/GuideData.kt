@@ -41,11 +41,11 @@ internal data class GuideCell(
 ) : GuideInterval {
   fun accessibilityLabel(channel: String): String {
     val parts = clock ?: return label.ifEmpty { channel }
-    return listOf(channel, parts.name, parts.startLabel).filter { it.isNotEmpty() }.joinToString(". ")
+    return listOf(channel, parts.name, parts.startLabel, parts.endLabel).filter { it.isNotEmpty() }.joinToString(". ")
   }
 }
 
-internal data class GuideCellClock(val name: String, val startLabel: String, val episode: String,
+internal data class GuideCellClock(val name: String, val startLabel: String, val endLabel: String, val episode: String,
   val replayUntil: Double?, val details: Boolean)
 
 internal data class GuideClockCopy(val locale: String, val minutesLeft: String, val watchChannel: String) {
@@ -188,7 +188,7 @@ internal fun decodeData(raw: JSONObject): GuideData {
       val tone = label.colour("tone")
       val opacity = if (flags.optBoolean("dimTone")) 0.5f else 0.9f
       val clock = label.optJSONObject("clock")?.let {
-        GuideCellClock(it.text("name"), it.text("startLabel"), it.text("episode"),
+        GuideCellClock(it.text("name"), it.text("startLabel"), it.text("endLabel"), it.text("episode"),
           it.optDouble("replayUntil").takeIf(Double::isFinite), it.optBoolean("details"))
       }
       val dimmedTone = if (clock == null) (tone and 0xffffff) or (((tone ushr 24) * opacity).toInt() shl 24) else tone
