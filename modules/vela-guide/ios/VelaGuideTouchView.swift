@@ -478,7 +478,9 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         let forward = distance > 0
         let elapsed = min(0.04, max(0, link.timestamp - flingClock))
         flingClock = link.timestamp
-        let speed = max(horizontal ? scale * 55 : row * 4, abs(distance) * 3.5)
+        let speed = horizontal
+            ? min(scale * 180, max(scale * 55, abs(distance) * 1.8))
+            : max(row * 4, abs(distance) * 3.5)
         let edge = horizontal ? loadedTimeEdge(offset, forward: forward) : loadedRowEdge(offset, forward: forward)
         let position = horizontal ? offset.x : offset.y
         let room = max(0, edge.map { forward ? $0 - position : position - $0 } ?? 0)
