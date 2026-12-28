@@ -260,7 +260,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
         if (prior != null && prior.start < cell.end && cell.start < prior.end)
           cell.copy(start = minOf(cell.start, prior.start), end = maxOf(cell.end, prior.end)) else cell
       }
-      val intervals = mergeGuideIntervals(GuideIntervals(kept), GuideIntervals(refreshed))
+      val intervals = mergeGuideIntervals(GuideIntervals(kept), GuideIntervals(refreshed), row.coverage)
       rows[row.id] = row.copy(
         from = minOf(row.from, intervals.cells.firstOrNull()?.start ?: row.from, coverage.firstOrNull()?.from ?: row.from),
         to = maxOf(row.to, intervals.cells.lastOrNull()?.end ?: row.to, coverage.lastOrNull()?.to ?: row.to),

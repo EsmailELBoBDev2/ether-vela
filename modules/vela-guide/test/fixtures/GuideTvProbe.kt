@@ -31,6 +31,9 @@ fun main() {
   check(merged.cells.map { it.title } == listOf("previous", "corrected", "new"))
   check(mergeGuideIntervals(merged, GuideIntervals(emptyList())) === merged)
   check(merged.at(85.0) == -1)
+  val confirmedEmpty = listOf(GuideTimeRange(40.0, 90.0))
+  val afterCancellation = mergeGuideIntervals(merged, GuideIntervals(emptyList()), confirmedEmpty)
+  check(afterCancellation.cells.map { it.title } == listOf("previous", "new"))
 
   val coverage = listOf(GuideTimeRange(0.0, 180.0), GuideTimeRange(180.0, 360.0), GuideTimeRange(540.0, 720.0))
   check(guideTimeRunway(130.0, 1.0, coverage) == 230.0)

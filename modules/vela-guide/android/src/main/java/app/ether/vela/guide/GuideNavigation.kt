@@ -99,12 +99,13 @@ internal fun mergeGuideCoverage(previous: List<GuideTimeRange>, current: List<Gu
 internal fun guideTimeAvailable(minute: Double, total: Double, ranges: List<GuideTimeRange>?): Boolean =
   minute >= 0 && minute < total && (ranges == null || ranges.any { minute >= it.from && minute < it.to })
 
-/** Keep earlier time windows. A refreshed programme replaces intersecting older intervals. */
-internal fun <T : GuideInterval> mergeGuideIntervals(previous: GuideIntervals<T>, current: GuideIntervals<T>): GuideIntervals<T> {
-  if (current.cells.isEmpty()) return previous
+/** Keep earlier windows outside the confirmed answer, including across pending deliveries. */
+internal fun <T : GuideInterval> mergeGuideIntervals(previous: GuideIntervals<T>, current: GuideIntervals<T>,
+  confirmed: List<GuideTimeRange> = emptyList()): GuideIntervals<T> {
+  if (current.cells.isEmpty() && confirmed.isEmpty()) return previous
   val old = previous.cells.filter { cell ->
     val next = current.cells.getOrNull(current.firstEndingAfter(cell.start))
-    next == null || next.start >= cell.end
+    (next == null || next.start >= cell.end) && confirmed.none { it.from < cell.end && it.to > cell.start }
   }
   return if (old.isEmpty()) current else GuideIntervals((old + current.cells).sortedBy { it.start })
 }
