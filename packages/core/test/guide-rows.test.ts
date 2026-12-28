@@ -71,7 +71,8 @@ test('a guide opens on the first page of its lineup while the rest is read', asy
   const early = await open('rows-d', ['c1500']);
   expect(early.partialLineup).toBe(true);
   expect(guideClockRows(early)).toHaveLength(2000);
-  expect(guideRowById(guideClockRows(early), 'c700')?.listed).toBe(true);
+  expect(guideRowById(guideClockRows(early), 'c1499')?.listed).toBe(true);
+  expect(guideRowById(guideClockRows(early), 'c1500')?.listed).toBe(true);
   // A remembered channel on a later page waits for the whole lineup.
   let late: Awaited<ReturnType<typeof open>> | undefined;
   const waiting = open('rows-d', ['c9000']).then(model => { late = model; });
@@ -82,3 +83,38 @@ test('a guide opens on the first page of its lineup while the rest is read', asy
   expect(late!.partialLineup).toBeUndefined();
   expect(guideClockRows(late!)).toHaveLength(15000);
 });
+
+
+test('two known channels do not gate or replace the first provider page', async () => {
+  let finish!: () => void;
+  const rest = new Promise<void>(resolve => { finish = resolve; });
+  const first = channels.slice(0, 100);
+  const whole = [...channels, ...channels.slice(0, 510).map((channel, i) => ({
+    ...channel, id: `extra-${i}`, number: String(channels.length + i + 1),
+  }))];
+  const source = {
+    ...api(), guideLineup: undefined,
+    channels: async (cursor?: string) => {
+      if (!cursor) return { items: first, continuation: 'more' as const, nextCursor: 'rest' };
+      await rest;
+      return { items: whole.slice(100), continuation: 'exhausted' as const };
+    },
+  };
+  const open = (opening?: string[]) => loadGuide(source as never, 0, NOW, 'rows-two-known', undefined, undefined,
+    ['c1', 'c2', 'c1500'], { from: 600, to: 780 }, { clock: () => NOW, opening });
+  try {
+    const early = await open(['c2']);
+    const rows = guideClockRows(early);
+    expect(early.partialLineup).toBe(true);
+    expect(rows).toHaveLength(100);
+    expect(rows.slice(0, 8).map(row => row.number)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8']);
+    expect(rows.slice(0, 8).every(row => row.listingsLoaded)).toBe(true);
+    expect(guideRowIndex(rows, 'c2')).toBe(2);
+    finish();
+    const complete = await open();
+    expect(complete.partialLineup).toBeUndefined();
+    expect(complete.startsAt).toBe(early.startsAt);
+    expect(guideClockRows(complete)).toHaveLength(15510);
+    expect(guideRowById(guideClockRows(complete), 'c2')?.listed).toBe(true);
+  } finally { finish(); }
+}, 3000);

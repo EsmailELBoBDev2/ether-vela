@@ -211,7 +211,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     private var channels: [[String: Any]] = []
     private lazy var bridge = GuideBridge(lineup: { [weak self] in self?.setChannels($0) },
         data: { [weak self] in self?.setData($0) })
-    private var emptyLabel = ""
+    private var emptyLabel = "", watchLabel = ""
     private var chrome: [String: Any] = [:]
     private var previousCells: [String: NSArray] = [:]
     private var channelIndices: [String: Int] = [:]
@@ -222,7 +222,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     private var rails: [GuideRail] = [], ticks: [UILabel] = []
     private var paints: [GuidePaintSlot] = []
     private var paintVersion = 0
-    private var availability: [String: Bool] = [:]
+    private var emptyRows: [String: String] = [:]
     private var accent: CGColor = UIColor.white.cgColor
     private let ruler = UIView(), railHost = UIView()
     private let dayLabel = UILabel(), nowPill = UILabel()
@@ -385,7 +385,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         channels = lineup.channels; channelIndices = lineup.indices
         latestData = nil; dataWork?.cancel(); dataWork = nil
         lastMotion = 0; lastWindow = nil; pendingProgramme = nil
-        previousCells.removeAll(); cacheOrder.removeAll(); availability.removeAll()
+        previousCells.removeAll(); cacheOrder.removeAll(); emptyRows.removeAll()
         layout.rows.removeAll(); layout.rowCount = channels.count
         target = id.flatMap { channelIndices[$0] }.map { path(section: $0, minute: focusMinute) }
         if let target { layout.focusRow = target.section; layout.focusColumn = target.item }
@@ -430,6 +430,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         ruler.backgroundColor = guideColour(chrome["rail"]); dayLabel.textColor = guideColour(chrome["secondary"])
         nowPill.backgroundColor = guideColour(chrome["now"]); nowLine.backgroundColor = guideColour(chrome["now"]); nowPill.textColor = guideColour(chrome["ink"])
         emptyLabel = data["emptyLabel"] as? String ?? ""
+        watchLabel = data["watchLabel"] as? String ?? ""
         accent = guideColour(chrome["accent"]).cgColor
         probeFrames()
         paintVersion += 1
@@ -442,13 +443,16 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         }
         var changed = IndexSet()
         if oldMinutes != layout.minutes || oldStart != startsAt && oldStart > 0 {
-            previousCells.removeAll(); cacheOrder.removeAll(); availability.removeAll()
+            previousCells.removeAll(); cacheOrder.removeAll(); emptyRows.removeAll()
             layout.rows.removeAll(keepingCapacity: true)
         }
         for row in data["rows"] as? [[String: Any]] ?? [] {
             let id = row["id"] as? String ?? ""
             guard let index = channelIndices[id] else { continue }
-            availability[id] = row["loaded"] as? Bool ?? false
+            let loaded = row["loaded"] as? Bool == true
+            let listed = row["listed"] as? Bool == true
+            let unavailable = row["unavailable"] as? Bool == true
+            emptyRows[id] = unavailable ? watchLabel : loaded && !listed ? "\(emptyLabel) · \(watchLabel)" : nil
             let cells = (row["cells"] as? [[String: Any]] ?? []) as NSArray
             cacheOrder.removeAll { $0 == id }; cacheOrder.append(id)
             if previousCells[id]?.isEqual(cells) == true { continue }
@@ -459,7 +463,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             layout.rows[index] = GuideItems(items, minutes: layout.minutes); changed.insert(index)
         }
         while cacheOrder.count > 256 {
-            let id = cacheOrder.removeFirst(); previousCells.removeValue(forKey: id); availability.removeValue(forKey: id)
+            let id = cacheOrder.removeFirst(); previousCells.removeValue(forKey: id); emptyRows.removeValue(forKey: id)
             if let index = channelIndices[id] { layout.rows.removeValue(forKey: index); changed.insert(index) }
         }
         if let focused = focused ?? target, let oldItem = oldItem ?? (target.map { layout.metadata(at: $0) }) {
@@ -491,8 +495,9 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
                 pendingFocus = serial; focusAttempts = 0; fulfillFocus()
             }
         } else if oldStart > 0, startsAt > 0, oldStart != startsAt || oldScale != layout.scale {
-            let x = max(0, (oldOffset.x / oldScale + CGFloat((oldStart - startsAt) / 60000)) * layout.scale)
-            collection.setContentOffset(CGPoint(x: x, y: oldOffset.y), animated: false)
+            let x = (oldOffset.x / oldScale + CGFloat((oldStart - startsAt) / 60000)) * layout.scale
+            let limit = max(0, layout.collectionViewContentSize.width - collection.bounds.width)
+            collection.setContentOffset(CGPoint(x: min(max(0, x), limit), y: oldOffset.y), animated: false)
         }
         setNeedsLayout()
         if !changed.isEmpty, let target, collection.cellForItem(at: target)?.isFocused == true { emit(target, press: false) }
@@ -506,15 +511,24 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         guard bounds.width > 0, !channels.isEmpty, startsAt != 0 else { pendingCommand = command; return }
         if diagnostics { print("[vela-guide] navigate rows=\(channels.count) focus=\(command["focus"] as? Bool ?? false) bounds=\(bounds.size)") }
         let next = (command["serial"] as? NSNumber)?.intValue ?? 0
-        guard serial != next else { return }; serial = next
+        guard serial != next else { return }
+        if command["retainPosition"] as? Bool == true, hasPosition, target != nil {
+            serial = next
+            pendingFocus = next; focusAttempts = 0; fulfillFocus()
+            return
+        }
+        let delta = ((command["startsAt"] as? NSNumber)?.doubleValue ?? startsAt) - startsAt
+        let minute = CGFloat((command["minute"] as? NSNumber)?.doubleValue ?? 0) + CGFloat(delta / 60000)
+        guard minute >= 0, minute < layout.minutes else { pendingCommand = command; return }
+        serial = next
         let id = command["channel"] as? String ?? ""
         let section = channelIndices[id] ?? 0
-        let minute = CGFloat((command["minute"] as? NSNumber)?.doubleValue ?? 0)
+        let left = (command["left"] as? NSNumber).map { CGFloat($0.doubleValue + delta / 60000) } ?? (minute - 60)
         focusMinute = minute
         target = path(section: section, minute: minute)
         layout.focusRow = section; layout.focusColumn = target!.item; layout.invalidateGeometry()
         hasPosition = true
-        collection.setContentOffset(CGPoint(x: max(0, min(layout.minutes * layout.scale - collection.bounds.width, (minute - 60) * layout.scale)), y: max(0, min(CGFloat(channels.count) * layout.row - collection.bounds.height, CGFloat(max(0, section - 1)) * layout.row))), animated: false)
+        collection.setContentOffset(CGPoint(x: max(0, min(layout.minutes * layout.scale - collection.bounds.width, left * layout.scale)), y: max(0, min(CGFloat(channels.count) * layout.row - collection.bounds.height, CGFloat(max(0, section - 1)) * layout.row))), animated: false)
         collection.layoutIfNeeded()
         if diagnostics, let target {
             let cell = collection.cellForItem(at: target)
@@ -600,7 +614,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         guard enabled, channels.indices.contains(p.section) else { return }
         lastFocusTime = CACurrentMediaTime()
         if diagnostics { print("[vela-guide] focus t=\(lastFocusTime) row=\(p.section) item=\(p.item) press=\(press)") }
-        onProgramme(["channel": channels[p.section]["id"] as? String ?? "", "minute": CGFloat(p.item), "press": press])
+        onProgramme(["channel": channels[p.section]["id"] as? String ?? "", "minute": CGFloat(p.item), "startsAt": startsAt, "press": press])
     }
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         lastMotion = CACurrentMediaTime()
@@ -670,9 +684,9 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
                 palette["background"] = chrome["background"]
                 palette["surface"] = chrome["surface"]
                 raw["colours"] = palette
-                if (raw["cells"] as? [Any])?.isEmpty == true, availability[id] == true {
+                if (raw["cells"] as? [Any])?.isEmpty == true, let label = emptyRows[id] {
                     raw["cells"] = [["id": "gap:\(id)", "x": 2, "width": max(2, (raw["width"] as? NSNumber)?.doubleValue ?? 1) - 4,
-                                      "title": emptyLabel, "label": emptyLabel]]
+                                      "title": label, "label": label]]
                 }
                 let next = raw as NSDictionary
                 if paint.drawing != next {

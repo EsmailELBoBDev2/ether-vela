@@ -115,16 +115,21 @@ function retainedListings(scope: string, id: string, from: number, until: number
   }
 }
 /** Every page of one window, shared by the minute-by-minute re-projections of that window. */
-function listings(api: GuideApi, scope: string, from: number, until: number, now: number, ids?: string[], read?: object, initialLineup = false, opening?: string[]): Promise<Listings> {
+function listings(api: GuideApi, scope: string, from: number, until: number, now: number, ids?: string[], read?: object, initialLineup = false, opening?: { channels: Channel[]; anchor?: string }): Promise<Listings> {
   const key = `${scope}|${from}|${until}|${ids?.join(",") ?? "*"}|${initialLineup}|${opening ? 'opening' : ''}`;
   const hit = cache.get(key);
   if (ids === undefined && hit && (!read || hit.read === read)) return hit.value;
   const value = (async () => {
-    const channels = opening ? await openingLineup(api, scope, now, opening, read) : await channelMetadata(api, scope, now, read);
-    const firstRows = initialLineup || ids?.length === 0
-      ? guideLineup(channels).ordered.slice(0, 30).map(c => c.id)
+    const channels = opening?.channels ?? await channelMetadata(api, scope, now, read);
+    const lineup = guideLineup(channels);
+    const anchor = opening?.anchor ? lineup.index.get(opening.anchor) ?? 0 : 0;
+    const start = Math.max(0, Math.min(anchor - 2, lineup.ordered.length - 30));
+    const firstRows = opening || initialLineup || ids?.length === 0
+      ? lineup.ordered.slice(start, start + 30).map(c => c.id)
       : [];
-    const requested = ids && [...new Set([...firstRows, ...ids])];
+    const requested = opening
+      ? [...new Set([...firstRows, ...(ids ?? []).filter(id => lineup.index.has(id))])]
+      : ids && [...new Set([...firstRows, ...ids])];
     const windowKey = `${scope}|${from}|${until}`;
     let entries = channelListings.get(windowKey);
     if (!entries) {
@@ -191,7 +196,7 @@ function listings(api: GuideApi, scope: string, from: number, until: number, now
     // Reuse only completed, allowed channel entries; an explicit revalidation's
     // read identity still isolates the previous session/policy's data.
     const retained = new Map(wanted.map((id, index) => [id, answers[index]!]));
-    const allowed = guideLineup(channels).index;
+    const allowed = lineup.index;
     for (const [id, entry] of entries) {
       if (!retained.has(id) && allowed.has(id) && entry.ready && entry.lastReady && (!read || entry.read === read))
         retained.set(id, { archiveDays: entry.archiveDays, programmes: entry.lastReady, ready: true, expires: entry.expires });
@@ -243,6 +248,7 @@ async function openingLineup(api: GuideApi, scope: string, now: number, needs: s
   if (!first) return whole;
   whole.catch(() => {});
   const channels = await Promise.race([first, whole]);
+  if (channels.length < 8) return whole;
   if (!needs.length) return channels;
   const ids = guideLineup(channels).index;
   return needs.every(id => ids.has(id)) ? channels : whole;
@@ -411,12 +417,17 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
   if (range && range.from === -1) range = { from: Math.max(0, initialMinute - 150), to: initialMinute + 240 };
   const from = range ? Math.max(start, start + Math.floor(range.from / 30) * 30 * MINUTE) : start;
   const until = range ? Math.min(end, start + Math.ceil(range.to / 30) * 30 * MINUTE) : end;
-  const requested = options?.projectRequestedChannels && !options.initialLineup && channelIds?.length
+  // All windows in this projection use the same lineup, even if pagination finishes while listings load.
+  const opening = options?.opening && {
+    channels: await openingLineup(api, scope, now, options.opening, options.revalidate),
+    anchor: options.opening[0],
+  };
+  const requested = !opening && options?.projectRequestedChannels && !options.initialLineup && channelIds?.length
     ? new Set(channelIds) : undefined;
   const programmesForProjection = (window: Listings) =>
     requested ? window.programmes.filter(programme => requested.has(programme.channelId)) : window.programmes;
   const windows = range ? await Promise.all(guideWindows(from, until, start, end).map(window =>
-    listings(api, scope, window.from, window.until, now, channelIds, options?.revalidate, options?.initialLineup, options?.opening))) : [await listings(api, scope, from, Math.max(from + MINUTE, until), now, channelIds, options?.revalidate, options?.initialLineup, options?.opening)];
+    listings(api, scope, window.from, window.until, now, channelIds, options?.revalidate, options?.initialLineup, opening))) : [await listings(api, scope, from, Math.max(from + MINUTE, until), now, channelIds, options?.revalidate, options?.initialLineup, opening)];
   const window = { channels: windows[0]?.channels ?? await channelMetadata(api, scope, now, options?.revalidate),
     archiveDays: new Map(windows.flatMap(w => [...w.archiveDays])),
     programmes: [...new Map(windows.flatMap(programmesForProjection).map(p => [guideProgrammeKey(p), p])).values()],
@@ -430,7 +441,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
   const desiredEnd = options?.currentUntil && options.currentUntil > now ? options.currentUntil : now + 2 * HOUR;
   const currentEnd = currentStart + Math.ceil((desiredEnd - currentStart) / (3 * HOUR)) * 3 * HOUR;
   const currentWindows = guideWindows(now, desiredEnd, currentStart, currentEnd);
-  const currentParts = !range && day === 0 ? [window] : await Promise.all(currentWindows.map(w => listings(api, scope, w.from, w.until, now, channelIds, options?.revalidate, options?.initialLineup, options?.opening)));
+  const currentParts = !range && day === 0 ? [window] : await Promise.all(currentWindows.map(w => listings(api, scope, w.from, w.until, now, channelIds, options?.revalidate, options?.initialLineup, opening)));
   const partialLineup = !!options?.opening && window.channels !== channelCache.get(scope)?.last;
   const current = { programmes: currentParts.flatMap(programmesForProjection), retryAt: Math.min(...currentParts.map(part => part.retryAt ?? Infinity)) };
   const coverageEnd = !range && day === 0 ? end : currentWindows.at(-1)?.until ?? now;

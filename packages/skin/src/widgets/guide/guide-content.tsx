@@ -88,18 +88,19 @@ function GuideContent({ active, ...props }: GuideProps & { active: boolean }) {
   // the next response renders. Opening and the full-screen handoff are urgent.
   const view = !current.guide || !retained.guide || current.tile.fullscreen !== retained.tile.fullscreen
     ? current : retained;
-  if (!live) return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} busy />;
+  if (!live) return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} sectionEntry={active} busy />;
   if (!view.guide) {
     if (view.load === 'failed') {
       return (
         <GuideStatus
           look={look}
           text={msg('ui.theGuideCouldnTBeLoadedCheckYourConnection')}
+          sectionEntry={active}
           onRetry={() => live.controller.retry()}
         />
       );
     }
-    return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} busy />;
+    return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} sectionEntry={active} busy />;
   }
   return <GuidePage look={look} model={view.guide} view={view} tile={current.tile} controller={live.controller} {...props} active={active} />;
 }
@@ -395,7 +396,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     ? { channel: picked.channel.id, programme: picked.programme?.id ?? '' }
     : { channel: '', programme: '' };
 
-  if (handOffOffset === undefined) return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} busy />;
+  if (handOffOffset === undefined) return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} sectionEntry={active} busy />;
 
   const tileVisible = !landscape && tile.state !== 'off' && guideRowIndex(rows, tile.channelId) >= 0;
   const previewContent = picked && previewAvailable ? (
@@ -524,7 +525,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
             {nativeGroups ? <IconButton look={look} label={`${msg('live.filter')}: ${filterLabel(shownFilter)}`}
               glyph="sliders" onPress={openGroups} compact /> : <FilterMenu look={look} filter={shownFilter} groups={model.groups}
                 onPick={setFilter} compact maxWidth={Math.min(320, viewport.width - 2 * side - 82)} />}
-            {showGrid ? <NowChip look={look} still={still} onPress={jumpNow} compact /> : null}
+            {showGrid ? <NowChip sectionEntry={visible} look={look} still={still} onPress={jumpNow} compact /> : null}
           </View>
           {showGrid ? (
             <View style={{ paddingBottom: 8 }}>
@@ -549,7 +550,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           </View>
           <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', flexShrink: 0 }}>
             <IconButton look={look} label={msg('ui.earlierProgrammes')} glyph="back" onPress={() => shift(-2)} />
-            <NowChip look={look} still={still} onPress={jumpNow} />
+            <NowChip sectionEntry={visible} look={look} still={still} onPress={jumpNow} />
             <IconButton
               look={look}
               label={msg('ui.laterProgrammes')}

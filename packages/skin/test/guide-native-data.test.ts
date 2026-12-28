@@ -122,3 +122,16 @@ test('the touch guide count uses the singular label and formats large lineups', 
   expect(nativeTouchChannelCount(1)).toBe('1 channel');
   expect(nativeTouchChannelCount(20000)).toBe('20,000 channels');
 });
+
+test('an empty native window distinguishes unlisted channels from a gap or pending listings', () => {
+  const base = { id: 'local', programmes: [], listed: true, listingsLoaded: true } as unknown as GuideChannel;
+  const [gap, pending, empty, unavailable] = nativeGuideChannels([base,
+    { ...base, listingsLoaded: false, listed: false },
+    { ...base, listed: false },
+    { ...base, listingsLoaded: false, listed: false, listingsUnavailable: true },
+  ], 1080, 1260);
+  expect(gap).toMatchObject({ cells: [], loaded: true, listed: true, unavailable: false });
+  expect(pending).toMatchObject({ cells: [], loaded: false, listed: false, unavailable: false });
+  expect(empty).toMatchObject({ cells: [], loaded: true, listed: false, unavailable: false });
+  expect(unavailable).toMatchObject({ cells: [], loaded: false, listed: false, unavailable: true });
+});

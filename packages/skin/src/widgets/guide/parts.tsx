@@ -1,3 +1,4 @@
+import { RegisterSectionEntry } from '../../focus-boundary';
 // Small pieces every Live TV surface draws with: a symbol, a line of text in the guide's type, a
 // pressable that knows its hover and focus, the live badge, a progress bar and a channel logo
 // fitted on its neutral tile.
@@ -118,6 +119,7 @@ interface PressProps {
   /** Whether the TV focus engine may land here. */
   focusable?: boolean;
   hasTVPreferredFocus?: boolean;
+  sectionEntry?: boolean;
   /** The surrounding TV focus guide already contains directional focus. */
   containedFocus?: boolean;
   /** Touch reach past the drawn edge (a phone's 36pt control in its 44pt target). */
@@ -130,6 +132,8 @@ export function Press(props: PressProps) {
   const navigation = useGuideNavigation();
   const nativeGuide = useLiveContext()?.GuideSurface !== undefined;
   const region = useContext(GuideRegion);
+  const registerSectionEntry = useContext(RegisterSectionEntry);
+  const sectionEntry = props.sectionEntry ? registerSectionEntry : null;
   const nativeGridTag = useContext(GuideNativeFocus)?.target;
   const generatedId = useId();
   const id = nativeID ?? generatedId;
@@ -148,6 +152,7 @@ export function Press(props: PressProps) {
   const handlesQuiet = Boolean(onDirectionQuiet);
   const { focusable } = props;
   const attachTarget = useCallback((target: Focusable | null) => {
+    sectionEntry?.(target);
     if (!navigation) return;
     navigation.register(id, target ? {
       target,
@@ -158,7 +163,7 @@ export function Press(props: PressProps) {
     } : null);
     if (target && (Platform.isTV || remoteEventSource() === 'android' && handlesKeys) && focusable !== false)
       setNode(findNodeHandle(target) ?? undefined);
-  }, [navigation, id, handlesKeys, handlesQuiet, region, focusable, focusChanged]);
+  }, [navigation, id, handlesKeys, handlesQuiet, region, focusable, focusChanged, sectionEntry]);
   const [hovered, setHovered] = useState(false);
   const [pressed, setPressed] = useState(false);
   const state = { hovered, focused: focused && (framed || handlesKeys), pressed };

@@ -42,9 +42,13 @@ export function openingLeft(left: number, minute: number, visible: number, total
   return minute >= left && minute < left + visible ? left : leftFor(minute, visible, total);
 }
 
-/** Recenter the live opening after its time origin changes, or preserve the browsed time. */
-export function rebasedGuideLeft(left: number, added: number, visible: number, total: number, opening?: number): number {
-  if (opening !== undefined) return leftFor(opening, visible, total);
+/** Open with at least the previous half-hour of listings in view. */
+export function liveGuideLeft(now: number): number {
+  return Math.max(0, Math.floor((now - 30) / 30) * 30);
+}
+
+/** Keep the same clock time at the left edge when the origin or scale changes. */
+export function rebasedGuideLeft(left: number, added: number, visible: number, total: number): number {
   return Math.max(0, Math.min(total - visible, left + added));
 }
 

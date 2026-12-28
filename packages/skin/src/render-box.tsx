@@ -51,7 +51,7 @@ import { useRouteFocusContext, viewerMovedSince } from './route-focus';
 import { RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, isRevealing, type Reveal } from './tv-reveal';
 import { focusAwareClipping, guidedTvFocus, isTvFocus, isTvFormFactor, nativeFocusOutline, supportsOutsetFocusShadow, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
 import { useTVKeyOwner } from './tv-keys';
-import { SectionBodyFocus } from './focus-boundary';
+import { SectionBodyEntry, SectionBodyFocus } from './focus-boundary';
 import { entersSectionBody, sectionDownDestination } from './section-navigation';
 import { directionTargetEligible } from './web-direction';
 import { selectEnv, selectViewport } from './host-source';
@@ -1332,10 +1332,12 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
     // A floating header can overlap the body, so geometry alone cannot find a way in.
     const entersBody = inHeader && focusable && !disabled && entersSectionBody(press?.action, pressArg);
     const sectionBody = entersBody ? use(SectionBodyFocus) : undefined;
+    const sectionEntry = entersBody ? use(SectionBodyEntry) : null;
     const homeEntry = entersBody && env.route === 'home' ? use(HomeEntryDestination) : undefined;
     const homeScrolled = entersBody && env.route === 'home'
       && selectEnv(env, 'flags', 'flag:keep-page-scrolled', flags => flags.includes('keep-page-scrolled'));
-    const nextFocusDown = sectionDownDestination(sectionBody, homeEntry, homeScrolled);
+    const nextFocusDown = sectionDownDestination(sectionBody, homeEntry, homeScrolled,
+      sectionEntry && !web ? findNodeHandle(sectionEntry as HostInstance) ?? undefined : undefined);
     const homeHeader = heroButton && env.route === 'home' ? use(HomeHeaderDestination) : undefined;
     const nextFocusUp = homeHeader ? findNodeHandle(homeHeader as HostInstance) : undefined;
     const button = press ? (
@@ -1354,6 +1356,15 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
         }, onKeyDown: (event) => {
           const key = (event as unknown as { key: string }).key ?? (event.nativeEvent as unknown as { key: string }).key;
           const modifiers = event as unknown as KeyboardEvent;
+          if (key === 'ArrowDown' && sectionEntry && isTvFormFactor()
+            && !event.defaultPrevented && !modifiers.isComposing && !modifiers.shiftKey
+            && !modifiers.altKey && !modifiers.metaKey && !modifiers.ctrlKey
+            && directionTargetEligible(sectionEntry as HTMLElement)) {
+            event.preventDefault();
+            event.stopPropagation();
+            (sectionEntry as HTMLElement).focus({ preventScroll: true });
+            return;
+          }
           if (key === 'ArrowDown' && entersBody && env.route === 'home' && isTvFormFactor() && !homeScrolled
             && !event.defaultPrevented && !modifiers.isComposing && !modifiers.shiftKey
             && !modifiers.altKey && !modifiers.metaKey && !modifiers.ctrlKey) {
@@ -1563,7 +1574,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   if (routeHomeFocus) element = <HomeScrollFocus.Provider value={routeHomeFocus}>{element}</HomeScrollFocus.Provider>;
   const ownReveal = routeReveal ?? (hero ? reveal : null);
   let provided: ReactNode = ownReveal ? <RevealContext.Provider value={ownReveal}>{element}</RevealContext.Provider> : element;
-  if (overflowNavMenu) provided = <SectionBodyFocus.Provider value={undefined}>{provided}</SectionBodyFocus.Provider>;
+  if (overflowNavMenu) provided = <SectionBodyFocus.Provider value={undefined}><SectionBodyEntry.Provider value={null}>{provided}</SectionBodyEntry.Provider></SectionBodyFocus.Provider>;
   if (readingStop) provided = <ReadingStop.Provider value={false}>{provided}</ReadingStop.Provider>;
   if (ownBand !== band) provided = <Band.Provider value={ownBand}>{provided}</Band.Provider>;
   provided = <Direction.Provider value={direction}>{provided}</Direction.Provider>;

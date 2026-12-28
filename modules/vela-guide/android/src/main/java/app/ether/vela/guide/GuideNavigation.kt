@@ -69,6 +69,9 @@ internal fun bandOffset(position: Double, size: Double, offset: Double, viewport
   return next.coerceIn(0.0, maxOf(0.0, total - viewport))
 }
 
+internal fun guideTimeOffset(left: Double, scale: Float, viewport: Double, total: Double): Double =
+  (left * scale).coerceIn(0.0, maxOf(0.0, total * scale - viewport))
+
 /** Exact critically damped spring step, independent of frame interval. */
 internal class GuideScroll {
   var position = 0.0

@@ -652,8 +652,9 @@ export class LiveController {
     // A guide's first opening draws the lineup's first page and reads on behind it, unless a remembered
     // choice needs channels that may come later.
     const view = this.guideViewState;
-    const opening = this.surfaces.has('guide') && !this.guide && view.filter === 'all' && !view.tab
-      ? [...new Set([...retained, this.options.memory.get(this.rememberKey) ?? ''])].filter(Boolean) : undefined;
+    const openingChannel = this.homeZap.target || this.tile.target || this.options.memory.get(this.rememberKey) || '';
+    const opening = readingGuide && !this.guide && view.filter === 'all' && !view.tab
+      ? (openingChannel ? [openingChannel] : []) : undefined;
     Promise.all(days.map(offset => {
       const block = this.blocks.get(offset);
       const range = this.surfaces.has('guide') && this.guideRange
@@ -701,7 +702,7 @@ export class LiveController {
         else { this.timing.clear(this.retryTimer); this.retryTimer = undefined; }
         this.timing.clear(this.unavailableTimer);
         this.updateTile();
-        if (!base.length && models[0] && guideClockRows(models[0]).length) this.scheduleFetch();
+        if (models.some(model => model.partialLineup) || !base.length && models[0] && guideClockRows(models[0]).length) this.scheduleFetch();
         this.unavailableTimer = undefined;
         const retryAt = Math.min(...models.map(model => model.retryAt ?? Infinity));
         if (Number.isFinite(retryAt) && this.active) {

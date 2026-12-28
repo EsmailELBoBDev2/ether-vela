@@ -128,7 +128,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       if (delta != 0.0 || value.scale != old.scale) {
         minute += delta
         requestedEdge = requestedEdge?.plus(delta)
-        horizontal.snap(maxOf(0.0, (horizontal.position / old.scale + delta) * value.scale))
+        horizontal.snap(guideTimeOffset(horizontal.position / old.scale + delta, value.scale, timelineWidth(value), value.minutes))
       }
     }
     for (row in value.rows) {
@@ -146,7 +146,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       if (edge != null && edge >= 0 && edge < value.minutes) {
         minute = edge
         requestedEdge = null
-        align()
+        align(followTime = true)
         selectionChanged()
       } else {
         align()
@@ -163,7 +163,8 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     requestedEdge = null
     pendingFocus = false
     command = Command(raw["channel"] as? String ?: "", (raw["minute"] as? Number)?.toDouble() ?: 0.0,
-      (raw["startsAt"] as? Number)?.toLong(), raw["focus"] as? Boolean == true)
+      (raw["startsAt"] as? Number)?.toLong(), raw["focus"] as? Boolean == true,
+      (raw["left"] as? Number)?.toDouble(), raw["retainPosition"] == true)
     applyCommand()
   }
 
@@ -171,7 +172,14 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     val next = command ?: return false
     val current = data ?: return false
     if (!ready) return false
-    val target = next.minute + ((next.startsAt ?: current.startsAt) - current.startsAt) / 60_000.0
+    if (next.retainPosition && positioned) {
+      command = null
+      pendingFocus = next.focus && !isFocused
+      fulfillFocus()
+      return true
+    }
+    val delta = ((next.startsAt ?: current.startsAt) - current.startsAt) / 60_000.0
+    val target = next.minute + delta
     selected = lineup.index[next.channel] ?: 0
     minute = clampMinute(target, current.minutes)
     if (target != minute && target != next.appliedMinute) {
@@ -186,8 +194,8 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     }
     val timelineWidth = timelineWidth(current)
     val bodyHeight = bodyHeight(current)
-    horizontal.snap((minute * current.scale - timelineWidth / 3).coerceIn(0.0,
-      maxOf(0.0, current.minutes * current.scale - timelineWidth)))
+    val left = next.left?.plus(delta) ?: (minute - timelineWidth / current.scale / 3)
+    horizontal.snap(guideTimeOffset(left, current.scale, timelineWidth, current.minutes))
     vertical.snap(((selected - 1).coerceAtLeast(0) * current.row.toDouble()).coerceIn(0.0,
       maxOf(0.0, lineup.channels.size * current.row.toDouble() - bodyHeight)))
     positioned = true
@@ -341,7 +349,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     if (selected != oldRow) requestedEdge = null
     if (selected != oldRow || minute != oldMinute) {
       positioned = true
-      align()
+      align(followTime = minute != oldMinute)
       selectionChanged()
     }
   }
@@ -423,16 +431,21 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       "press" to press, "focused" to focused))
   }
 
-  private fun align() {
+  private fun align(followTime: Boolean = false) {
     val current = data ?: return
     if (!ready) return
     if (!positioned) {
       minute = clampMinute(current.now, current.minutes)
+      horizontal.snap(guideTimeOffset(floor((minute - 30) / 30) * 30, current.scale, timelineWidth(current), current.minutes))
       positioned = true
     } else {
       minute = clampMinute(minute, current.minutes)
     }
-    horizontal.follow(minute * current.scale, 1.0, timelineWidth(current), current.minutes * current.scale)
+    if (followTime) horizontal.follow(minute * current.scale, 1.0, timelineWidth(current), current.minutes * current.scale)
+    else {
+      val limit = maxOf(0.0, current.minutes * current.scale - timelineWidth(current))
+      if (horizontal.position > limit || horizontal.target > limit) horizontal.snap(minOf(horizontal.position, limit))
+    }
     vertical.follow(selected * current.row.toDouble(), current.row.toDouble(), bodyHeight(current),
       lineup.channels.size * current.row.toDouble())
   }
@@ -530,7 +543,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   }
 
   private data class Command(val channel: String, val minute: Double, val startsAt: Long?, val focus: Boolean,
-    var appliedMinute: Double? = null)
+    val left: Double?, val retainPosition: Boolean, var appliedMinute: Double? = null)
 
   private fun clampMinute(value: Double, minutes: Double) = value.coerceIn(0.0, minutes - 0.01)
 }

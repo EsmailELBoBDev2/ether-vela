@@ -42,6 +42,7 @@ export function Chip({
   children,
   height = 44,
   nativeID,
+  sectionEntry,
   compact = false,
 }: {
   look: GuideLook;
@@ -52,6 +53,7 @@ export function Chip({
   children: React.ReactNode;
   height?: number;
   nativeID?: string;
+  sectionEntry?: boolean;
   /** A phone's chip: drawn 36pt tall, reaching the 44pt touch target (COMPACT). */
   compact?: boolean;
 }) {
@@ -60,6 +62,7 @@ export function Chip({
     <Press
       lift
       nativeID={nativeID}
+      sectionEntry={sectionEntry}
       label={label}
       selected={on}
       onPress={onPress}
@@ -247,7 +250,7 @@ export function DayChips({
 }
 
 /** "Now", with a pulsing dot unless motion is reduced. */
-export function NowChip({ look, still, onPress, compact = false }: { look: GuideLook; still: boolean; onPress(): void; compact?: boolean }) {
+export function NowChip({ look, still, onPress, compact = false, sectionEntry }: { look: GuideLook; still: boolean; onPress(): void; compact?: boolean; sectionEntry?: boolean }) {
   const pulse = useSharedValue(0);
   useEffect(() => {
     if (still) return;
@@ -259,7 +262,7 @@ export function NowChip({ look, still, onPress, compact = false }: { look: Guide
     transform: [{ scale: 1 + Math.min(1, pulse.value / 0.7) * 1.6 }],
   }));
   return (
-    <Chip nativeID="guide-toolbar-now" look={look} label={msg('live.jumpToNow')} onPress={onPress} height={44} compact={compact}>
+    <Chip sectionEntry={sectionEntry} nativeID="guide-toolbar-now" look={look} label={msg('live.jumpToNow')} onPress={onPress} height={44} compact={compact}>
       <View style={{ width: 8, height: 8 }}>
         {!still ? (
           <Animated.View
