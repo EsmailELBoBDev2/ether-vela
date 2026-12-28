@@ -9,7 +9,7 @@ export { calendarDay, dateText } from './i18n/date';
 export type { LocaleContext } from './i18n';
 export { VelaError } from './adapter/errors';
 export type { FailureKind } from './store/state';
-export { advanceGuideClock, guideFocus, guideOpeningRows, guideTicks, liveIdentity, loadGuide, sameGuideClockDay } from './live/guide';
+export { advanceGuideClock, guideFocus, guideOpeningRows, guideTicks, liveIdentity, loadGuide, refreshGuideLineup, sameGuideClockDay } from './live/guide';
 export { guideModelTrace, setGuideTraceSink } from './live/diagnostics';
 export {
   guideClockChannel, guideClockChannelById, guideClockEpoch, guideClockProgramme,

@@ -131,7 +131,7 @@ function listings(api: GuideApi, scope: string, from: number, until: number, now
       : [];
     const requested = opening
       ? [...new Set([...firstRows, ...(ids ?? []).filter(id => lineup.index.has(id))])]
-      : ids && [...new Set([...firstRows, ...ids])];
+      : ids && [...new Set([...firstRows, ...ids.filter(id => lineup.index.has(id))])];
     const windowKey = `${scope}|${from}|${until}`;
     let entries = channelListings.get(windowKey);
     if (!entries) {
@@ -293,6 +293,16 @@ function channelMetadata(api: GuideApi, scope: string, now: number, read?: objec
   });
   channelCache.set(scope, entry);
   return entry.value;
+}
+
+/** Revalidate metadata alone. An unchanged lineup leaves the programme windows intact. */
+export async function refreshGuideLineup(api: GuideApi, scope: string, clock: () => number,
+  schedule: GuideReadOptions['scheduleRequest']): Promise<boolean> {
+  const previous = channelCache.get(scope)?.last;
+  if (!previous) return false;
+  const current = await guideRetry(scope).run(api, clock,
+    guarded => channelMetadata(guarded, scope, clock(), {}), schedule);
+  return current !== previous && channelCache.get(scope)?.last === current;
 }
 
 /** Open as soon as the pages read so far can show the requested channel and its neighbours. */

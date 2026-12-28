@@ -784,3 +784,42 @@ test('a same-date time-zone change reloads Today’s bounds while the guide is o
     setLocale(JSON.stringify(before));
   }
 });
+
+test('returning to the guide refreshes changed lineup metadata without polling or rereading ready programmes', async () => {
+  const time = clock();
+  let channels = [{ id: 'one', favorite: true }, { id: 'two', favorite: false }];
+  let lineupReads = 0;
+  const programmeReads: string[][] = [];
+  const controller = new LiveController({
+    timing: time.timing, scope: `guide-lineup-reentry-${++sequence}`,
+    memory: { get: () => null, set: () => {} }, openWatch: () => {},
+    source: {
+      channels: async () => {
+        lineupReads++;
+        return { items: channels.map(c => ({ ...c, name: c.id, number: c.id, kind: 'tv', artwork: [] })), continuation: 'exhausted' };
+      },
+      guide: async query => {
+        programmeReads.push(query.channelIds ?? []);
+        return { ...query, items: [], continuation: 'exhausted' };
+      },
+      tune: async () => { throw new Error('Unexpected preview'); }, stop: async () => {},
+    },
+  });
+  let close = controller.open('guide', false);
+  try {
+    await time.advance(1000);
+    expect(lineupReads).toBe(1);
+    const reads = programmeReads.length;
+    channels = [{ id: 'two', favorite: true }];
+    await time.advance(60_000);
+    expect(lineupReads).toBe(1);
+    close(); close = controller.open('guide', false);
+    await time.advance(1000);
+    expect(lineupReads).toBe(2);
+    expect(controller.view().guide?.channels.map(c => [c.id, c.favorite])).toEqual([['two', true]]);
+    expect(programmeReads).toHaveLength(reads);
+    close(); close = controller.open('guide', false);
+    await time.advance(1000);
+    expect(lineupReads).toBe(2);
+  } finally { close(); controller.dispose(); }
+});

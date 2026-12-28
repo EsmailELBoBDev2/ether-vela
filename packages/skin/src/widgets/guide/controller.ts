@@ -3,7 +3,7 @@
 // home, live watch); with none open it holds no clock, loads nothing and keeps no session.
 // React reads it through useSyncExternalStore (hooks.ts); documents read it as env.live.
 import type { Snapshot } from '@vela/player-api';
-import { calendarDay, localeContext, guideViewOf, launchDestination, liveTvDestination, sameGuideClockDay, type GuideView, type GuideViewChoice, type LaunchSettings, type LiveTvEntry } from '@vela/core';
+import { calendarDay, localeContext, guideViewOf, launchDestination, liveTvDestination, refreshGuideLineup, sameGuideClockDay, type GuideView, type GuideViewChoice, type LaunchSettings, type LiveTvEntry } from '@vela/core';
 import { guideClockEpoch, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis } from '@vela/core';
 import { advanceGuideClock, guideOpeningRows, loadGuide, time, guideRetry, LiveRecordings, VelaError, type Images, type GuideChannel, type GuideModel, type RecordingOffer, type RecordingsApi } from '@vela/core';
 import type { Channel } from '@vela/protocol/types';
@@ -90,6 +90,7 @@ const HOME_ZAP_WAIT = 800;
 const GUIDE_ZAP_WAIT = 350;
 const GUIDE_HOLD_MS = 3000;
 const ROW_REST_MS = 450;
+const LINEUP_REFRESH_MS = 60_000;
 type GuideRange = { from: number; to: number };
 
 export class LiveController {
@@ -137,6 +138,7 @@ export class LiveController {
   private guideRange: (GuideRange & { projectRequestedChannels: boolean }) | undefined;
   private guideLookahead: GuideRange | undefined;
   private guideOpenedAt: number | undefined;
+  private lastLineupCheck: number | undefined;
   private openingTuneOrder: readonly string[] | undefined;
   private retainedIds: string[] = [];
   private unavailableTimer: ReturnType<typeof setTimeout> | undefined;
@@ -200,7 +202,13 @@ export class LiveController {
     this.surfaces.set(surface, entry);
     const openingGuide = surface === 'guide' && entry.count === 1;
     const runningClock = this.active && this.timer !== undefined;
-    if (openingGuide) this.guideOpenedAt = this.timing.now();
+    if (openingGuide) {
+      const now = this.guideOpenedAt = this.timing.now();
+      if (this.guide && !this.refreshOnStart && !this.pendingRead &&
+          this.lastLineupCheck !== undefined && now - this.lastLineupCheck >= LINEUP_REFRESH_MS &&
+          !this.backoff.remaining(now)) this.refreshLineup(now);
+      this.lastLineupCheck ??= now;
+    }
     if (openingGuide && runningClock &&
         !this.guide && !this.backoff.remaining(this.timing.now())) {
       // Home's read may be waiting for the complete lineup. Give the visible guide
@@ -802,6 +810,19 @@ export class LiveController {
     this.prefetchClock();
     this.emit();
     measure?.();
+  }
+
+  private refreshLineup(now: number): void {
+    this.lastLineupCheck = now;
+    void refreshGuideLineup(this.options.source, this.options.scope, () => this.timing.now(), this.scheduleRequest).then(changed => {
+      if (!changed || this.disposed) return;
+      this.invalidateReads();
+      this.blocks.clear();
+      this.guide = null;
+      this.load = 'loading';
+      this.fetch();
+      this.emit();
+    }, () => { if (!this.disposed) this.armRetry(); });
   }
 
   private invalidateReads(): void {
