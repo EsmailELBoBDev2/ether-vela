@@ -116,7 +116,7 @@ internal class Media3Engine(
   }
   private val backBufferMs = if (preview || shared || live) 0 else 15_000
   private var bufferStart: Double? = null
-  private val buffering = playbackBuffering(preview || shared, live, lowLatency)
+  private val buffering = playbackBuffering(preview || shared, live, lowLatency, fastLivePreview = preview)
   private val subtitleDelay = SubtitleDelay()
   /** Only full-screen TV video is eligible. The codec decision is held for the loaded item. */
   private val tunnels = !preview && !shared && context.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
