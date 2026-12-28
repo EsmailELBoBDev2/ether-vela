@@ -109,6 +109,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   private readonly http: EtherTransport;
   private guideWindowLimits: V.ServerCapabilities['liveGuideWindow'];
   private lineupBatchLimit: number | undefined;
+  private hasViewerLiveCapabilities = false;
   private readonly credentials: Credentials;
   readonly independentHomeBootstrap = true;
   readonly publicDescription = true;
@@ -127,6 +128,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   resetOptionalCapabilities(): void {
     this.guideWindowLimits = undefined;
     this.lineupBatchLimit = undefined;
+    this.hasViewerLiveCapabilities = false;
     this.personSupport = this.librarySupport = 'unknown';
     this.personProbe = undefined;
     this.missingPeople.clear();
@@ -361,7 +363,11 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
 
   private watchOrderAvailable?: boolean;
 
-  private applyLiveCapabilities(capabilities: V.ServerCapabilities) {
+  private applyLiveCapabilities(capabilities: V.ServerCapabilities, viewer = true) {
+    // Server descriptions are public. They can omit the signed-in viewer's
+    // guide endpoints, and may arrive during a lineup read.
+    if (!viewer && this.hasViewerLiveCapabilities) return;
+    this.hasViewerLiveCapabilities = viewer;
     this.guideWindowLimits = capabilities.liveGuideWindow;
     const batch = capabilities.features?.liveLineupBatch;
     this.lineupBatchLimit = batch?.available === true && Number.isInteger(batch.maxLimit) && batch.maxLimit > 100
@@ -382,7 +388,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     }
     const answer = await this.description.answer;
     this.watchOrderAvailable = answer.features?.watchOrderNextUp?.available === true;
-    this.applyLiveCapabilities(answer);
+    this.applyLiveCapabilities(answer, false);
     return answer;
   }
 

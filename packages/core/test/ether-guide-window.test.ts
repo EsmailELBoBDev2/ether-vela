@@ -77,6 +77,32 @@ test('opening the guide batches the viewer lineup when advertised', async () => 
   expect(seen.filter(call => call.url.pathname.endsWith('/live/channels'))).toHaveLength(1);
 });
 
+test('a public description cannot replace the signed-in guide capabilities', async () => {
+  routeFetch({
+    'GET /vela/v0/bootstrap': {
+      capabilities: {
+        liveGuideWindow: { maxChannels: 128, maxWindowMinutes: 180 },
+        features: { liveLineupBatch: { available: true, maxLimit: 2048 } },
+      },
+      rows: [],
+    },
+    'GET /vela/v0/capabilities': { features: {} },
+    'GET /vela/v0/live/channels': ({ url }: Seen) => {
+      expect(url.search).toBe('?compact=1&limit=2048');
+      return { items: [], continuation: 'exhausted' };
+    },
+    'POST /vela/v0/live/guide/window': { channels: [], validUntil: query.until },
+  });
+  const adapter = new EtherAdapter('https://ether.example', new FakeCredentials(), 'vega');
+  await adapter.home();
+  await adapter.describe();
+  expect(await adapter.guideLineup()).toEqual([]);
+  expect((await adapter.guideWindow(query))?.channels).toEqual([]);
+  adapter.resetOptionalCapabilities();
+  await adapter.describe();
+  expect(await adapter.guideLineup()).toBeNull();
+});
+
 test('opening the guide on an older Ether reads legacy pages', async () => {
   const cursors: (string | null)[] = [];
   routeFetch({
