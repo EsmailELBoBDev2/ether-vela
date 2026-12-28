@@ -1,6 +1,8 @@
 import UIKit
+import os
 
 final class GuideNativeDiagnostics {
+    private static let log = Logger(subsystem: "app.ether.vela", category: "native-guide")
     private let surface: String
     private var link: CADisplayLink?
     private var keys: [TimeInterval] = []
@@ -36,13 +38,15 @@ final class GuideNativeDiagnostics {
     }
     private func frame(_ display: CADisplayLink) {
         let time = display.timestamp
-        for key in keys { print("Vela native \(surface) key \(key * 1000) drawn \(display.targetTimestamp * 1000)") }
+        for key in keys {
+            Self.log.notice("Vela native \(self.surface, privacy: .public) key \(key * 1000, privacy: .public) drawn \(display.targetTimestamp * 1000, privacy: .public)")
+        }
         keys.removeAll(keepingCapacity: true)
         frames += 1
         if previous > 0 { worst = max(worst, time - previous) }
         previous = time
         if time - start >= 1 {
-            print("Vela native \(surface) frames \(frames) worst \(worst * 1000)ms")
+            Self.log.notice("Vela native \(self.surface, privacy: .public) frames \(self.frames, privacy: .public) worst \(self.worst * 1000, privacy: .public)ms")
             start = time; frames = 0; worst = 0
         }
         if time >= deadline { stop() }
