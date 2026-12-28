@@ -12,6 +12,7 @@ import { Modal, Platform, ScrollView, StyleSheet, Text, TVFocusGuideView, useWin
 import { PlayerIcon, type PlayerIconName } from './icons';
 import type { PlayerLook } from './look';
 import { segmentColors } from './segment-colors';
+import { segmentsScroll } from './segment-row';
 import { Spinner } from './spinner';
 import { useHost } from '../../host';
 import { watchWidth } from './fold-layout';
@@ -499,26 +500,35 @@ interface Segments {
 /** One setting as a row of segments, the current one filled. */
 export function SegmentRow({ initial, look, name, options, current, enabled, onPick }: Segments) {
   const largeText = useWindowDimensions().fontScale >= LARGE_MENU_TEXT_SCALE;
+  // Up to five choices share the line. More (streaming quality's nine) keep one line that scrolls
+  // sideways, each choice as wide as its label: squeezed, each label broke over several lines, and
+  // wrapped, the row took three; either way a phone in landscape lost the next row below the menu.
+  const many = segmentsScroll(options.length, largeText);
+  const segments = options.map(option => (
+    <Segment
+      key={option.value}
+      look={look}
+      label={option.label}
+      preferred={initial && option.value === current}
+      largeText={largeText}
+      many={many}
+      on={option.value === current}
+      enabled={enabled}
+      onPress={() => onPick(option.value)}
+    />
+  ));
   return (
     <View style={{ gap: look.size(6), paddingHorizontal: look.size(12), paddingVertical: look.size(6) }}>
       <Text style={look.text(12, 400, look.inkQuiet)}>{name}</Text>
       <View
         accessibilityRole="radiogroup"
         accessibilityLabel={name}
-        style={{ flexDirection: 'row', flexWrap: largeText ? 'wrap' : 'nowrap', gap: look.size(2), padding: look.size(3), borderRadius: look.size(11), backgroundColor: look.control }}
+        style={many ? { borderRadius: look.size(11), backgroundColor: look.control, overflow: 'hidden' }
+          : { flexDirection: 'row', flexWrap: largeText ? 'wrap' : 'nowrap', gap: look.size(2), padding: look.size(3), borderRadius: look.size(11), backgroundColor: look.control }}
       >
-        {options.map(option => (
-          <Segment
-            key={option.value}
-            look={look}
-            label={option.label}
-            preferred={initial && option.value === current}
-            largeText={largeText}
-            on={option.value === current}
-            enabled={enabled}
-            onPress={() => onPick(option.value)}
-          />
-        ))}
+        {many
+          ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: look.size(2), padding: look.size(3) }}>{segments}</ScrollView>
+          : segments}
       </View>
     </View>
   );
@@ -529,6 +539,7 @@ function Segment({
   look,
   label,
   largeText,
+  many,
   on,
   enabled,
   onPress,
@@ -537,6 +548,7 @@ function Segment({
   label: string;
   preferred?: boolean;
   largeText: boolean;
+  many: boolean;
   on: boolean;
   enabled: boolean;
   onPress(): void;
@@ -560,6 +572,7 @@ function Segment({
       style={{
         ...(largeText
           ? { maxWidth: '100%', minHeight: look.size(30), paddingHorizontal: look.size(8), paddingVertical: look.size(4) }
+          : many ? { minHeight: look.size(30), paddingHorizontal: look.size(10), paddingVertical: look.size(4) }
           : { flex: 1, minHeight: look.size(30), paddingVertical: look.size(4) }),
         minWidth: 0,
         alignItems: 'center',
