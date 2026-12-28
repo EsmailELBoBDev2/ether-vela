@@ -79,6 +79,22 @@ internal fun guideTouchListingOffset(current: Double, target: Double, width: Dou
 
 internal data class GuideTouchFlight(val distance: Int, val duration: Int)
 
+/** Offset before the first uncovered row enters the leading edge. A partially
+ * visible pending row may remain visible while moving away from it. */
+internal fun guideTouchRowEdge(current: Double, target: Double, body: Double, row: Double, count: Int,
+  covered: (Int) -> Boolean): Double {
+  if (target > current) {
+    val first = floor((current + body) / row).toInt()
+    val last = ceil((target + body) / row).toInt().coerceAtMost(count)
+    for (index in first until last) if (!covered(index)) return (index * row - body).coerceAtLeast(current)
+  } else if (target < current) {
+    val first = (ceil(current / row).toInt() - 1).coerceAtMost(count - 1)
+    val last = floor(target / row).toInt().coerceAtLeast(0)
+    for (index in first downTo last) if (!covered(index)) return ((index + 1) * row).coerceAtMost(current)
+  }
+  return target
+}
+
 /** Give the next drawing window time to arrive before a fast fling reaches its edge. */
 internal fun guideTouchHorizontalFlight(distance: Int, viewport: Int): GuideTouchFlight {
   val extent = maxOf(1, viewport)

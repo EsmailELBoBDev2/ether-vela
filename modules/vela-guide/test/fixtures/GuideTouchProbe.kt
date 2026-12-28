@@ -66,6 +66,11 @@ fun main() {
   check(guideTouchListingOffset(265.0, 320.0, 90.0, ranges) == 300.0)
   check(guideTouchListingOffset(190.0, 250.0, 60.0, null) == 250.0)
   check(guideTouchListingOffset(90.0, 110.0, 60.0, emptyList()) == 90.0)
+  // After a time change, rows without coverage at the new time must stop the glide.
+  check(guideTouchRowEdge(100.0, 480.0, 200.0, 100.0, 20) { it < 5 } == 300.0)
+  check(guideTouchRowEdge(100.0, 480.0, 200.0, 100.0, 20) { it < 8 } == 480.0)
+  check(guideTouchRowEdge(500.0, 100.0, 200.0, 100.0, 20) { it > 2 } == 300.0)
+  check(guideTouchRowEdge(150.0, 320.0, 200.0, 100.0, 20) { it != 3 } == 150.0)
   check(guideTouchDrawingCoverage(GuideTimeRange(140.0, 330.0), GuideTimeRange(160.0, 220.0), ranges) ==
     GuideTimeRange(140.0, 180.0))
   check(guideTouchDrawingCoverage(GuideTimeRange(140.0, 330.0), GuideTimeRange(280.0, 350.0), ranges) ==
