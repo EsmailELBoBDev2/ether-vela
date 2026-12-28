@@ -1,0 +1,567 @@
+import { msg, type RecordingMark } from '@vela/core';
+import { useLayoutEffect, useRef, type CSSProperties } from 'react';
+import type { NativeGuideProps, NativeGuideSurface } from '../native-grid';
+import { cellId, gapId, railId } from '../geometry';
+import { firstEndingAfter, GuideEngine, type Direction } from './engine';
+import { GuidePainter } from './paint';
+
+type Target = { id: string; label: string; index: number; minute: number; programme?: string; selected?: boolean; replay?: string;
+  recording?: RecordingMark; left: number; top: number; width: number; height: number; rail?: boolean };
+type Nodes = { root: HTMLDivElement; canvas: HTMLCanvasElement; scroll: HTMLDivElement; spacer: HTMLDivElement;
+  buttons: HTMLDivElement; rail: HTMLDivElement; top: HTMLButtonElement };
+const directions = new Set<string>(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown']);
+const REST_WINDOW = 120;
+const WINDOW_INTERVAL = 100;
+const AHEAD_ROWS = 24;
+const layer: CSSProperties = { position: 'absolute', inset: 0 };
+const buttonStyle = 'position:absolute;background:transparent;color:transparent;outline:none;border:0;margin:0;padding:0;cursor:pointer;box-sizing:border-box;';
+
+function createSurface(nodes: Nodes, read: () => NativeGuideProps) {
+  const { root, canvas, scroll, spacer, buttons, rail, top } = nodes;
+  const view = root.ownerDocument.defaultView!;
+  const context = canvas.getContext('2d', { alpha: false });
+  if (!context) return;
+  const engine = new GuideEngine();
+  let disposed = false, dirty = true, focusRequest = false, restoringFocus = false;
+  let frame = 0, frameAt = 0, ratio = 1, scrollAt = -Infinity, windowAt = -Infinity;
+  let windowKey = '', selectionKey = '', left = 0, scrollTop = 0;
+  let selectionPending = false;
+  let held: string | undefined;
+  let motion = false;
+  let nativeScroll = false;
+  let wheelAt = -Infinity, wheelSteps = false;
+  let data: NativeGuideProps['data'] | undefined;
+  let serial: number | undefined;
+  let drag: { id: number; x: number; y: number; scrollX: number; scrollY: number; active: boolean } | undefined;
+  let suppressClick = false;
+  const pool = new Map<string, HTMLButtonElement>();
+  const metadata = new WeakMap<HTMLButtonElement, Target>();
+  const schedule = () => { if (!disposed && !frame) frame = view.requestAnimationFrame(draw); };
+  const invalidate = () => { dirty = true; schedule(); };
+  const painter = new GuidePainter(canvas, context, invalidate);
+  const metrics = { frames: 0, changedOffsets: 0, lastInput: 0, inputToDraw: 0, lastKey: '',
+    samples: [] as { at: number; changed: boolean; pendingRows: number; blankRows: number; paintMs: number }[] };
+  let paintedX = NaN, paintedY = NaN;
+
+  function layout() {
+    const width = root.clientWidth, height = root.clientHeight;
+    if (width <= 0 || height <= 0) return;
+    ratio = Math.max(1, (view.devicePixelRatio || 1) * root.getBoundingClientRect().width / width);
+    engine.resize(width, height);
+    const railWidth = `${engine.rail}px`, rulerHeight = `${engine.ruler}px`;
+    scroll.style.left = railWidth;
+    scroll.style.top = rulerHeight;
+    rail.style.width = railWidth;
+    spacer.style.width = `${Math.ceil((engine.data?.minutes ?? 0) * engine.scale)}px`;
+    spacer.style.height = `${engine.channels.length * engine.rowHeight}px`;
+    painter.invalidateRows();
+    if (!motion) moveScroller();
+    invalidate();
+  }
+
+  function moveScroller() {
+    // Read back the clamped native offsets, but retain the engine's subpixel
+    // position for the canvas. Some browsers expose integer scroll offsets.
+    if (Math.abs(scroll.scrollLeft - engine.x) >= 0.75) scroll.scrollLeft = engine.x;
+    if (Math.abs(scroll.scrollTop - engine.y) >= 0.75) scroll.scrollTop = engine.y;
+    left = scroll.scrollLeft;
+    scrollTop = scroll.scrollTop;
+  }
+
+  function scrollChanged() {
+    const nextLeft = scroll.scrollLeft, nextTop = scroll.scrollTop;
+    if (nextLeft === left && nextTop === scrollTop) return;
+    if (!nativeScroll) {
+      // A focus or layout update can nudge the browser's scroll offset. A
+      // keyboard step, including one waiting for listings, owns it until
+      // a pointer, wheel, or touch scroll takes over.
+      if (!motion) moveScroller();
+      return;
+    }
+    left = nextLeft;
+    scrollTop = nextTop;
+    engine.scroll(left, scrollTop);
+    scrollAt = view.performance.now();
+    setMotion(true);
+    invalidate();
+  }
+
+  function setMotion(next: boolean) {
+    if (motion === next) return;
+    motion = next;
+    if (next) painter.hover(undefined);
+    buttons.style.pointerEvents = next ? 'none' : '';
+    rail.style.pointerEvents = next ? 'none' : '';
+    const active = activeButton();
+    for (const node of pool.values()) setParked(node, next && node !== active);
+  }
+
+  function setParked(node: HTMLButtonElement, parked: boolean) {
+    node.tabIndex = parked ? -1 : 0;
+    if (parked) node.setAttribute('aria-hidden', 'true');
+    else node.removeAttribute('aria-hidden');
+  }
+
+  function activeButton() {
+    const element = root.ownerDocument.activeElement as HTMLButtonElement | null;
+    return element && metadata.has(element) ? element : undefined;
+  }
+
+  function programme(index: number, minute: number, selected = false): Target | undefined {
+    const channel = engine.channels[index];
+    if (!channel) return;
+    const row = engine.rows.get(channel.id);
+    const cell = engine.cell(index, minute);
+    const rowTop = index * engine.rowHeight + 5;
+    const top = Math.max(rowTop, engine.y);
+    const height = Math.max(1, Math.min(rowTop + engine.rowHeight - 11, engine.y + engine.body) - top);
+    const bounds = (start: number, end: number) => {
+      const left = Math.max(engine.x + 6, Math.min(engine.x + engine.timeline - 7, start * engine.scale + 2));
+      const right = Math.min(engine.x + engine.timeline - 6, end * engine.scale - 2);
+      return { left, width: Math.max(1, right - left) };
+    };
+    if (cell) {
+      const start = cell.from - engine.origin, end = cell.to - engine.origin;
+      return { id: cellId(cell.id, channel.id), label: cell.label, index, minute: selected ? minute : Math.max(0, start),
+        programme: cell.id, selected, replay: cell.replay && cell.title ? cell.id : undefined,
+        recording: cell.title ? cell.recording : undefined,
+        ...bounds(start, end), top, height };
+    }
+    if (engine.pending(index, minute) && !engine.unavailable(index, minute)) return;
+    const watch = msg('ui.watchChannel', { channel: channel.name });
+    if (!row?.listed || engine.unavailable(index, minute)) return { id: `guide-empty-${channel.id}`, label: watch,
+      index, minute, left: engine.x + 6, top, width: Math.max(1, engine.timeline - 12), height };
+    const gap = engine.gap(index, minute);
+    if (gap) return { id: gapId(channel.id, gap.from), label: `${engine.data?.emptyLabel}. ${watch}`, index, minute,
+      ...bounds(gap.from, gap.to), top, height };
+  }
+
+  function marker(node: HTMLButtonElement, mark: 'replay' | 'recording', testId: string | undefined, left: number) {
+    const previous = node.querySelector<HTMLElement>(`[data-guide-mark="${mark}"]`);
+    if (!testId) { previous?.remove(); return; }
+    const element = previous ?? root.ownerDocument.createElement('span');
+    element.dataset.guideMark = mark;
+    element.dataset.testid = testId;
+    element.style.cssText = `position:absolute;left:${left}px;top:12px;width:12px;height:12px;pointer-events:none;`;
+    element.setAttribute('aria-hidden', 'true');
+    if (!previous) node.append(element);
+  }
+
+  function place(node: HTMLButtonElement, target: Target, parkedPosition = false) {
+    const before = metadata.get(node);
+    metadata.set(node, target);
+    if (before?.id !== target.id) { node.id = target.id; node.dataset.testid = target.id; }
+    if (before?.label !== target.label) node.setAttribute('aria-label', target.label);
+    if (before?.selected !== target.selected) {
+      if (target.selected === undefined) node.removeAttribute('aria-selected');
+      else node.setAttribute('aria-selected', String(target.selected));
+    }
+    if (before?.replay !== target.replay) marker(node, 'replay', target.replay ? `replay-${target.replay}` : undefined, 12);
+    if (before?.recording !== target.recording || before?.replay !== target.replay)
+      marker(node, 'recording', target.recording ? `record-dot-${target.recording}` : undefined, target.replay ? 29 : 12);
+    if (parkedPosition) return;
+    const { left, top, width, height } = target;
+    node.style.left = `${left}px`; node.style.top = `${top}px`;
+    node.style.width = `${width}px`; node.style.height = `${height}px`;
+  }
+
+  function realButton(target: Target) {
+    let node = pool.get(target.id);
+    if (!node) {
+      node = root.ownerDocument.createElement('button');
+      node.type = 'button';
+      node.style.cssText = buttonStyle;
+      pool.set(target.id, node);
+      (target.rail ? rail : buttons).append(node);
+    }
+    place(node, target);
+    return node;
+  }
+
+  function syncFocus(selected: Target | undefined) {
+    const active = activeButton();
+    if (!selected || (!focusRequest && (!active || metadata.get(active)?.rail))) return;
+    if (active && !metadata.get(active)?.rail && motion && !focusRequest) {
+      // Keep the focused real button connected during a glide. Its identity
+      // and label follow selection even though other hit targets stay parked.
+      const previous = metadata.get(active);
+      const duplicate = pool.get(selected.id);
+      if (duplicate && duplicate !== active) duplicate.remove();
+      if (previous) pool.delete(previous.id);
+      pool.set(selected.id, active);
+      place(active, selected, true);
+      return;
+    }
+    const target = realButton(selected);
+    if (target !== active) {
+      if (active && motion) setParked(active, true);
+      setParked(target, false);
+      restoringFocus = true;
+      target.focus({ preventScroll: true });
+      restoringFocus = false;
+    }
+    focusRequest = false;
+  }
+
+  function syncButtons() {
+    const window = engine.window();
+    const keep = new Set<string>();
+    const selected = programme(engine.index, engine.minute, true);
+    for (let i = window.first; i < window.last; i++) {
+      const channel = engine.channels[i]!;
+      const watch = msg('ui.watchChannel', { channel: channel.name });
+      const railCell = { id: railId(channel.id), label: watch, index: i, minute: engine.minute,
+        left: 0, top: engine.ruler + i * engine.rowHeight - engine.y, width: engine.rail, height: engine.rowHeight, rail: true };
+      realButton(railCell);
+      keep.add(railCell.id);
+      const row = engine.rows.get(channel.id);
+      const from = window.from + engine.origin, to = window.to + engine.origin;
+      let count = 0;
+      if (row) for (let c = firstEndingAfter(row.ends, from); c < row.cells.length; c++) {
+        const cell = row.cells[c]!;
+        if (cell.from >= to) break;
+        const target = programme(i, Math.max(from, cell.from) - engine.origin);
+        if (!target) continue;
+        realButton(target);
+        keep.add(target.id);
+        count++;
+      }
+      if (!count) {
+        const target = programme(i, Math.max(window.from, Math.min(window.to - 0.01, engine.minute)));
+        if (target) { realButton(target); keep.add(target.id); }
+      }
+    }
+    if (selected) {
+      realButton(selected);
+      keep.add(selected.id);
+    }
+    syncFocus(selected);
+    // Focus the destination before removing the old hosts. Keep an externally
+    // focused rail button until a programme or the toolbar takes focus.
+    for (const [id, node] of pool) if (!keep.has(id) && node !== activeButton()) {
+      pool.delete(id);
+      node.remove();
+    }
+    top.hidden = engine.y < engine.body;
+  }
+
+  function sendSelection(press = false, target?: Target) {
+    const props = read();
+    const focus = target ?? programme(engine.index, engine.minute, true);
+    const channel = focus ? engine.channels[focus.index] : engine.channel;
+    if (!channel) return;
+    const minute = focus?.minute ?? engine.minute;
+    const key = `${channel.id}:${focus?.programme ?? ''}:${Math.floor(minute)}`;
+    if (!press && key === selectionKey) return;
+    selectionKey = key;
+    props.onProgramme({ nativeEvent: { channel: channel.id, minute, id: focus?.programme,
+      press, focused: Boolean(activeButton()), startsAt: engine.data?.startsAt,
+      action: focus?.rail ? 'watch' : !press ? 'details' : undefined } });
+  }
+
+  function publishWindow(now: number, resting: boolean) {
+    if (!engine.data || !engine.channel || engine.body < 1) return;
+    const next = engine.window();
+    const first = Math.floor(next.first / 4) * 4;
+    // Keep a few seconds of scrolling in the local row cache. The controller
+    // uses this window to request listings before they are needed on screen.
+    const last = Math.min(engine.channels.length, Math.ceil(next.last / 4) * 4 + AHEAD_ROWS);
+    const from = Math.floor(next.from / 30) * 30;
+    const to = Math.ceil(next.to / 30) * 30;
+    const requested = next.requestedMinute == null ? undefined : Math.round(next.requestedMinute / 30) * 30;
+    const key = `${first}:${last}:${from}:${to}:${requested ?? ''}`;
+    if (key === windowKey || !resting && now - windowAt < WINDOW_INTERVAL) return;
+    windowAt = now;
+    windowKey = key;
+    read().onWindow({ nativeEvent: { first, last, from, to, channel: engine.channels[first]?.id, requestedMinute: requested } });
+  }
+
+  function draw(now: number) {
+    frame = 0;
+    if (!read().active) return;
+    const x = engine.x, y = engine.y, index = engine.index, minute = engine.minute;
+    engine.advance(now, frameAt ? Math.min(now - frameAt, 50) : 16);
+    frameAt = now;
+    const moving = engine.moving || now - scrollAt < REST_WINDOW;
+    const wasMoving = motion;
+    // Park the native scroll layer during canvas-driven motion. Moving it
+    // alongside the canvas makes the browser composite two scrolling layers.
+    if (!moving || focusRequest) moveScroller();
+    const changed = x !== engine.x || y !== engine.y;
+    const repaint = dirty || changed || index !== engine.index || minute !== engine.minute;
+    if (repaint) {
+      const diagnostics = read().diagnostics;
+      const began = diagnostics ? view.performance.now() : 0;
+      const painted = painter.paint(engine, ratio);
+      if (painted && diagnostics) {
+        const moved = engine.x !== paintedX || engine.y !== paintedY;
+        paintedX = engine.x; paintedY = engine.y;
+        const at = view.performance.now(), visible = engine.window();
+        let pendingRows = 0, blankRows = 0;
+        for (let i = visible.first; i < visible.last; i++) {
+          if (!engine.pending(i, (visible.from + visible.to) / 2)) continue;
+          pendingRows++;
+          const row = engine.rows.get(engine.channels[i]!.id);
+          const cell = row?.cells[firstEndingAfter(row.ends, visible.from + engine.origin)];
+          if (!cell || cell.from >= visible.to + engine.origin) blankRows++;
+        }
+        metrics.frames++;
+        if (moved) metrics.changedOffsets++;
+        if (metrics.lastInput) { metrics.inputToDraw = at - metrics.lastInput; metrics.lastInput = 0; }
+        if (metrics.samples.length >= 1800) metrics.samples.splice(0, 600);
+        metrics.samples.push({ at, changed: moved, pendingRows, blankRows, paintMs: at - began });
+      }
+    }
+    setMotion(moving);
+    if (((repaint || wasMoving) && !moving) || focusRequest) syncButtons();
+    else if (moving && repaint) syncFocus(programme(engine.index, engine.minute, true));
+    if (!moving && selectionPending && !engine.waitingForStep) {
+      selectionPending = false;
+      sendSelection();
+    }
+    publishWindow(now, !moving);
+    dirty = false;
+    if (moving) schedule();
+  }
+
+  function focusIn(event: FocusEvent) {
+    if (restoringFocus) return;
+    const target = metadata.get(event.target as HTMLButtonElement);
+    if (!target || target.rail) return;
+    engine.select(target.index, target.minute);
+    sendSelection(false, target);
+    invalidate();
+  }
+
+  function focusOut(event: FocusEvent) {
+    if (event.relatedTarget instanceof Node && root.contains(event.relatedTarget)) return;
+    engine.stop();
+    held = undefined;
+    invalidate();
+  }
+
+  function keyDown(event: KeyboardEvent) {
+    if (!read().active || !activeButton() || event.altKey || event.metaKey || event.ctrlKey) return;
+    const key = event.key;
+    if (key === 'Escape' || key === 'ArrowUp' && engine.index === 0) {
+      event.preventDefault();
+      engine.stop();
+      held = undefined;
+      read().onExit({ nativeEvent: { toolbar: key !== 'Escape', escape: key === 'Escape' } });
+      return;
+    }
+    if (!directions.has(key)) return;
+    if (metadata.get(activeButton()!)?.rail && key === 'ArrowRight') {
+      const target = metadata.get(activeButton()!)!;
+      engine.select(target.index, engine.minute);
+      focusRequest = true;
+      selectionPending = true;
+      invalidate();
+      event.preventDefault();
+      return;
+    }
+    if (metadata.get(activeButton()!)?.rail) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (held === key) return;
+    held = key;
+    nativeScroll = false;
+    const now = view.performance.now();
+    if (read().diagnostics) { metrics.lastInput = now; metrics.lastKey = key; }
+    engine.keyDown(key as Direction, now);
+    selectionPending = true;
+    setMotion(true);
+    invalidate();
+  }
+
+  function keyUp(event: KeyboardEvent) {
+    if (held !== event.key) return;
+    held = undefined;
+    engine.keyUp(event.key);
+    invalidate();
+  }
+
+  function click(event: MouseEvent) {
+    if (suppressClick) { event.preventDefault(); return; }
+    const target = metadata.get(event.target as HTMLButtonElement);
+    if (!target) return;
+    if (!target.rail) engine.select(target.index, target.minute);
+    sendSelection(true, target);
+  }
+
+  function pointerHover(event: PointerEvent) {
+    if (motion || event.pointerType !== 'mouse') return;
+    const element = event.type === 'pointerover' ? event.target : event.relatedTarget;
+    const target = element instanceof HTMLElement ? metadata.get(element as HTMLButtonElement) : undefined;
+    painter.hover(target);
+  }
+
+  function wheel(event: WheelEvent) {
+    if (event.ctrlKey || event.metaKey) return;
+    const now = view.performance.now();
+    if (now - wheelAt > REST_WINDOW || held) {
+      engine.stop();
+      wheelSteps = !read().data.web?.still && (event.deltaMode !== 0 ||
+        event.deltaX === 0 && Number.isInteger(event.deltaY) && Math.abs(event.deltaY) >= 80);
+    }
+    wheelAt = now;
+    held = undefined;
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? engine.body : 1;
+    if (wheelSteps) {
+      event.preventDefault();
+      nativeScroll = false;
+      engine.wheel(event.deltaX * unit, event.deltaY * unit);
+      setMotion(true);
+      invalidate();
+      return;
+    }
+    if (!nativeScroll) moveScroller();
+    nativeScroll = true;
+    engine.stop();
+    if (scroll.contains(event.target as Node)) return; // Native wheel / trackpad scrolling.
+    event.preventDefault();
+    scroll.scrollBy(event.deltaX * unit, event.deltaY * unit);
+  }
+
+  function pointerDown(event: PointerEvent) {
+    held = undefined;
+    if (!nativeScroll) moveScroller();
+    nativeScroll = true;
+    wheelAt = -Infinity;
+    engine.stop();
+    if (event.button !== 0 || event.pointerType !== 'mouse' && !rail.contains(event.target as Node)) return;
+    suppressClick = false;
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, scrollX: scroll.scrollLeft, scrollY: scroll.scrollTop, active: false };
+  }
+
+  function pointerMove(event: PointerEvent) {
+    if (!drag || drag.id !== event.pointerId) return;
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    if (!drag.active && Math.hypot(dx, dy) <= 5) return;
+    if (!drag.active) {
+      drag.active = true;
+      root.setPointerCapture(event.pointerId);
+    }
+    suppressClick = true;
+    const scale = ratio / (view.devicePixelRatio || 1);
+    scroll.scrollLeft = drag.scrollX - dx / scale;
+    scroll.scrollTop = drag.scrollY - dy / scale;
+  }
+
+  function pointerUp() {
+    drag = undefined;
+    // A click generated by pointerup is dispatched before the timer.
+    if (suppressClick) view.setTimeout(() => { suppressClick = false; }, 0);
+  }
+
+  function topClick() {
+    if (engine.channel) read().onProgramme({ nativeEvent: { channel: engine.channel.id, minute: engine.minute, press: false, action: 'top' } });
+  }
+
+  scroll.addEventListener('scroll', scrollChanged, { passive: true });
+  root.addEventListener('keydown', keyDown);
+  view.addEventListener('keyup', keyUp);
+  root.addEventListener('focusin', focusIn);
+  root.addEventListener('focusout', focusOut);
+  root.addEventListener('click', click);
+  root.addEventListener('wheel', wheel, { passive: false });
+  root.addEventListener('pointerdown', pointerDown);
+  root.addEventListener('pointerover', pointerHover);
+  root.addEventListener('pointerout', pointerHover);
+  root.addEventListener('pointermove', pointerMove);
+  view.addEventListener('pointerup', pointerUp);
+  view.addEventListener('pointercancel', pointerUp);
+  top.addEventListener('click', topClick);
+  view.addEventListener('resize', layout);
+  const observer = new ResizeObserver(layout);
+  observer.observe(root);
+
+  return {
+    update(props: NativeGuideProps) {
+      const resizedLineup = props.channels.length !== engine.channels.length;
+      engine.setChannels(props.channels);
+      if (data !== props.data) {
+        const old = data;
+        data = props.data;
+        engine.setData(data);
+        if (data.web) painter.prepare(data.web.look);
+        if (resizedLineup || !old || old.scale !== data.scale || old.row !== data.row || old.rail !== data.rail || old.minutes !== data.minutes) layout();
+      }
+      else if (resizedLineup) layout();
+      if (serial !== props.command.serial) {
+        serial = props.command.serial;
+        if (!props.command.retainPosition) nativeScroll = false;
+        engine.setCommand(props.command);
+        focusRequest = props.command.focus;
+        if (!props.command.retainPosition) selectionPending = true;
+      }
+      if (props.diagnostics) {
+        root.dataset.guideSurface = 'canvas';
+        (view as Window & { __velaWebGuideFrames?: typeof metrics }).__velaWebGuideFrames = metrics;
+      }
+      if (!props.active) { engine.stop(); held = undefined; }
+      invalidate();
+    },
+    dispose() {
+      disposed = true;
+      if (frame) view.cancelAnimationFrame(frame);
+      observer.disconnect();
+      view.removeEventListener('resize', layout);
+      scroll.removeEventListener('scroll', scrollChanged);
+      root.removeEventListener('keydown', keyDown);
+      view.removeEventListener('keyup', keyUp);
+      root.removeEventListener('focusin', focusIn);
+      root.removeEventListener('focusout', focusOut);
+      root.removeEventListener('click', click);
+      root.removeEventListener('wheel', wheel);
+      root.removeEventListener('pointerdown', pointerDown);
+      root.removeEventListener('pointerover', pointerHover);
+      root.removeEventListener('pointerout', pointerHover);
+      root.removeEventListener('pointermove', pointerMove);
+      view.removeEventListener('pointerup', pointerUp);
+      view.removeEventListener('pointercancel', pointerUp);
+      top.removeEventListener('click', topClick);
+      for (const node of pool.values()) node.remove();
+      painter.dispose();
+    },
+  };
+}
+
+function CanvasGuide(props: NativeGuideProps) {
+  const root = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null);
+  const scroll = useRef<HTMLDivElement>(null), spacer = useRef<HTMLDivElement>(null), buttons = useRef<HTMLDivElement>(null);
+  const rail = useRef<HTMLDivElement>(null), top = useRef<HTMLButtonElement>(null);
+  const surface = useRef<ReturnType<typeof createSurface>>(undefined);
+  const latest = useRef(props);
+  latest.current = props;
+  const look = props.data.web?.look;
+  useLayoutEffect(() => {
+    if (!root.current || !canvas.current || !scroll.current || !spacer.current || !buttons.current || !rail.current || !top.current) return;
+    surface.current = createSurface({ root: root.current, canvas: canvas.current, scroll: scroll.current,
+      spacer: spacer.current, rail: rail.current, buttons: buttons.current, top: top.current }, () => latest.current);
+    return () => surface.current?.dispose();
+  }, []);
+  useLayoutEffect(() => { surface.current?.update(props); });
+  return <div ref={root} data-vela-guide-surface="" aria-label={msg('ui.programmeGuideUseArrowKeysToMoveAndEnterToWatch')}
+    style={{ position: 'relative', flex: 1, minHeight: 0, isolation: 'isolate', overflow: 'hidden',
+      borderRadius: 8, background: look?.page }}>
+    <div ref={scroll} className="vela-guide-canvas-scroll"
+      style={{ ...layer, overflow: 'auto', overflowAnchor: 'none', scrollbarWidth: 'none',
+        overscrollBehavior: 'contain', touchAction: 'pan-x pan-y' }}>
+      <div ref={spacer} style={{ position: 'relative' }}>
+        <div ref={buttons} style={layer} />
+      </div>
+    </div>
+    <canvas ref={canvas} aria-hidden="true"
+      style={{ ...layer, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 1, transform: 'translateZ(0)' }} />
+    <div ref={rail} style={{ position: 'absolute', left: 0, top: 0, bottom: 0, zIndex: 2, touchAction: 'none' }} />
+    <button ref={top} type="button" hidden data-testid="guide-back-to-top" aria-label={msg('live.backToTop')}
+      style={{ position: 'absolute', bottom: 16, right: 16, zIndex: 3, borderRadius: look?.radiusControl ?? 20,
+        padding: '9px 14px', cursor: 'pointer', color: look?.ink, background: look?.ui.popover,
+        border: `1px solid ${look?.edge ?? 'transparent'}`, fontFamily: String(look?.font(600).fontFamily ?? '') }}>
+      ↑ {msg('live.backToTop')}
+    </button>
+  </div>;
+}
+
+export const WebGuideSurface: NativeGuideSurface = Object.assign(CanvasGuide, { selfDrawn: true, web: true });
