@@ -627,7 +627,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     }
   }
 
-  private fun reportRange(id: String, first: Int, end: Int) {
+  private fun reportRange(id: String, first: Int, end: Int, edge: Boolean = false) {
     val state = data[id] ?: return
     // Overfetch one short page on both sides. JS aligns this request to its own page boundaries.
     val start = (first - 12).coerceAtLeast(0)
@@ -639,13 +639,13 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     val stop = (end + if (holdingForward) maxOf(12, speed) else 12).coerceAtMost(state.lane.total)
     val range = start until stop
     val previous = state.lastRange
-    if (range.isEmpty() || speed == state.lastRangeSpeed &&
+    if (range.isEmpty() || !edge && speed == state.lastRangeSpeed &&
       (range == previous || previous != null && first >= previous.first + 3 && end <= previous.last - 2)) return
     state.lastRange = range
     state.lastRangeSpeed = speed
     val generation = model?.generation ?: return
     if (diagnostics) Log.i(TAG, "Vela native ${surface()} range generation=$generation start=$start end=$stop")
-    onRange(mapOf("generation" to generation, "lane" to id, "start" to start, "end" to stop, "speed" to speed))
+    onRange(mapOf("generation" to generation, "lane" to id, "start" to start, "end" to stop, "speed" to speed, "edge" to edge))
   }
 
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -957,6 +957,12 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
       layout.rows -> null
       else -> gridDestination(from.index, state.lane.total, state.lane.columns, logical, vertical)
     }
+    if (event.repeatCount == 0 && state.lane.itemCount < state.lane.total &&
+      (vertical > 0 || logical > 0)) {
+      val last = (outer.layoutManager as? LinearLayoutManager)?.findLastVisibleItemPosition()?.minus(1) ?: from.index
+      val edge = maxOf(index ?: from.index, last + state.lane.columns)
+      if (edge >= state.lane.itemCount) reportRange(from.lane, from.index, edge + 1, edge = true)
+    }
     var to = index?.let { Position(from.lane, it) }
     if (to == null && layout.rows && !layout.horizontal && vertical != 0) {
       val laneNumber = state.ordinal
@@ -983,6 +989,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
       startRailHold(view, from, state.lane, across, event)) return true
     if (!layout.rows && !layout.horizontal && !layout.reduceMotion && event.repeatCount > 0 && vertical != 0 &&
       startGridHold(from, state.lane, vertical, event)) return true
+    if (to.lane == from.lane && to.index >= state.lane.itemCount) return true
     if (diagnostics && pendingKeyCount < pendingKeys.size) pendingKeys[pendingKeyCount++] = event.eventTime
     move(to, true)
     return true
