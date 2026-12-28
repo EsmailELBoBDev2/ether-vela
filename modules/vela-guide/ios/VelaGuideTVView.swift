@@ -4,50 +4,6 @@ import React
 
 #if os(tvOS)
 
-private struct GuideItem {
-    let id: String
-    let minute: CGFloat
-    let span: CGFloat
-}
-
-/// Gaps expose hourly focus targets without allocating an item per hour per channel.
-private struct GuideItems: RandomAccessCollection {
-    typealias Index = Int
-    private var segments: [(index: Int, item: GuideItem, count: Int)] = []
-    private(set) var endIndex = 0
-    var startIndex: Int { 0 }
-    func index(after i: Int) -> Int { i + 1 }
-    func index(before i: Int) -> Int { i - 1 }
-    init(_ programmes: [GuideItem], minutes: CGFloat) {
-        var at: CGFloat = 0
-        func gap(_ end: CGFloat) {
-            guard end > at else { return }
-            let count = Int(ceil((end - at) / 60))
-            segments.append((endIndex, GuideItem(id: "", minute: at, span: end - at), count)); endIndex += count; at = end
-        }
-        for p in programmes { gap(p.minute); segments.append((endIndex, p, 1)); endIndex += 1; at = Swift.max(at, p.minute + p.span) }
-        gap(minutes)
-    }
-    func overlapping(_ from: CGFloat, _ to: CGFloat) -> Range<Int> {
-        var low = 0, high = endIndex
-        while low < high { let mid = (low + high) / 2; let p = self[mid]; if p.minute + p.span <= from { low = mid + 1 } else { high = mid } }
-        let first = low; high = endIndex
-        while low < high { let mid = (low + high) / 2; if self[mid].minute < to { low = mid + 1 } else { high = mid } }
-        return first..<low
-    }
-    subscript(index: Int) -> GuideItem {
-        var low = 0, high = segments.count
-        while low + 1 < high {
-            let mid = (low + high) / 2
-            if segments[mid].index <= index { low = mid } else { high = mid }
-        }
-        let segment = segments[low]
-        if !segment.item.id.isEmpty { return segment.item }
-        let offset = CGFloat(index - segment.index) * 60
-        return GuideItem(id: "", minute: segment.item.minute + offset, span: Swift.min(60, segment.item.span - offset))
-    }
-}
-
 private final class GuideGeometry {
     var rows: [Int: GuideItems] = [:]
     var rowCount = 0
@@ -219,6 +175,7 @@ final class VelaGuideCollectionView: ExpoView {
     private var pendingProgramme: IndexPath?
     private lazy var nativeDiagnostics = GuideNativeDiagnostics(surface: "guide")
     private var target: IndexPath?
+    private var displacedCursor: GuideLineupCursor?
     private var focusMinute: CGFloat = -1
     var diagnostics = false { didSet { traceMount() } }
     private var tracedMount = false
@@ -336,7 +293,7 @@ final class VelaGuideCollectionView: ExpoView {
         guard let ticket = pendingFocus, enabled, window != nil, canBecomeFocused else { return }
         pendingFocus = nil
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.enabled, self.serial == ticket,
+            guard let self, self.canBecomeFocused, self.serial == ticket,
                   self.window != nil, !self.isFocused else { return }
             // The React root can have a preferred toolbar view. Override its
             // preference for this single entry request, never for grid movement.
@@ -396,8 +353,16 @@ final class VelaGuideCollectionView: ExpoView {
 
     private func setChannels(_ lineup: GuideLineup) {
         let began = CACurrentMediaTime()
-        let id = target.flatMap { channels.indices.contains($0.section) ? channels[$0.section]["id"] as? String : nil }
-        if hasPosition {
+        let oldCursor = target.flatMap { path -> GuideLineupCursor? in
+            guard channels.indices.contains(path.section) else { return nil }
+            return GuideLineupCursor(channel: channels[path.section]["id"] as? String, row: path.section)
+        } ?? displacedCursor
+        let nextRow = oldCursor?.restoredRow(in: lineup.indices, count: lineup.channels.count, previousCount: channels.count) {
+            channels[$0]["id"] as? String
+        }
+        if nextRow == nil, isFocused { pendingFocus = serial }
+        displacedCursor = nextRow == nil ? oldCursor : nil
+        if hasPosition, !channels.isEmpty {
             let offset = canvas.offset
             let first = max(0, Int(offset.y / layout.row))
             let channel = channels.indices.contains(first) ? channels[first]["id"] as? String : nil
@@ -411,7 +376,7 @@ final class VelaGuideCollectionView: ExpoView {
         favourites.removeAll()
         previousCells.removeAll(); cacheOrder.removeAll()
         layout.rows.removeAll(); layout.rowCount = channels.count
-        target = id.flatMap { channelIndices[$0] }.map { path(section: $0, minute: focusMinute) }
+        target = nextRow.map { path(section: $0, minute: focusMinute) }
         setNeedsLayout()
         if diagnostics {
             traceLineupLayout = true
@@ -494,7 +459,11 @@ final class VelaGuideCollectionView: ExpoView {
         }
         if let anchor = lineupAnchor {
             let index = anchor.channel.flatMap { channelIndices[$0] }
-            let y = index.map { CGFloat($0) * layout.row + min(anchor.inset, layout.row - 1) } ?? 0
+            var y = index.map { CGFloat($0) * layout.row + min(anchor.inset, layout.row - 1) } ?? anchor.offset.y
+            if let target {
+                let top = CGFloat(target.section) * layout.row
+                y = min(max(y, top + layout.row - canvas.bounds.height), top)
+            }
             let delta = oldStart > 0 && startsAt > 0 ? CGFloat((oldStart - startsAt) / 60000) : 0
             let x = (oldOffset.x / oldScale + delta) * layout.scale
             let extent = layout.contentSize
@@ -1030,16 +999,15 @@ final class VelaGuideCollectionView: ExpoView {
                     let clock = programme?["clock"] as? [String: Any]
                     let name = channel["name"] as? String ?? ""
                     let fallback = emptyRows[id].map { "\(name), \($0)" } ?? "\(name), \(emptyLabel)"
-                    let minute = max(item.minute, canvas.bounds.minX / layout.scale)
-                    let path = path(section: row, minute: ceil(minute))
                     element.accessibilityIdentifier = key
                     element.accessibilityLabel = GuideListingClock.accessibilityLabel(channel: name, name: clock?["name"] as? String ?? "",
-                        start: clock?["startLabel"] as? String ?? "", legacy: programme?["label"] as? String ?? fallback)
+                        start: clock?["startLabel"] as? String ?? "", end: clock?["endLabel"] as? String ?? "",
+                        legacy: programme?["label"] as? String ?? fallback)
                     element.accessibilityFrameInContainerSpace = convert(rect, from: canvas)
                     element.accessibilityTraits = target.map { $0.section == row && layout.metadata(at: $0).minute == item.minute } == true
                         ? [.button, .selected] : .button
-                    element.focus = { [weak self] in self?.accessibilitySelect(path, channel: id, press: false) }
-                    element.press = { [weak self] in self?.accessibilitySelect(path, channel: id, press: true) }
+                    element.focus = { [weak self] in _ = self?.accessibilitySelect(item, channel: id, press: false) }
+                    element.press = { [weak self] in self?.accessibilitySelect(item, channel: id, press: true) ?? false }
                     elements.append(element)
                 }
             }
@@ -1049,12 +1017,18 @@ final class VelaGuideCollectionView: ExpoView {
         set { super.accessibilityElements = newValue }
     }
 
-    private func accessibilitySelect(_ path: IndexPath, channel: String, press: Bool) {
-        guard enabled, channels.indices.contains(path.section), channels[path.section]["id"] as? String == channel else { return }
+    private func accessibilitySelect(_ announced: GuideItem, channel: String, press: Bool) -> Bool {
+        guard enabled, window != nil, let row = channelIndices[channel],
+              let item = layout.entries(in: row).accessibilityItem(announced: announced) else { return false }
         stopGlide()
-        setCursor(path)
-        if press { emit(path, press: true) }
+        focusedWindowWork?.cancel(); focusedWindowWork = nil; pendingProgramme = nil
+        focusMinute = item.minute
+        target = path(section: row, minute: ceil(item.minute))
+        var event: [String: Any] = ["channel": channel, "minute": item.minute, "startsAt": startsAt, "press": press]
+        if !item.id.isEmpty { event["id"] = item.id }
+        onProgramme(event)
         updateChrome()
+        return true
     }
 
     override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {

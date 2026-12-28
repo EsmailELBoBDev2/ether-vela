@@ -227,7 +227,7 @@ private final class GuideTouchChannel: GuideTouchButton {
 struct GuideTouchCell {
     let id: String, x: CGFloat, width: CGFloat, elapsed: CGFloat
     let title: String, detail: String, label: String, tone: UIColor
-    let name: String, startLabel: String
+    let name: String, startLabel: String, endLabel: String
     let airing: Bool, ended: Bool, replay: Bool, recording: String?
 
     init(_ raw: [String: Any]) {
@@ -237,6 +237,7 @@ struct GuideTouchCell {
         label = raw["label"] as? String ?? ""; tone = guideColour(raw["tone"])
         let clock = raw["clock"] as? [String: Any]
         name = clock?["name"] as? String ?? ""; startLabel = clock?["startLabel"] as? String ?? ""
+        endLabel = clock?["endLabel"] as? String ?? ""
         airing = raw["airing"] as? Bool ?? false; ended = raw["ended"] as? Bool ?? false
         replay = raw["replay"] as? Bool ?? false; recording = raw["recording"] as? String
     }
@@ -248,7 +249,7 @@ private final class GuideTouchProgramme: GuideTouchButton {
     private(set) var cell = GuideTouchCell([:])
     private var channelName = ""
     override var accessibilityLabel: String? {
-        get { GuideListingClock.accessibilityLabel(channel: channelName, name: cell.name, start: cell.startLabel, legacy: cell.label) }
+        get { GuideListingClock.accessibilityLabel(channel: channelName, name: cell.name, start: cell.startLabel, end: cell.endLabel, legacy: cell.label) }
         set { super.accessibilityLabel = newValue }
     }
     private var normal = UIColor.clear, hover = UIColor.clear

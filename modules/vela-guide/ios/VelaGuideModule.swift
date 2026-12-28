@@ -100,9 +100,9 @@ private struct Cell {
 
 final class ProgrammeElement: UIAccessibilityElement {
     var focus: (() -> Void)?
-    var press: (() -> Void)?
+    var press: (() -> Bool)?
     override func accessibilityElementDidBecomeFocused() { super.accessibilityElementDidBecomeFocused(); focus?() }
-    override func accessibilityActivate() -> Bool { press?(); return true }
+    override func accessibilityActivate() -> Bool { press?() ?? false }
 }
 
 /** One passive view per recycled row. Bitmaps are prepared away from the UI thread. */
@@ -242,7 +242,11 @@ final class VelaGuideRowView: ExpoView {
             element.accessibilityIdentifier = cell.id; element.accessibilityLabel = cell.label
             element.accessibilityFrameInContainerSpace = cell.rect; element.accessibilityTraits = cell.id == selected ? [.button, .selected] : .button
             element.focus = { [weak self] in self?.onFocusProgramme(["id": cell.id]) }
-            element.press = { [weak self] in self?.onPressProgramme(["id": cell.id]) }
+            element.press = { [weak self] in
+                guard let self else { return false }
+                self.onPressProgramme(["id": cell.id])
+                return true
+            }
             return element
         }
     }
