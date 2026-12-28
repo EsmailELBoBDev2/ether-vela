@@ -78,8 +78,9 @@ internal class PlayerController(
   private var pendingLiveStart: Double? = null
   private var wantsPlay = true
   private var guideMotion = false
-  private val holdingGuidePicture get() = guideMotion && ambient && report.muted
+  private val holdingGuidePicture get() = guideMotion && ambient && report.muted && state.hasFrame
   private val playWhenAllowed get() = wantsPlay && !holdingGuidePicture
+  val retainingGuideFrame get() = holdingGuidePicture
   private var preroll = false
   private var displayFacts: VideoFacts? = null
   private var awaitingDisplayFacts = false
@@ -427,6 +428,7 @@ internal class PlayerController(
     client.onSubtitleCues = { host.subtitles(it) }
     client.onChange = change@{
       if (engine === client && !recovering) {
+        if (guideMotion) updateGuidePicture()
         if (readRetryStarted != 0L && state.position > readRetryPosition + 10) { readRetryStarted = 0L; readRetryAttempt = 0 }
         applyTracks()
         host.assTrackSelected(client.assTrackSelected)
