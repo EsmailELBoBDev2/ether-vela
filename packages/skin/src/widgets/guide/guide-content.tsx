@@ -264,9 +264,6 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const previewAvailable = !!picked && (showGrid || cinematic) && !expanded;
   const phoneFolded = phone && folded;
   const previewReserve = useDerivedValue(() => phone && previewAvailable ? previewHeight * fold.value : 0);
-  const foldStyle = useAnimatedStyle(() => ({
-    height: (previewHeight || PHONE_PREVIEW_HEIGHT) - previewReserve.value,
-  }));
   useLayoutEffect(() => {
     if (nativeFold) return;
     const next = Number(phoneFolded);
@@ -379,6 +376,10 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const headerHeight = phone ? PHONE_PREVIEW_HEIGHT : cinematic
     ? fitCopy ? guideHeaderHeight(band.height, requiredCopy, small ? 12 : 8) : band.height
     : Platform.isTV ? tileHeight + 32 : small ? 196 : 60 + Math.round(clamp(viewport.height * 0.16, 128, 168) * 0.7);
+  const foldStyle = useAnimatedStyle(() => ({
+    height: phone ? (previewHeight || PHONE_PREVIEW_HEIGHT) - previewReserve.value
+      : landscape ? undefined : headerHeight,
+  }));
   const landingId = handOff?.channelId || view.tunedId || rows[0]?.id || '';
   const landing = {
     minute: handOff && handOff.minute >= 0 ? handOff.minute + (handOffOffset ?? 0) : model.nowMinute >= 0 ? model.nowMinute : model.landing,
@@ -463,7 +464,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const preview = previewContent && (
     <Animated.View collapsable={false} style={[
       { flexShrink: 0, overflow: 'hidden' },
-      phone ? foldStyle : landscape ? { width: previewWidth } : { height: headerHeight },
+      landscape && { width: previewWidth },
+      foldStyle,
     ]} pointerEvents={phoneFolded ? 'none' : 'auto'}
       aria-hidden={phoneFolded} importantForAccessibility={phoneFolded ? 'no-hide-descendants' : 'auto'} {...{ inert: phoneFolded }}>
       <View collapsable={false} style={phone ? { position: 'absolute', top: 0, left: 0, right: 0 } : { flex: 1 }}
