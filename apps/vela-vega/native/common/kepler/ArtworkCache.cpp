@@ -173,9 +173,35 @@ void ArtworkCache::emitRequests(View<ui::IView> view, View<IContext> react) {
 bool ArtworkCache::receive(std::string_view key, std::string_view encoded) {
     const auto it = entries_.find(key);
     if (it == entries_.end() || !it->second.loading) return false;
-    auto& entry = it->second;
-    entry.loading = false;
+    it->second.loading = false;
     --loading_;
+    return install(it, encoded, 640);
+}
+
+void ArtworkCache::storeSprite(std::string_view key, std::string_view uri) {
+    if (key.empty() || uri.substr(0, 11) != "data:image/") return;
+    const auto found = entries_.find(key);
+    if (found != entries_.end()) {
+        found->second.seen = frame_;
+        return;
+    }
+    const auto comma = uri.find(',');
+    if (comma == std::string_view::npos || comma < 7 || uri.substr(comma - 7, 7) != ";base64") return;
+    // The raw sheet is only borrowed from the controls prop. Store just the
+    // decoded texture and retire old sprite entries as the scrub moves.
+    for (auto it = entries_.begin(); it != entries_.end();) {
+        if (it->second.uri.empty() && it->first.compare(0, 6, "scrub/") == 0 && frame_ - it->second.seen > 2) {
+            evict(it++);
+        } else ++it;
+    }
+    if (entries_.size() >= maxEntries) return;
+    auto it = entries_.try_emplace(std::string(key)).first;
+    it->second.seen = frame_;
+    install(it, uri.substr(comma + 1), 1800);
+}
+
+bool ArtworkCache::install(Entries::iterator it, std::string_view encoded, float maxDimension) {
+    auto& entry = it->second;
     entry.failed = true;
     if (encoded.empty()) return false;
     try {
@@ -186,7 +212,7 @@ bool ArtworkCache::receive(std::string_view key, std::string_view encoded) {
         const auto size = utilities ? utilities->getGraphicsUtils()->getImageSize(data) : encodedSize(bytes);
 
         if (size.width <= 0 || size.height <= 0 || size.width > 8192 || size.height > 8192) return false;
-        const float reduction = std::min(1.f, 640.f / std::max(size.width, size.height));
+        const float reduction = std::min(1.f, maxDimension / std::max(size.width, size.height));
         if (reduction < 1) {
             const auto decoder = graphics_.TryQueryInterface<IGraphicsModule3>();
             if (!decoder) return false;
@@ -228,6 +254,16 @@ bool ArtworkCache::receive(std::string_view key, std::string_view encoded) {
 
 std::vector<std::string> ArtworkCache::takeEvictions() {
     return std::exchange(evicted_, {});
+}
+
+void ArtworkCache::drawRegion(View<ICanvas> canvas, std::string_view key, const Rect& target, const Rect& unit) {
+    const auto it = entries_.find(key);
+    if (it == entries_.end() || !it->second.image) return;
+    const auto image = it->second.image->getSize();
+    const Rect source{unit.left * image.width, unit.top * image.height, unit.right * image.width, unit.bottom * image.height};
+    if (const auto drawing = canvas.TryQueryInterface<ICanvas2>()) {
+        drawing->drawImageRect(it->second.image, ImageFilterQuality{0}, target, &source, nullptr);
+    }
 }
 
 bool ArtworkCache::has(std::string_view key) const {

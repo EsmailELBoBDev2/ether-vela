@@ -14,6 +14,7 @@ import { fileHlsFallback, fileOpenTimeout, mediaTime, pictureFacts, pictureSize,
 import { vegaSound } from './sound';
 import { VegaCaptions } from './captions';
 import { buildLiveSnapshotFromSeekRange, shakaStartTime } from './live';
+import { createVegaControlsClock } from './controls-clock';
 
 type Path = PlaybackPlan['paths'][number];
 const titleTrack = (track: PlaybackPlan['audioTracks'][number]) => ({
@@ -59,6 +60,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     const originalRefreshPending = () => lostOriginal.current?.sessionId === initial.sessionId &&
       lostOriginal.current.sourceGeneration === initial.sourceGeneration;
     if (originalRefreshPending()) return;
+    let controlsClock: ReturnType<typeof createVegaControlsClock> | undefined;
     const saved = held.current;
     const startingPosition = saved?.session === initial.sessionId && saved.generation === initial.seekGeneration
       ? saved.position : initial.positionSeconds;
@@ -182,6 +184,13 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         pendingAudioTrackId: null, subtitleTrackId: ready && !subtitleError.current ? selectedSubtitle?.id ?? null : null,
         subtitleClientOnly: Boolean(selectedSubtitle?.delivery?.kind === 'external' || subtitleError.current), failure,
       };
+      if (!latest.current.ambient && !latest.current.preroll) {
+        controlsClock ??= createVegaControlsClock(initial.sessionId, initial.sourceGeneration);
+        controlsClock.publish(snapshot);
+      } else if (controlsClock) {
+        controlsClock.close();
+        controlsClock = undefined;
+      }
       latest.current.onSnapshot?.(snapshot);
       // Keep a paused or rebuffering session alive, including during MSE reads.
       if (latest.current.ambient || (state === 'ended' && reportedState === 'ended')) return;
@@ -565,6 +574,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     return () => {
       savePosition();
       disposed = true;
+      controlsClock?.close();
       clearTimeout(renewing);
       clearInterval(tick);
       engine.current = null;

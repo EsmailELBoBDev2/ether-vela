@@ -29,6 +29,8 @@ public:
     void want(std::string_view key, std::string_view uri, std::string_view fit, const Headers* headers = nullptr);
     void emitRequests(apmf::View<ui::IView> view, apmf::View<fabric::IContext> react);
     bool receive(std::string_view key, std::string_view encoded);
+    void storeSprite(std::string_view key, std::string_view uri);
+    void drawRegion(apmf::View<gfx::ICanvas> canvas, std::string_view key, const gfx::Rect& target, const gfx::Rect& unit);
     std::vector<std::string> takeEvictions();
     void draw(apmf::View<gfx::ICanvas> canvas, float x, float y, float w, float h, float radius, std::string_view key);
     bool has(std::string_view key) const;
@@ -46,6 +48,7 @@ private:
 
     using Entries = std::map<std::string, Entry, std::less<>>;
     void evict(Entries::iterator);
+    bool install(Entries::iterator, std::string_view encoded, float maxDimension);
     apmf::Ptr<gfx::IGraphicsModule> graphics_;
     Entries entries_;
     std::array<Entries::iterator, 48> requests_{};
