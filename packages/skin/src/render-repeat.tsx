@@ -134,13 +134,13 @@ function lazyQuiet(homeSettled: boolean) {
 
 export const HomeShelf = createContext<{ cursor: ReturnType<typeof shelfLookahead>; slot: number } | null>(null);
 
-type LazyRepeatBudget = { axis: 'x' | 'y'; first: number; batch: number; restReach?: number; laterShelf?: boolean; viewportOnly?: boolean; quietAfterScroll?: boolean; reserveSpace?: boolean; eagerFirst?: boolean };
+type LazyRepeatBudget = { axis: 'x' | 'y'; first: number; batch: number; restReach?: number; laterShelf?: boolean; viewportOnly?: boolean; quietAfterScroll?: boolean; reserveSpace?: boolean; eagerFirst?: boolean; windowShelves?: boolean };
 
 /** Items drawn as they come within reach, the rest held by a spacer of their estimated extent (the
  * drawn items' average pitch), so a row's scroll extent and a page's height stay as they were.
  * Items never leave once drawn. Growth is checked after each draw, as the route scrolls and as the
  * row scrolls. */
-export function LazyRepeat<T>({ axis, first, batch, restReach, items, draw, children, wanted = 0, laterShelf = false, viewportOnly = false, quietAfterScroll = false, reserveSpace = true, eagerFirst = false }: LazyRepeatBudget & {
+export function LazyRepeat<T>({ axis, first, batch, restReach, items, draw, children, wanted = 0, laterShelf = false, viewportOnly = false, quietAfterScroll = false, reserveSpace = true, eagerFirst = false, windowShelves = false }: LazyRepeatBudget & {
   items?: T[]; draw?: (item: T, slot: number) => ReactElement; children?: ReactElement[]; wanted?: number;
 }) {
   const [count, setCount] = useState(() => liteRender() && !eagerFirst ? lazyInitialCount(axis, true, laterShelf) : first);
@@ -218,7 +218,7 @@ export function LazyRepeat<T>({ axis, first, batch, restReach, items, draw, chil
       const rect = { x, y, height: h };
       const screen = Dimensions.get('window');
       const lite = liteRender();
-      const reach = viewportOnly ? 0 : lazyReach(axis, moving, Platform.isTV, lite, !rowMoved.current, restReach);
+      const reach = windowShelves ? 1 : viewportOnly ? 0 : lazyReach(axis, moving, Platform.isTV, lite, !rowMoved.current, restReach);
       const visible = lazyNear(axis, rect, screen, reach);
       const nextShelf = () => cursor?.needs(slot, at, x, screen.width);
       const near = visible || nextShelf();
@@ -271,7 +271,7 @@ export function LazyRepeat<T>({ axis, first, batch, restReach, items, draw, chil
         grow();
       }
     });
-  }, [axis, batch, restReach, wanted, viewportOnly, quietAfterScroll, deferForScroll, retry, cursor, slot]);
+  }, [axis, batch, restReach, wanted, viewportOnly, quietAfterScroll, deferForScroll, retry, cursor, slot, windowShelves]);
   aheadRef.current = ahead;
   // A scroll checks at once (it may be about to reach the spacer) and again once it is still.
   const scrolled = useCallback((fillVisible: boolean) => {
@@ -304,9 +304,10 @@ export function LazyRepeat<T>({ axis, first, batch, restReach, items, draw, chil
   // On Android TV the spacer's native ID tells the activity that a press finding nothing past the
   // drawn items should wait for them (apps/vela/plugins/android-tv-keys.js).
   const drawn = items && draw
-    ? extendLazyPrefix(prefix, items, page ? (entry, slot) => {
+    ? extendLazyPrefix(prefix, items, windowShelves || page ? (entry, slot) => {
       const item = draw(entry, slot);
-      return <HomeShelf.Provider key={item.key} value={{ cursor: page, slot }}>{item}</HomeShelf.Provider>;
+      return windowShelves ? <WindowedShelf key={item.key}>{item}</WindowedShelf>
+        : <HomeShelf.Provider key={item.key} value={{ cursor: page!, slot }}>{item}</HomeShelf.Provider>;
     } : draw, shown)
     : children?.slice(0, shown);
   return (
@@ -317,6 +318,35 @@ export function LazyRepeat<T>({ axis, first, batch, restReach, items, draw, chil
     </>
   );
 }
+
+/** Keep a measured shelf's extent when it is far enough away to free its cards and native view. */
+const WindowedShelf = memo(function WindowedShelf({ children }: { children: ReactElement }) {
+  const route = useContext(RouteLayout);
+  const frame = useRef<HostInstance>(null);
+  const height = useRef(0);
+  const [shown, setShown] = useState(true);
+  useEffect(() => {
+    let measuring = false;
+    let current = true;
+    const unsubscribe = route?.onScroll(() => {
+      if (measuring || !height.current) return;
+      measuring = true;
+      frame.current?.measureInWindow((_x, y, width, h) => {
+        measuring = false;
+        if (!current || !width || !h) return;
+        const screen = Dimensions.get('window').height;
+        const margin = screen * (shown ? 2 : 1);
+        const near = y + h > -margin && y < screen + margin;
+        if (near !== shown) setShown(near);
+      });
+    });
+    return () => { current = false; unsubscribe?.(); };
+  }, [route, shown]);
+  return <View ref={frame} collapsable={false} style={shown ? undefined : { height: height.current }}
+    onLayout={shown ? event => { height.current = event.nativeEvent.layout.height; } : undefined}>
+    {shown ? children : null}
+  </View>;
+});
 
 /** Changing an estimated spacer size does not render the repeat or its mounted items again. */
 const LazySpacer = memo(function LazySpacer({ axis, shown, length, guided, spacer, notePitch, ahead, reserveSpace }: {

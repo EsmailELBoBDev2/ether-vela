@@ -955,7 +955,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   const nativeVertical = routeScroll || !route && !!fx.scrollY && !fx.scrollX && (env.route === 'live' || env.route === 'title');
   const nativePlan = host.nativeCollections && (nativeVertical || nativeRail) && !measuring && !unfocusable
     ? planCollection(node, ctx, host, text, host.viewport.width, PixelRatio.getFontScale(), nativeVertical, nativeRail,
-      (env.route !== 'home' || !routeScroll || use(HomeSecondaryContent))
+      (env.route !== 'home' || !routeScroll || use(HomeSecondaryContent) && !host.nativeCollections.windowHomeShelves)
         && (env.route !== 'title' || !use(SurfaceSlots)?.titlePanels))
     : undefined;
   if (route) useLayoutEffect(() => {
