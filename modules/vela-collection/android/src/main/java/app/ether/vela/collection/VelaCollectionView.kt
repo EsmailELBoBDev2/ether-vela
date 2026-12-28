@@ -97,7 +97,6 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   private var pendingGridReveal: Position? = null
   private var grid: Cards? = null
   private var rows: Rows? = null
-  private var selectedDownTime = -1L
   private var handledDirectionTime = -1L
   private var gridHold: GridHold? = null
   private val gridHoldFrame = Runnable { advanceGridHold() }
@@ -115,14 +114,15 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   private var posterWindow: Triple<IntRange, Int, Int>? = null
   private val drainArtwork = Runnable { gridArtwork.drain() }
   private var selectedLong = false
-  private var selectedView: CollectionCardView? = null
+  private data class HeldCardPress(val identity: CardPressIdentity, val downTime: Long, val rect: Map<String, Float>)
+  private var selectedPress: HeldCardPress? = null
   private var queuedFocus: CollectionCardView? = null
   private var reported: Position? = null
   private var reportTime = 0L
   private val reportFocus = Runnable { flushFocus() }
   private val fireLong = Runnable {
-    val view = selectedView
-    if (view != null && view.isFocused && selectedDownTime >= 0) selectedLong = press(view, true)
+    val held = selectedPress
+    if (held != null && hasWindowFocus()) selectedLong = dispatchHeldPress(held, long = true)
   }
   private val tapDelay = android.view.ViewConfiguration.getLongPressTimeout().toLong()
   private val visibleWork = Runnable { visible() }
@@ -627,7 +627,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     }
   }
 
-  private fun reportRange(id: String, first: Int, end: Int) {
+  private fun reportRange(id: String, first: Int, end: Int, edge: Boolean = false) {
     val state = data[id] ?: return
     // Overfetch one short page on both sides. JS aligns this request to its own page boundaries.
     val start = (first - 12).coerceAtLeast(0)
@@ -639,16 +639,17 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     val stop = (end + if (holdingForward) maxOf(12, speed) else 12).coerceAtMost(state.lane.total)
     val range = start until stop
     val previous = state.lastRange
-    if (range.isEmpty() || speed == state.lastRangeSpeed &&
+    if (range.isEmpty() || !edge && speed == state.lastRangeSpeed &&
       (range == previous || previous != null && first >= previous.first + 3 && end <= previous.last - 2)) return
     state.lastRange = range
     state.lastRangeSpeed = speed
     val generation = model?.generation ?: return
     if (diagnostics) Log.i(TAG, "Vela native ${surface()} range generation=$generation start=$start end=$stop")
-    onRange(mapOf("generation" to generation, "lane" to id, "start" to start, "end" to stop, "speed" to speed))
+    onRange(mapOf("generation" to generation, "lane" to id, "start" to start, "end" to stop, "speed" to speed, "edge" to edge))
   }
 
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    if (event.action == KeyEvent.ACTION_UP && isSelectKey(event.keyCode) && finishCardPress(event)) return true
     railHold?.let { hold ->
       val expected = if (hold.direction > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
       if (event.downTime == hold.downTime && event.keyCode == expected) {
@@ -898,40 +899,67 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     onItemFocus(selection)
   }
 
-  private fun selection(view: CollectionCardView): Map<String, Any>? {
+  private fun identity(view: CollectionCardView): CardPressIdentity? {
     val item = view.card ?: return null
-    val pos = view.position ?: return null
-    return mapOf("generation" to (model?.generation ?: return null),
-      "lane" to pos.lane, "index" to pos.index, "id" to item.id)
+    val position = view.position ?: return null
+    return CardPressIdentity(model?.generation ?: return null, position, item.id)
+  }
+
+  private fun CardPressIdentity.payload(): Map<String, Any> =
+    mapOf("generation" to generation, "lane" to position.lane, "index" to position.index, "id" to id)
+
+  private fun selection(view: CollectionCardView): Map<String, Any>? = identity(view)?.payload()
+
+  private fun cardRect(view: CollectionCardView): Map<String, Float> {
+    val origin = IntArray(2)
+    view.getLocationInWindow(origin)
+    return mapOf("left" to origin[0] / density, "top" to origin[1] / density,
+      "right" to (origin[0] + view.width) / density, "bottom" to (origin[1] + view.height) / density)
   }
 
   internal fun press(view: CollectionCardView, long: Boolean): Boolean {
     val selection = selection(view) ?: return false
-    if (!long) onItemPress(selection)
-    else {
-      val origin = IntArray(2)
-      view.getLocationInWindow(origin)
-      onItemLongPress(selection + ("rect" to mapOf("left" to origin[0] / density, "top" to origin[1] / density,
-        "right" to (origin[0] + view.width) / density, "bottom" to (origin[1] + view.height) / density)))
-    }
+    if (long) onItemLongPress(selection + ("rect" to cardRect(view)))
+    else onItemPress(selection)
     return true
   }
+
+  private fun dispatchHeldPress(held: HeldCardPress, long: Boolean): Boolean {
+    val original = held.identity
+    val cards = data[original.position.lane]?.cards ?: return false
+    val originalIndex = original.position.index
+    val index = if (cards[originalIndex]?.id == original.id) originalIndex else {
+      val offset = (0 until cards.size()).firstOrNull { cards.valueAt(it).id == original.id } ?: return false
+      cards.keyAt(offset)
+    }
+    val target = original.heldAction(model?.generation, cards[index]?.id) ?: return false
+    val selection = target.copy(position = target.position.copy(index = index)).payload()
+    if (long) onItemLongPress(selection + ("rect" to held.rect))
+    else onItemPress(selection)
+    return true
+  }
+
+  private fun finishCardPress(event: KeyEvent): Boolean {
+    val held = selectedPress?.takeIf { it.downTime == event.downTime } ?: return false
+    removeCallbacks(fireLong)
+    selectedPress = null
+    if (!event.isCanceled && !selectedLong) dispatchHeldPress(held, long = false)
+    return true
+  }
+
+  private fun isSelectKey(key: Int): Boolean =
+    key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER || key == KeyEvent.KEYCODE_NUMPAD_ENTER
 
   internal fun cardKey(view: CollectionCardView, event: KeyEvent): Boolean {
     val key = event.keyCode
     val down = event.action == KeyEvent.ACTION_DOWN
-    if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER || key == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+    if (isSelectKey(key)) {
       if (down && event.repeatCount == 0) {
-        selectedView = view
-        selectedLong = false
-        selectedDownTime = event.downTime
-        postDelayed(fireLong, tapDelay)
-      } else if (!down && selectedDownTime == event.downTime) {
         removeCallbacks(fireLong)
-        selectedView = null
-        selectedDownTime = -1L
-        if (!event.isCanceled && !selectedLong) press(view, false)
-      }
+        selectedLong = false
+        selectedPress = identity(view)?.let { HeldCardPress(it, event.downTime, cardRect(view)) }
+        if (selectedPress != null) postDelayed(fireLong, tapDelay)
+      } else if (!down) finishCardPress(event)
       return true
     }
     if (key == KeyEvent.KEYCODE_MENU) {
@@ -956,6 +984,12 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
       layout.rows && logical != 0 -> (from.index + logical).takeIf { it in 0 until state.lane.total }
       layout.rows -> null
       else -> gridDestination(from.index, state.lane.total, state.lane.columns, logical, vertical)
+    }
+    if (event.repeatCount == 0 && state.lane.itemCount < state.lane.total &&
+      (vertical > 0 || logical > 0)) {
+      val last = (outer.layoutManager as? LinearLayoutManager)?.findLastVisibleItemPosition()?.minus(1) ?: from.index
+      val edge = maxOf(index ?: from.index, last + state.lane.columns)
+      if (edge >= state.lane.itemCount) reportRange(from.lane, from.index, edge + 1, edge = true)
     }
     var to = index?.let { Position(from.lane, it) }
     if (to == null && layout.rows && !layout.horizontal && vertical != 0) {
@@ -983,6 +1017,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
       startRailHold(view, from, state.lane, across, event)) return true
     if (!layout.rows && !layout.horizontal && !layout.reduceMotion && event.repeatCount > 0 && vertical != 0 &&
       startGridHold(from, state.lane, vertical, event)) return true
+    if (to.lane == from.lane && to.index >= state.lane.itemCount) return true
     if (diagnostics && pendingKeyCount < pendingKeys.size) pendingKeys[pendingKeyCount++] = event.eventTime
     move(to, true)
     return true
@@ -1159,7 +1194,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     removeCallbacks(visibleWork)
     removeCallbacks(layoutChildren)
     removeCallbacks(drainArtwork)
-    selectedView = null
+    selectedPress = null
     queuedFocus = null
     pendingGridReveal = null
     gridPosters.clear()

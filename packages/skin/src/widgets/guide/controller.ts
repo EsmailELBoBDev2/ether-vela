@@ -12,7 +12,7 @@ import { Tile, type TileSurface, type TileView } from './tile';
 import { Zap } from './zap';
 import { guideFailure, navigationTiming } from './diagnostics';
 import { guideClockWork } from './clock-work';
-import { coversRange, guideRunwayHorizon, timeWindow } from './navigation';
+import { coversRange, guideRunwayHorizon, retainedGuideNearRange, timeWindow } from './navigation';
 import { guideDayOffset, prependOffset, pendingGuideDay, requestedDays, timeline, timelineClock, type GuideDayBounds } from './timeline';
 import { GUIDE_TIME_RESERVE, guideReadRows, guideVisibleMinutes, type GuideDrive } from './geometry';
 
@@ -424,12 +424,14 @@ export class LiveController {
     }, ROW_REST_MS);
   }
 
-  /** Native TV can reserve future listings before they enter the viewport. */
-  setNativeGuideRunway(rows: readonly GuideChannel[], first: number, visible: number, right: number, drive?: GuideDrive): boolean {
+  /** Reserve future listings before they enter a native guide viewport. */
+  setNativeGuideRunway(rows: readonly GuideChannel[], first: number, visible: number, right: number, drive?: GuideDrive, touch = false): boolean {
     const capacity = this.options.source.guideWindowCapacity?.();
     if (!capacity || capacity.maxWindowMinutes <= 0 || !this.guide?.startsAt || !this.surfaces.has('guide')) return false;
     this.cancelRunway();
-    const ids = rows.slice(Math.max(0, first - 10), first + visible + 10).map(row => row.id);
+    const window = touch ? guideReadRows(first, rows.length, visible, 0, 0, 'rest')
+      : { start: Math.max(0, first - 10), end: first + visible + 10 };
+    const ids = rows.slice(window.start, window.end).map(row => row.id);
     if (!ids.length || ids.length > capacity.maxChannels) return false;
     const key = JSON.stringify(ids);
     this.guideMovingRight = drive === 'right';
@@ -494,6 +496,39 @@ export class LiveController {
     this.runwayTimer = undefined;
     this.cancelRunwayIdle?.();
     this.cancelRunwayIdle = undefined;
+  }
+
+  /** Legacy listings need the ordinary projection path. Give it a head start
+   * once the touch grid settles and keep the published range on the first drag. */
+  setLegacyAndroidTouchRange(near: GuideRange, horizon: GuideRange, drive?: GuideDrive): boolean {
+    if (this.options.source.guideWindowCapacity?.()?.maxWindowMinutes) return false;
+    this.cancelRunway();
+    if (drive === 'left' || drive === 'right') {
+      this.setGuideRange(horizon.from, horizon.to, {
+        ...retainedGuideNearRange(near, horizon, this.guideRange), blockMinutes: drive === 'right' ? 360 : 180,
+      });
+      return true;
+    }
+    if (drive !== 'rest' || !this.guide) return false;
+    const current = this.guideRange;
+    if (!current || current.from > near.from || current.to < near.to) this.setGuideRange(near.from, near.to);
+    const requested = this.guideLookahead ?? this.guideRange;
+    if (requested && requested.from <= horizon.from && requested.to >= horizon.to) return true;
+    const origin = this.guide.startsAt;
+    const warm = () => {
+      this.cancelRunwayIdle = undefined;
+      if (!this.active || !this.surfaces.has('guide') || this.disposed ||
+          this.guide?.startsAt !== origin || this.backoff.remaining(this.timing.now())) return;
+      this.setGuideRange(horizon.from, horizon.to, {
+        ...retainedGuideNearRange(near, horizon, this.guideRange), blockMinutes: 360,
+      });
+    };
+    this.runwayTimer = this.timing.set(() => {
+      this.runwayTimer = undefined;
+      if (this.timing.idle) this.cancelRunwayIdle = this.timing.idle(warm);
+      else warm();
+    }, RUNWAY_IDLE_MS);
+    return true;
   }
 
   private clearRowMotion(): void {

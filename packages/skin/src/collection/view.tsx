@@ -9,6 +9,7 @@ import { CardContextMenu } from '../widgets/card-context-menu';
 import { useLibraryCard } from '../widgets/library/back';
 import { collectionFetchEnd, collectionPageBounds, type CollectionCommand, type CollectionLayout,
   type CollectionScroll, type CollectionPage, type CollectionPatch, type CollectionRange, type CollectionSelection } from './contract';
+import { CollectionPageRequests } from './pagination';
 import type { CollectionPlan, LanePlan } from './plan';
 
 let generationCounter = 0;
@@ -79,13 +80,15 @@ export function CollectionView({ plan, children, style, connectPager, onPagerScr
 
   const model: CollectionLayout = {
     generation, mode: plan.mode, horizontal: plan.horizontal, pager: plan.pager,
-    lanes: plan.lanes.map(lane => Platform.OS === 'android' && host.env.route === 'library' && plan.mode === 'grid' && !plan.horizontal
+    lanes: plan.lanes.map(lane => Platform.OS === 'android' && plan.mode === 'grid' && !plan.horizontal &&
+        (host.env.route === 'library' || host.env.collection?.model?.more)
       ? { ...lane.lane, available: lane.loaded } : lane.lane), rtl: I18nManager.isRTL,
     fontScale: PixelRatio.getFontScale(), reduceMotion: host.env.still, letterExit: letterLane && letters.mode === 'strip', insetTop: plan.horizontal ? plan.insetTop : undefined,
     insetBottom: plan.insetBottom, placeholder: { backgroundColor: ui.raised },
   };
   const layoutJson = JSON.stringify(model);
   const patchJson = useMemo(() => JSON.stringify(patches), [patches]);
+  const pageRequests = useRef(new CollectionPageRequests());
   const ask = ({ nativeEvent: range }: { nativeEvent: CollectionRange }) => {
     if (range.generation !== generation) return;
     if (host.collectionDiagnostics) console.info(`Vela collection range generation=${generation} start=${range.start} end=${range.end}`);
@@ -102,6 +105,11 @@ export function CollectionView({ plan, children, style, connectPager, onPagerScr
         return;
       }
     }
+    if (range.edge) {
+      const lane = plan.lanes.find(lane => lane.lane.id === range.lane);
+      if (lane?.loadNext && range.end >= lane.loaded &&
+          pageRequests.current.take(range.lane, lane.loaded, true, Date.now())) lane.loadNext();
+    }
     setRanges(previous => {
       const old = previous.get(range.lane);
       if (old?.start === range.start && old.end === range.end && old.speed === range.speed) return previous;
@@ -114,7 +122,6 @@ export function CollectionView({ plan, children, style, connectPager, onPagerScr
     });
   };
 
-  const pendingRequests = useRef(new Map<string, number>());
   useEffect(() => {
     const updates: CollectionPage[] = [];
     const cache = sent.current;
@@ -159,9 +166,8 @@ export function CollectionView({ plan, children, style, connectPager, onPagerScr
         cache.delete(key);
         cache.set(key, { lane, page, bodies });
       }
-      if (lane.loadNext && collectionFetchEnd(range.end, range.speed) >= lane.loaded &&
-          pendingRequests.current.get(range.lane) !== lane.loaded) {
-        pendingRequests.current.set(range.lane, lane.loaded);
+      if (lane.loadNext && !lane.pageFailed && collectionFetchEnd(range.end, range.speed) >= lane.loaded &&
+          pageRequests.current.take(range.lane, lane.loaded, false, Date.now())) {
         lane.loadNext();
       }
     }

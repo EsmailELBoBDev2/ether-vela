@@ -5,7 +5,7 @@ import { fileHlsFallback, fileOpenTimeout, mediaTime, pictureFacts, pictureSize,
 import { askWithinBitrateLimit } from '../src/vega/decoding-query';
 import { decodedVideoFrame } from '../web/engine/first-video-frame';
 import { SeekLanding } from '../web/engine/seek-landing';
-import { readCaptionWindow, vegaCaptionDocument, vegaCaptionTime } from '../src/vega/caption-window';
+import { needsVegaCaptionWindow, readCaptionWindow, vegaCaptionDocument, vegaCaptionTime } from '../src/vega/caption-window';
 import { QUIET_SECONDS } from '../../../packages/core/src/store/stall';
 
 const origin = 'https://ether.example';
@@ -27,6 +27,14 @@ test('Vega offsets the title-time lookup without changing the media or seek cloc
   expect(vegaCaptionTime(titleTime(item, origin), 5)).toBe(64);
   expect(vegaCaptionTime(titleTime(item, origin), -5)).toBe(74);
   expect(mediaTime(69, origin)).toBe(item);
+});
+
+test('delayed captions let the first window load before the first cue is due', () => {
+  const time = vegaCaptionTime(0.25, 5);
+  expect(time).toBeLessThan(0);
+  expect(needsVegaCaptionWindow(0, time)).toBe(false);
+  expect(needsVegaCaptionWindow(30, time)).toBe(true);
+  expect(needsVegaCaptionWindow(0, 60)).toBe(true);
 });
 
 test('Vega exposes delay only for a text document it can draw', () => {

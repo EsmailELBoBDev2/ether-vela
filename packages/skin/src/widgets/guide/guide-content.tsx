@@ -11,11 +11,11 @@ import { PageHeaderBottom, usePageTop } from '../../page-header';
 // owner's named Guides, then the EPG grid scrolling inside its panel. Phones open on the On now
 // list and switch to the grid. Its look comes from the document's `ui` block.
 import { memo, useMemo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Platform, View, type ViewStyle } from 'react-native';
+import { Platform, StyleSheet, View, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useDerivedValue, useSharedValue, withTiming } from 'react-native-reanimated';
 import { guideModelTrace, msg, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
 import { HostContext, useHost, type WidgetProps } from '../../host';
-import { isTvFocus } from '../../tv-focus';
+import { isTvFocus, systemTvFocus } from '../../tv-focus';
 import type { LiveController, LiveView } from './controller';
 import { DayChips, DayMenu, FilterMenu, GuideTabs, IconButton, NowChip, PHONE_CONTROL, Segments, channelFilterOptions, filterLabel } from './controls-bar';
 import { guideBand, guideHeaderHeight, gutter, keeps, programmeAt, keptGuideRows, type ChannelFilter, type Zoom } from './geometry';
@@ -693,11 +693,11 @@ function GuideBody(props: BodyProps) {
   const { look, model, rows, small } = props;
   const Surface = useLiveContext()?.GuideSurface;
   const ownsPanel = !!Surface;
-  if (!guideClockRows(model).length) return <GuideStatus look={look} text={msg('live.noChannels')} />;
-  if (rows.length === 0)
-    return (
-      <GuideStatus look={look} text={msg('live.noMatches')} action={msg('live.allChannels')} onRetry={props.onAll} />
-    );
+  const keepAppleTVGrid = props.showGrid && systemTvFocus() && !!Surface && !Surface.touch;
+  const status = !guideClockRows(model).length ? <GuideStatus look={look} text={msg('live.noChannels')} />
+    : rows.length === 0 ? <GuideStatus look={look} text={msg('live.noMatches')} action={msg('live.allChannels')}
+      onRetry={() => { props.onAll(); if (keepAppleTVGrid) props.grid.current?.focusGrid(); }} /> : null;
+  if (status && !keepAppleTVGrid) return status;
   if (!props.showGrid && Surface?.touch) return <NativeGuideGrid {...props} Surface={Surface} handle={null} nowHandle={props.nowList} nowList />;
   if (!props.showGrid) return <NowList handle={props.nowList} look={look} rows={rows}
     onWatch={props.onWatch} onVisible={props.onVisible} phone={props.phone} still={props.still}
@@ -743,6 +743,7 @@ function GuideBody(props: BodyProps) {
         onVisible={props.onVisible}
         onViewport={props.onViewport}
       />
+      {status && <View style={StyleSheet.absoluteFill}>{status}</View>}
     </View>
   );
 }

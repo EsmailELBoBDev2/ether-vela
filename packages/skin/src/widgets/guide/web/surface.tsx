@@ -542,8 +542,12 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     }
     suppressClick = true;
     const scale = ratio / (view.devicePixelRatio || 1);
+    nativeScroll = true;
     scroll.scrollLeft = drag.scrollX - dx / scale;
     scroll.scrollTop = drag.scrollY - dy / scale;
+    // The scroll event comes later. A layout before it would put the guide
+    // back where the drag began.
+    scrollChanged();
   }
 
   function pointerUp() {

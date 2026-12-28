@@ -564,15 +564,24 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
         }
     }
 
-    private func requestCards(_ lane: CollectionLane, first: Int, last: Int, speed: Int = 0) {
+    #if os(tvOS)
+    private func retryAtVisibleEdge(_ rail: CollectionRail, advance: Int) {
+        guard let lane = rail.lane, let last = rail.indexPathsForVisibleItems.map(\.item).max() else { return }
+        let next = min(lane.total - 1, last + advance)
+        guard next > last, cards[lane.id]?[next] == nil else { return }
+        requestCards(lane, first: last, last: next, edge: true)
+    }
+    #endif
+
+    private func requestCards(_ lane: CollectionLane, first: Int, last: Int, speed: Int = 0, edge: Bool = false) {
         guard let model else { return }
         let end = min(lane.total, last + 1 + max(12, speed))
         let next = min(end, max(0, first - max(12, -speed)))..<end
-        if let old = ranges[lane.id], old == next ||
+        if !edge, let old = ranges[lane.id], old == next ||
             (first + min(0, speed) >= old.lowerBound + 3 && last + max(0, speed) < old.upperBound - 3) { return }
         ranges[lane.id] = next
         onRange(["generation": model.generation, "lane": lane.id, "start": next.lowerBound, "end": next.upperBound,
-                 "speed": max(0, speed), "instance": instance, "sequence": sequence])
+                 "speed": max(0, speed), "instance": instance, "sequence": sequence, "edge": edge])
     }
 
     private func updatePull() {
@@ -618,6 +627,9 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
         } else {
             guard model.horizontal != true else { return }
             scroll = scroller
+        }
+        if let rail, let lane = rail.lane {
+            retryAtVisibleEdge(rail, advance: heading == .right ? 1 : max(1, lane.columns))
         }
         glideView = scroll
         glideScrollWasEnabled = scroll.isScrollEnabled
@@ -793,6 +805,11 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
         let vertical = heading.contains(.up) ? -1 : heading.contains(.down) ? 1 : 0
         guard physical != 0 || vertical != 0 else { return true }
         let across = model.rtl ? -physical : physical
+        #if os(tvOS)
+        if !rail.geometry.rail && vertical > 0 || rail.geometry.rail && across > 0 {
+            retryAtVisibleEdge(rail, advance: rail.geometry.rail ? 1 : max(1, lane.columns))
+        }
+        #endif
         let index = position.index
         var target: CollectionPosition?
         if rail.geometry.rail {

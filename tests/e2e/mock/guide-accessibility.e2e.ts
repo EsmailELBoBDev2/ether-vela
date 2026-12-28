@@ -87,6 +87,24 @@ for (const direction of ['ltr', 'rtl'] as const) {
   });
 }
 
+test('a layout during a mouse drag keeps the guide where the viewer dragged it', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await page.clock.setFixedTime(await page.evaluate(() => new Date().setHours(12, 0, 0, 0)));
+  await app.open('/vela/live');
+  const grid = page.locator('.vela-guide-canvas-scroll');
+  await grid.getByTestId('guide-rail-channel-1').waitFor({ timeout: 10_000 });
+  const box = (await grid.boundingBox())!;
+  const initial = await grid.evaluate(element => element.scrollLeft);
+  await page.evaluate(() => window.addEventListener('pointermove', () => window.dispatchEvent(new Event('resize'))));
+  await page.mouse.move(box.x + box.width * 0.75, box.y + 25);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.75 - 200, box.y + 25, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(() => grid.evaluate(element => element.scrollLeft)).toBe(initial + 200);
+});
+
 test('the guide grows its text rows with text-only zoom and keeps the rail hit target aligned', async ({ app, browser, screen }) => {
   await signInMockViewer(app, screen);
   const page = runningBrowserPage(new URL(await browser.url()).origin);

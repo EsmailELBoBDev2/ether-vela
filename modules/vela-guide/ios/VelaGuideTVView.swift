@@ -4,50 +4,6 @@ import React
 
 #if os(tvOS)
 
-private struct GuideItem {
-    let id: String
-    let minute: CGFloat
-    let span: CGFloat
-}
-
-/// Gaps expose hourly focus targets without allocating an item per hour per channel.
-private struct GuideItems: RandomAccessCollection {
-    typealias Index = Int
-    private var segments: [(index: Int, item: GuideItem, count: Int)] = []
-    private(set) var endIndex = 0
-    var startIndex: Int { 0 }
-    func index(after i: Int) -> Int { i + 1 }
-    func index(before i: Int) -> Int { i - 1 }
-    init(_ programmes: [GuideItem], minutes: CGFloat) {
-        var at: CGFloat = 0
-        func gap(_ end: CGFloat) {
-            guard end > at else { return }
-            let count = Int(ceil((end - at) / 60))
-            segments.append((endIndex, GuideItem(id: "", minute: at, span: end - at), count)); endIndex += count; at = end
-        }
-        for p in programmes { gap(p.minute); segments.append((endIndex, p, 1)); endIndex += 1; at = Swift.max(at, p.minute + p.span) }
-        gap(minutes)
-    }
-    func overlapping(_ from: CGFloat, _ to: CGFloat) -> Range<Int> {
-        var low = 0, high = endIndex
-        while low < high { let mid = (low + high) / 2; let p = self[mid]; if p.minute + p.span <= from { low = mid + 1 } else { high = mid } }
-        let first = low; high = endIndex
-        while low < high { let mid = (low + high) / 2; if self[mid].minute < to { low = mid + 1 } else { high = mid } }
-        return first..<low
-    }
-    subscript(index: Int) -> GuideItem {
-        var low = 0, high = segments.count
-        while low + 1 < high {
-            let mid = (low + high) / 2
-            if segments[mid].index <= index { low = mid } else { high = mid }
-        }
-        let segment = segments[low]
-        if !segment.item.id.isEmpty { return segment.item }
-        let offset = CGFloat(index - segment.index) * 60
-        return GuideItem(id: "", minute: segment.item.minute + offset, span: Swift.min(60, segment.item.span - offset))
-    }
-}
-
 private final class GuideGeometry {
     var rows: [Int: GuideItems] = [:]
     var rowCount = 0
@@ -105,6 +61,7 @@ private final class GuidePaintSlot {
 /// The rail is recycled separately from programme focus, and follows native scrolling per frame.
 private final class GuideRail: UIView {
     let image = UIImageView(), title = UILabel(), number = UILabel()
+    private let favourite = UIImageView(image: UIImage(systemName: "star.fill"))
     private let separator = CALayer(), logoTile = UIView()
     private lazy var logo = GuideLogoRequest(image)
     private var colourVersion = -1
@@ -117,7 +74,9 @@ private final class GuideRail: UIView {
         title.font = .systemFont(ofSize: 18, weight: .semibold); title.textColor = .white
         number.font = .monospacedDigitSystemFont(ofSize: 14, weight: .regular); number.textColor = .lightGray
         logoTile.layer.cornerRadius = 10; logoTile.clipsToBounds = true
-        addSubview(logoTile); [image, title, number].forEach(addSubview)
+        favourite.contentMode = .scaleAspectFit
+        favourite.isHidden = true
+        addSubview(logoTile); [image, title, number, favourite].forEach(addSubview)
         layer.addSublayer(separator)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -128,8 +87,13 @@ private final class GuideRail: UIView {
         backgroundColor = palette[focused ? "railOn" : "rail"]; image.backgroundColor = .clear
         logoTile.backgroundColor = palette["logo"]; separator.backgroundColor = palette["separator"]?.cgColor
         title.textColor = palette["ink"]; number.textColor = palette["secondary"]
+        favourite.tintColor = palette["accent"]
     }
-    func show(_ channel: [String: Any]) {
+    func show(_ channel: [String: Any], starred: Bool) {
+        if favourite.isHidden == starred {
+            favourite.isHidden = !starred
+            setNeedsLayout()
+        }
         let nextTitle = channel["name"] as? String, nextNumber = channel["number"] as? String
         if title.text != nextTitle { title.text = nextTitle }; if number.text != nextNumber { number.text = nextNumber }
         logo.show(channel, size: CGSize(width: 52, height: 36), scale: window?.screen.scale ?? traitCollection.displayScale)
@@ -140,7 +104,9 @@ private final class GuideRail: UIView {
         logoTile.frame = CGRect(x: 62, y: (bounds.height - 48) / 2, width: 64, height: 48)
         image.frame = logoTile.frame.insetBy(dx: 6, dy: 6)
         separator.frame = CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1)
-        title.frame = CGRect(x: 132, y: 0, width: max(0, bounds.width - 140), height: bounds.height)
+        favourite.frame = CGRect(x: max(132, bounds.width - 24), y: (bounds.height - 14) / 2, width: 14, height: 14)
+        let right = favourite.isHidden ? bounds.width - 8 : favourite.frame.minX - 6
+        title.frame = CGRect(x: 132, y: 0, width: max(0, right - 132), height: bounds.height)
     }
 }
 
@@ -158,7 +124,6 @@ final class VelaGuideCollectionView: ExpoView {
             self?.onDataApplied(["delivery": delivery, "needsFull": needsFull])
         })
     private var emptyLabel = "", watchLabel = ""
-    private var chrome: [String: String] = [:]
     private var colours: [String: UIColor] = [:]
     private var colourVersion = 0
     private var previousCells: [String: NSArray] = [:]
@@ -171,6 +136,7 @@ final class VelaGuideCollectionView: ExpoView {
     private var paints: [GuidePaintSlot] = []
     private var paintVersion = 0
     private var emptyRows: [String: String] = [:]
+    private var favourites = Set<String>()
     private var accent: CGColor = UIColor.white.cgColor
     private var placeholderColor = guideInitialSurface.cgColor
     private var placeholderBorder = UIColor.lightGray.withAlphaComponent(0.22).cgColor
@@ -209,6 +175,7 @@ final class VelaGuideCollectionView: ExpoView {
     private var pendingProgramme: IndexPath?
     private lazy var nativeDiagnostics = GuideNativeDiagnostics(surface: "guide")
     private var target: IndexPath?
+    private var displacedCursor: GuideLineupCursor?
     private var focusMinute: CGFloat = -1
     var diagnostics = false { didSet { traceMount() } }
     private var tracedMount = false
@@ -326,7 +293,7 @@ final class VelaGuideCollectionView: ExpoView {
         guard let ticket = pendingFocus, enabled, window != nil, canBecomeFocused else { return }
         pendingFocus = nil
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.enabled, self.serial == ticket,
+            guard let self, self.canBecomeFocused, self.serial == ticket,
                   self.window != nil, !self.isFocused else { return }
             // The React root can have a preferred toolbar view. Override its
             // preference for this single entry request, never for grid movement.
@@ -386,8 +353,16 @@ final class VelaGuideCollectionView: ExpoView {
 
     private func setChannels(_ lineup: GuideLineup) {
         let began = CACurrentMediaTime()
-        let id = target.flatMap { channels.indices.contains($0.section) ? channels[$0.section]["id"] as? String : nil }
-        if hasPosition {
+        let oldCursor = target.flatMap { path -> GuideLineupCursor? in
+            guard channels.indices.contains(path.section) else { return nil }
+            return GuideLineupCursor(channel: channels[path.section]["id"] as? String, row: path.section)
+        } ?? displacedCursor
+        let nextRow = oldCursor?.restoredRow(in: lineup.indices, count: lineup.channels.count, previousCount: channels.count) {
+            channels[$0]["id"] as? String
+        }
+        if nextRow == nil, isFocused { pendingFocus = serial }
+        displacedCursor = nextRow == nil ? oldCursor : nil
+        if hasPosition, !channels.isEmpty {
             let offset = canvas.offset
             let first = max(0, Int(offset.y / layout.row))
             let channel = channels.indices.contains(first) ? channels[first]["id"] as? String : nil
@@ -398,9 +373,10 @@ final class VelaGuideCollectionView: ExpoView {
         channels = lineup.channels; channelIndices = lineup.indices
         lastWindow = nil; pendingProgramme = nil; requestedMinute = nil
         resetDrive()
+        favourites.removeAll()
         previousCells.removeAll(); cacheOrder.removeAll()
         layout.rows.removeAll(); layout.rowCount = channels.count
-        target = id.flatMap { channelIndices[$0] }.map { path(section: $0, minute: focusMinute) }
+        target = nextRow.map { path(section: $0, minute: focusMinute) }
         setNeedsLayout()
         if diagnostics {
             traceLineupLayout = true
@@ -435,16 +411,17 @@ final class VelaGuideCollectionView: ExpoView {
             (Int((tick["minute"] as? NSNumber)?.doubleValue ?? 0), (tick["label"] as? String ?? "", tick["hour"] as? Bool ?? false))
         }, uniquingKeysWith: { _, b in b })
         dayLabel.text = data["dayLabel"] as? String; nowPill.text = data["nowLabel"] as? String
-        let palette = (data["chrome"] as? [String: Any] ?? [:]).compactMapValues { $0 as? String }
-        let coloursChanged = palette != chrome
-        if coloursChanged {
-            chrome = palette; colours = palette.mapValues { guideColour($0) }; colourVersion += 1
+        let palette = (data["chrome"] as? [String: Any] ?? [:]).mapValues { guideColour($0) }
+        if palette != colours {
+            colours = palette; colourVersion += 1
             backgroundColor = colours["background"]
             canvas.backgroundColor = backgroundColor
             if !openingCover.isHidden { openingCover.backgroundColor = backgroundColor }
             railHost.backgroundColor = colours["rail"]
             ruler.backgroundColor = colours["rail"]; dayLabel.textColor = colours["secondary"]
-            nowPill.backgroundColor = colours["now"]; nowLine.backgroundColor = colours["now"]; nowPill.textColor = colours["ink"]
+            nowPill.backgroundColor = colours["liveNow"] ?? colours["now"]
+            nowLine.backgroundColor = nowPill.backgroundColor
+            nowPill.textColor = colours["liveNowInk"] ?? colours["ink"]
             accent = (colours["accent"] ?? .white).cgColor
             placeholderColor = (colours["surface"] ?? guideInitialSurface).cgColor
             placeholderBorder = (colours["secondary"] ?? .lightGray).withAlphaComponent(0.22).cgColor
@@ -482,7 +459,11 @@ final class VelaGuideCollectionView: ExpoView {
         }
         if let anchor = lineupAnchor {
             let index = anchor.channel.flatMap { channelIndices[$0] }
-            let y = index.map { CGFloat($0) * layout.row + min(anchor.inset, layout.row - 1) } ?? 0
+            var y = index.map { CGFloat($0) * layout.row + min(anchor.inset, layout.row - 1) } ?? anchor.offset.y
+            if let target {
+                let top = CGFloat(target.section) * layout.row
+                y = min(max(y, top + layout.row - canvas.bounds.height), top)
+            }
             let delta = oldStart > 0 && startsAt > 0 ? CGFloat((oldStart - startsAt) / 60000) : 0
             let x = (oldOffset.x / oldScale + delta) * layout.scale
             let extent = layout.contentSize
@@ -517,6 +498,10 @@ final class VelaGuideCollectionView: ExpoView {
         var updated: [String] = []
         for row in data["rows"] as? [[String: Any]] ?? [] {
             guard let id = row["id"] as? String else { continue }
+            let facts = row["android"] as? [String: Any]
+            if let starred = facts?["favourite"] as? Bool {
+                if starred { favourites.insert(id) } else { favourites.remove(id) }
+            }
             let loaded = row["loaded"] as? Bool == true
             let unavailable = row["unavailable"] as? Bool == true
             if loaded || unavailable {
@@ -545,6 +530,7 @@ final class VelaGuideCollectionView: ExpoView {
             let excess = drawingOrder.count - 256
             for id in drawingOrder.prefix(excess) {
                 drawings.removeValue(forKey: id); coverage.removeValue(forKey: id); emptyRows.removeValue(forKey: id)
+                favourites.remove(id)
             }
             drawingOrder.removeFirst(excess)
         }
@@ -1013,16 +999,15 @@ final class VelaGuideCollectionView: ExpoView {
                     let clock = programme?["clock"] as? [String: Any]
                     let name = channel["name"] as? String ?? ""
                     let fallback = emptyRows[id].map { "\(name), \($0)" } ?? "\(name), \(emptyLabel)"
-                    let minute = max(item.minute, canvas.bounds.minX / layout.scale)
-                    let path = path(section: row, minute: ceil(minute))
                     element.accessibilityIdentifier = key
                     element.accessibilityLabel = GuideListingClock.accessibilityLabel(channel: name, name: clock?["name"] as? String ?? "",
-                        start: clock?["startLabel"] as? String ?? "", legacy: programme?["label"] as? String ?? fallback)
+                        start: clock?["startLabel"] as? String ?? "", end: clock?["endLabel"] as? String ?? "",
+                        legacy: programme?["label"] as? String ?? fallback)
                     element.accessibilityFrameInContainerSpace = convert(rect, from: canvas)
                     element.accessibilityTraits = target.map { $0.section == row && layout.metadata(at: $0).minute == item.minute } == true
                         ? [.button, .selected] : .button
-                    element.focus = { [weak self] in self?.accessibilitySelect(path, channel: id, press: false) }
-                    element.press = { [weak self] in self?.accessibilitySelect(path, channel: id, press: true) }
+                    element.focus = { [weak self] in _ = self?.accessibilitySelect(item, channel: id, press: false) }
+                    element.press = { [weak self] in self?.accessibilitySelect(item, channel: id, press: true) ?? false }
                     elements.append(element)
                 }
             }
@@ -1032,12 +1017,18 @@ final class VelaGuideCollectionView: ExpoView {
         set { super.accessibilityElements = newValue }
     }
 
-    private func accessibilitySelect(_ path: IndexPath, channel: String, press: Bool) {
-        guard enabled, channels.indices.contains(path.section), channels[path.section]["id"] as? String == channel else { return }
+    private func accessibilitySelect(_ announced: GuideItem, channel: String, press: Bool) -> Bool {
+        guard enabled, window != nil, let row = channelIndices[channel],
+              let item = layout.entries(in: row).accessibilityItem(announced: announced) else { return false }
         stopGlide()
-        setCursor(path)
-        if press { emit(path, press: true) }
+        focusedWindowWork?.cancel(); focusedWindowWork = nil; pendingProgramme = nil
+        focusMinute = item.minute
+        target = path(section: row, minute: ceil(item.minute))
+        var event: [String: Any] = ["channel": channel, "minute": item.minute, "startsAt": startsAt, "press": press]
+        if !item.id.isEmpty { event["id"] = item.id }
+        onProgramme(event)
         updateChrome()
+        return true
     }
 
     override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
@@ -1163,11 +1154,13 @@ final class VelaGuideCollectionView: ExpoView {
             let id = channel["id"] as? String ?? ""
             v.isHidden = false
             v.frame = CGRect(x: 0, y: CGFloat(index) * layout.row, width: rail, height: layout.row)
-            v.colours(colours, version: colourVersion, focused: focusedPath?.section == index); v.show(channel)
+            v.colours(colours, version: colourVersion, focused: target?.section == index)
+            v.show(channel, starred: favourites.contains(id))
             let drawing = drawings[id]
             paint.view.layer.zPosition = focusedPath?.section == index ? 1 : 0.5
             if paint.channel != id || paint.version != paintVersion {
                 paint.channel = id; paint.version = paintVersion
+                if let focusFill = colours["focusFill"] { paint.view.focusFill = focusFill.cgColor }
                 let cells = drawing?["cells"] as? [Any] ?? []
                 let empty = cells.isEmpty ? emptyRows[id] : nil
                 paint.watch.text = empty
@@ -1175,7 +1168,7 @@ final class VelaGuideCollectionView: ExpoView {
                 let palette = drawing?["colours"] as? [String: Any] ?? [:]
                 if empty != nil {
                     paint.watch.font = guideFont(drawing?["font"] as? String, size: (drawing?["titleSize"] as? NSNumber) ?? 18.2, weight: "600")
-                    paint.watch.textColor = guideColour(palette["ink"] ?? chrome["ink"])
+                    paint.watch.textColor = palette["ink"].map { guideColour($0) } ?? colours["ink"]
                 }
                 if let drawing {
                     let next = drawing as NSDictionary

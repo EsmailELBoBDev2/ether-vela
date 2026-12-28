@@ -77,8 +77,8 @@ struct GuideListingClock {
         return facts
     }
 
-    static func accessibilityLabel(channel: String, name: String, start: String, legacy: String) -> String {
+    static func accessibilityLabel(channel: String, name: String, start: String, end: String, legacy: String) -> String {
         guard !name.isEmpty else { return legacy.isEmpty ? channel : legacy }
-        return [channel, name, start].filter { !$0.isEmpty }.joined(separator: ". ")
+        return [channel, name, start, end].filter { !$0.isEmpty }.joined(separator: ". ")
     }
 }

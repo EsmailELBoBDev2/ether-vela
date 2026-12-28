@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import type { CaptionInsets, PlaybackPlan } from '@vela/player-api';
 import { SubtitleCueIndex, type SubtitleTextCue } from '../../web/engine/universal/subtitles/text';
-import { readCaptionWindow, vegaCaptionDocument, vegaCaptionTime } from './caption-window';
+import { needsVegaCaptionWindow, readCaptionWindow, vegaCaptionDocument, vegaCaptionTime } from './caption-window';
 
 export function VegaCaptions({ position, delay, plan, insets, onError }: {
   position(): number;
@@ -32,7 +32,7 @@ export function VegaCaptions({ position, delay, plan, insets, onError }: {
       const now = vegaCaptionTime(position(), delayRef.current);
       if (!Number.isFinite(now)) return;
       const windowed = format === 'webvtt-window';
-      if (!complete && (windowStart < 0 || (windowed && (now < windowStart - 1 || now >= windowStart + 60)))) {
+      if (!complete && (windowStart < 0 || (windowed && needsVegaCaptionWindow(windowStart, now)))) {
         request?.abort();
         request = undefined;
         index = new SubtitleCueIndex([]);

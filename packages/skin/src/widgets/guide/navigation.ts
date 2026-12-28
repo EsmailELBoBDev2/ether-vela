@@ -62,6 +62,15 @@ export function guideRunwayHorizon(edge: number, end?: number, drive?: string): 
   return end - edge <= 3 * hour ? end + 6 * hour : undefined;
 }
 
+/** Reuse the published part of a touch runway when the requested horizon changes. */
+export function retainedGuideNearRange(visible: { from: number; to: number },
+  horizon: { from: number; to: number }, published?: { from: number; to: number }) {
+  return {
+    from: Math.max(horizon.from, Math.min(visible.from, published?.from ?? visible.from)),
+    to: Math.min(horizon.to, Math.max(visible.to, published?.to ?? visible.to)),
+  };
+}
+
 /** Reuse native programme views without changing the slot of any programme still visible. */
 export class ProgrammeSlots {
   private readonly slots = new Map<string, number>();

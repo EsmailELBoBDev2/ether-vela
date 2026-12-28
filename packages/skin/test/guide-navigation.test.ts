@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { androidGuidePress, bandOffset, coversRange, gapStep, guideDayAtMinute, guideRunwayHorizon, PreviewDebounce, rowWindow, prefetchRows } from '../src/widgets/guide/navigation';
+import { androidGuidePress, bandOffset, coversRange, gapStep, guideDayAtMinute, guideRunwayHorizon, PreviewDebounce, rowWindow, prefetchRows, retainedGuideNearRange } from '../src/widgets/guide/navigation';
 import { programmeAt } from '../src/widgets/guide/geometry';
 import type { GuideChannel } from '@vela/core';
 
@@ -19,6 +19,14 @@ test('scroll band preserves position inside it and advances by a single row at t
   expect(bandOffset(384, 96, 0, 480, 960000)).toBe(96);
   expect(bandOffset(96, 96, 192, 480, 960000)).toBe(0);
   expect(bandOffset(959904, 96, 959800, 480, 960000)).toBe(959520);
+});
+
+test('touch keeps the published runway when the next horizon moves ahead or reverses', () => {
+  const visible = { from: 540, to: 900 };
+  const published = { from: 360, to: 1260 };
+  expect(retainedGuideNearRange(visible, { from: 450, to: 1440 }, published)).toEqual({ from: 450, to: 1260 });
+  expect(retainedGuideNearRange(visible, { from: 180, to: 1050 }, published)).toEqual({ from: 360, to: 1050 });
+  expect(retainedGuideNearRange(visible, { from: 180, to: 1440 })).toEqual(visible);
 });
 test('row lookahead is bounded and balanced at 1,000 and 10,000 channels', () => {
   for (const count of [1000, 10000]) {

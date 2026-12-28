@@ -34,3 +34,8 @@ internal class CollectionHoldMotion(start: Long) {
     return whole
   }
 }
+
+internal data class CardPressIdentity(val generation: Int, val position: Position, val id: String) {
+  fun heldAction(currentGeneration: Int?, currentId: String?): CardPressIdentity? =
+    takeIf { it.generation == currentGeneration && it.id == currentId }
+}
