@@ -128,7 +128,7 @@ internal class GuideCanvas(private val context: Context) {
       frame.cellCount = 0
       val rowOrigin = row?.originIn(data.startsAt) ?: 0.0
       val previousWindow = row == null || row.to + rowOrigin <= from || row.from + rowOrigin >= to
-      val selectedTimeAvailable = previousWindow.not() && row != null &&
+      val selectedTimeAvailable = touch || !previousWindow && row != null &&
         minute >= row.from + rowOrigin && minute < row.to + rowOrigin &&
         guideTimeAvailable(minute, data.minutes, data.loadedRanges)
       frame.empty = !previousWindow && row != null && (row.unavailable || row.loaded && !row.listed && selectedTimeAvailable)

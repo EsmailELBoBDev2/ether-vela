@@ -8,7 +8,7 @@ import { View, findNodeHandle, useWindowDimensions, type StyleProp, type ViewPro
 import { GuideNativeFocus, useGuideNavigation } from './focus';
 import type { GridProps } from './grid';
 import { rowDrawing, type RowDrawing } from './drawing';
-import { liveGuideLeft, minuteWidth, railWidth, rowHeight, programmeOverlapping, RULER } from './geometry';
+import { liveGuideLeft, minuteWidth, railWidth, rowHeight, programmeOverlapping, RULER, type GuideDrive } from './geometry';
 import { guideDayAtMinute, programmeMinute, rowWindow, resolveTimeTarget, type TimeTarget } from './navigation';
 import { startGuideFrames } from './diagnostics';
 import { useRecordingMarks } from './recording';
@@ -57,7 +57,7 @@ export interface NativeGuideProps {
   command: { serial: number; channel: string; minute: number; focus: boolean; left?: number; startsAt?: number; retainPosition?: boolean };
   active: boolean;
   diagnostics: boolean;
-  onWindow(event: { nativeEvent: { first: number; last: number; from: number; to: number; folded?: boolean; channel?: string; requestedMinute?: number | null } }): void;
+  onWindow(event: { nativeEvent: { first: number; last: number; from: number; to: number; folded?: boolean; channel?: string; requestedMinute?: number | null; drive?: GuideDrive } }): void;
   onProgramme(event: { nativeEvent: { channel: string; minute: number; press: boolean; id?: string; focused?: boolean; startsAt?: number; action?: 'watch' | 'top' | 'details' | 'groups' | 'filter'; filter?: string } }): void;
   /** Focus left the grid: for the toolbar, or (`navigation`) up from the first channel to the top bar. */
   onExit(event: { nativeEvent: { toolbar: boolean; navigation?: boolean } }): void;
@@ -298,11 +298,14 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       return before.from === after.from && before.to === after.to ? old : v;
     });
     if (v.folded !== undefined) p.phone?.onFold(v.folded);
-    p.onViewport(p.rows, first, v.last - v.first);
+    p.onViewport(p.rows, first, v.last - v.first, touch ? undefined : v.drive);
     if (!p.nowList) {
-      const near = { from: v.from - 120, to: v.to + 120 };
-      if (!touch && typeof v.requestedMinute === 'number' && (v.requestedMinute < near.from || v.requestedMinute > near.to)) {
-        p.onRange(Math.min(near.from, v.requestedMinute - 120), Math.max(near.to, v.requestedMinute + 120), near);
+      if (!touch && (v.drive === 'left' || v.drive === 'right')) {
+        // Stable three-hour buckets share earlier requests while the view moves
+        // inside one bucket. Only the rows alongside the time axis are read.
+        const from = Math.floor(v.from / 180) * 180;
+        const to = Math.ceil(v.to / 180) * 180;
+        p.onRange(from - (v.drive === 'left' ? 360 : 0), to + (v.drive === 'right' ? 360 : 0));
       } else p.onRange(Math.min(v.from, v.requestedMinute ?? v.from) - 120,
         Math.max(v.to, v.requestedMinute ?? v.to) + 120);
     }
@@ -316,7 +319,11 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     }
     if (e.action === 'groups') { p.onGroups?.(); return; }
     if (e.action === 'top') { topRef.current(); return; }
-    const channel = p.rows[rowIndex.current.get(e.channel) ?? -1]; if (!channel) return;
+    const gridChannel = p.rows[rowIndex.current.get(e.channel) ?? -1];
+    const guide = !touch ? p.liveView().guide : null;
+    const channel = guide && guide.startsAt === p.model.startsAt
+      ? guideRowById(guideClockRows(guide), e.channel) ?? gridChannel : gridChannel;
+    if (!channel) return;
     if (e.action === 'watch') { p.onWatch(channel.id); return; }
     const delta = e.startsAt !== undefined && p.model.startsAt !== undefined ? (e.startsAt - p.model.startsAt) / 60000 : 0;
     time.current = e.minute + delta;

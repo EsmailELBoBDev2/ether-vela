@@ -74,7 +74,19 @@ internal fun <T : GuideInterval> mergeGuideIntervals(previous: GuideIntervals<T>
 }
 
 internal fun guideTravelSpeed(repeatMs: Long): Double =
-  14_000.0 / repeatMs.coerceIn(45L, 100L)
+  6_000.0 / repeatMs.coerceIn(45L, 100L)
+
+/** How much already-loaded time lies beyond the moving edge of the picture. */
+internal fun guideTimeRunway(edge: Double, direction: Double, ranges: List<GuideTimeRange>?): Double {
+  if (ranges == null) return Double.POSITIVE_INFINITY
+  var limit = edge
+  for (range in if (direction > 0) ranges else ranges.asReversed()) {
+    if (direction > 0) {
+      if (range.from <= limit + 0.01) limit = maxOf(limit, range.to)
+    } else if (range.to >= limit - 0.01) limit = minOf(limit, range.from)
+  }
+  return abs(limit - edge)
+}
 
 internal fun guideTravelMinute(minute: Double, speed: Double, seconds: Double, total: Double): Double =
   (minute + speed * seconds).coerceIn(0.0, maxOf(0.0, total - 0.01))

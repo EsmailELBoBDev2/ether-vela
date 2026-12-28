@@ -64,6 +64,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
 
   private val windowGate = GuideEventGate(150)
   private var lastRequestedEdge: Double? = null
+  private var lastDrive = ""
   private var lastWindow: GuideWindow? = null
   private var heldKey = KeyEvent.KEYCODE_UNKNOWN
   private var refocusPending = false
@@ -384,7 +385,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
           }
           timeKeyAt = event.eventTime
         } else {
-          step(keyCode, current)
+          step(keyCode, current, event.repeatCount > 0)
         }
       }
     }
@@ -408,7 +409,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     else -> false
   }
 
-  private fun step(key: Int, current: GuideData) {
+  private fun step(key: Int, current: GuideData, repeat: Boolean = false) {
     val oldRow = selected
     val oldMinute = minute
     command = null
@@ -428,11 +429,28 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       }
     }
     selected = selected.coerceIn(0, lineup.channels.lastIndex)
+    if (repeat && selected != oldRow && !rowRunway(selected, current)) selected = oldRow
     if (selected != oldRow) requestedEdge = null
     if (selected != oldRow || minute != oldMinute) {
       positioned = true
       align(followTime = minute != oldMinute)
       selectionChanged()
+    }
+  }
+
+  private fun rowRunway(next: Int, current: GuideData): Boolean {
+    val height = bodyHeight(current)
+    val top = bandOffset(next * current.row.toDouble(), current.row.toDouble(), vertical.target,
+      height, lineup.channels.size * current.row.toDouble())
+    val first = (top / current.row).toInt().coerceIn(0, lineup.channels.size)
+    val end = ceil((top + height) / current.row).toInt().coerceIn(first, lineup.channels.size)
+    val left = horizontal.position / current.scale
+    val right = left + timelineWidth(current) / current.scale
+    return (first until end).all { position ->
+      val row = rows[lineup.channels[position].id] ?: return@all false
+      val offset = row.originIn(current.startsAt)
+      val cell = row.intervals.cells.getOrNull(row.intervals.firstEndingAfter(left - offset))
+      cell?.let { it.start + offset < right } ?: (row.unavailable || row.loaded && !row.listed && left >= row.from + offset && left < row.to + offset)
     }
   }
 
@@ -557,7 +575,10 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     val elapsed = if (lastFrame == 0L) 1.0 / 60 else ((frameTime - lastFrame) / 1e9).coerceIn(0.0, 0.05)
     lastFrame = frameTime
     if (travelSpeed != 0.0) {
-      val next = guideTravelMinute(minute, travelSpeed, elapsed, current.minutes)
+      val edge = (horizontal.position + if (travelSpeed > 0) timelineWidth(current) else 0.0) / current.scale
+      val runway = guideTimeRunway(edge, travelSpeed, current.loadedRanges)
+      val speed = kotlin.math.sign(travelSpeed) * minOf(kotlin.math.abs(travelSpeed), runway / 0.55)
+      val next = guideTravelMinute(minute, speed, elapsed, current.minutes)
       if (next != minute) {
         minute = next
         horizontal.snap(guideTimeOffset(minute - travelAnchor / current.scale, current.scale,
@@ -595,12 +616,20 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       val lead = (travelSpeed * 2).coerceIn(-720.0, 720.0)
       floor((minute + lead) / 180) * 180
     } else requestedEdge
-    if ((window != lastWindow || edge != lastRequestedEdge || trailing) && windowGate.take(SystemClock.uptimeMillis(), trailing)) {
+    val drive = when (heldKey) {
+      KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> "down"
+      KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_PAGE_UP -> "up"
+      KeyEvent.KEYCODE_DPAD_LEFT -> "left"
+      KeyEvent.KEYCODE_DPAD_RIGHT -> "right"
+      else -> "rest"
+    }
+    if ((window != lastWindow || edge != lastRequestedEdge || drive != lastDrive || trailing) && windowGate.take(SystemClock.uptimeMillis(), trailing)) {
       windowAtRest = false
       lastWindow = window
       lastRequestedEdge = edge
+      lastDrive = drive
       onWindow(mapOf("first" to window.first, "last" to window.last, "from" to window.from, "to" to window.to,
-        "requestedMinute" to edge))
+        "requestedMinute" to edge, "drive" to drive))
     }
   }
 

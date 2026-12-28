@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { guideRowIndex, keepGuideRows, setGuideRowsBasis, type GuideChannel } from '@vela/core';
 import { appleGuidePaintRows, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow } from '../src/widgets/guide/native-data';
 import { logoIdentity } from '../src/widgets/guide/logo';
+import { guideReadRows } from '../src/widgets/guide/geometry';
 
 test('Apple TV paints the visible rows when motion reaches either end of the lineup', () => {
   expect(appleGuidePaintRows(0, 150, 9, -1)).toEqual({ start: 0, end: 64 });
@@ -190,4 +191,13 @@ test('TV payload resends an unacknowledged row and a row reverting while a newer
   const pending = new Map([['first', 'newer'], ['new', 'listed']]);
   expect([...nativeGuideRowUpdates(current, confirmed, [pending])]).toEqual([['first', 'old'], ['new', 'listed']]);
   expect([...nativeGuideRowUpdates(current, confirmed, [])]).toEqual([['new', 'listed']]);
+});
+
+
+test('a remote preloads row runway, then narrows the channel set for time movement', () => {
+  expect(guideReadRows(207, 15_000, 5, 0, 0, 'rest')).toEqual({ start: 180, end: 278 });
+  expect(guideReadRows(207, 15_000, 5, 0, 0, 'down')).toEqual({ start: 188, end: 286 });
+  expect(guideReadRows(207, 15_000, 5, 0, 0, 'up')).toEqual({ start: 130, end: 226 });
+  expect(guideReadRows(207, 15_000, 5, 0, 0, 'right')).toEqual({ start: 196, end: 218 });
+  expect(guideReadRows(2, 8, 5, 0, 0, 'up')).toEqual({ start: 0, end: 8 });
 });
