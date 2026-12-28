@@ -54,6 +54,20 @@ test('an Android delta resends a row reverting while a newer write may still app
   expect(sender.acknowledge(intermediate.delivery, true)).toBe(false);
 });
 
+test('Android touch keeps the paint row when a listing page changes outside its window', () => {
+  const look = { ui: {}, font: () => ({}), tone: () => '#abc' } as unknown as GuideLook;
+  const prepare = androidGuideRowCache(look, true, true, 6, 64, 0);
+  const programme = { id: 'current', at: 0, span: 30, name: 'Programme', tone: -1 };
+  const channel = { id: 'row', name: 'Channel', logo: '', listed: true, listingsLoaded: true,
+    programmes: [programme] } as unknown as GuideChannel;
+  const original = prepare(channel, 0, 60, false, undefined);
+  const later = { ...channel, programmes: [...channel.programmes, { ...channel.programmes[0]!, id: 'later', at: 75 }] };
+  expect(prepare(later, 0, 60, false, undefined)).toBe(original);
+  expect(prepare({ ...later, favorite: true }, 0, 60, false, undefined)).not.toBe(original);
+  expect(prepare({ ...later, programmes: [{ ...later.programmes[0]!, name: 'Updated' }] },
+    0, 60, false, undefined).drawing.cells[0]?.clock?.name).toBe('Updated');
+});
+
 test('Apple TV paints the visible rows when motion reaches either end of the lineup', () => {
   expect(appleGuidePaintRows(0, 150, 9, -1)).toEqual({ start: 0, end: 64 });
   expect(appleGuidePaintRows(14991, 15000, 9, 1)).toEqual({ start: 14936, end: 15000 });

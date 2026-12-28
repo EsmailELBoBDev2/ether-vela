@@ -17,6 +17,7 @@ import { useLiveContext } from './live';
 import type { GuideLook } from './look';
 import { nativeTouchData, type TouchGuideStyle } from './native-touch-data';
 import { LaunchInteractive } from '../../launch-signal';
+import { latestFocusFrame } from '../../focus-frame';
 
 export type NativeGuideSurface = ComponentType<NativeGuideProps> & {
   touch?: boolean;
@@ -352,18 +353,25 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     const current = readListings();
     return current?.startsAt === model.startsAt && current?.minutes === model.minutes ? current : null;
   }, [readListings, model.startsAt, model.minutes]);
-  const data = useMemo(() => prepareData((deliverDirect ? compatibleListings() : listingModel) ?? model),
-    [prepareData, deliverDirect, compatibleListings, listingModel, model]);
+  const renderedListings = (deliverDirect ? compatibleListings() : listingModel) ?? model;
+  const data = useMemo(() => prepareData(renderedListings), [prepareData, renderedListings]);
   const subscribeData = useCallback((deliver: (payload: NativeGuideProps['data']) => void) => {
     let previous = compatibleListings();
-    deliver(previous ? prepareData(previous) : data);
-    return controller?.subscribe(() => {
+    deliver(previous && (!androidTouch || previous !== renderedListings) ? prepareData(previous) : data);
+    const frame = androidTouch ? latestFocusFrame(requestAnimationFrame,
+      (listings: typeof model) => deliver(prepareData(listings))) : undefined;
+    const unsubscribe = controller?.subscribe(() => {
       const current = compatibleListings();
       if (!current || current === previous) return;
       previous = current;
-      deliver(prepareData(current));
-    }) ?? (() => {});
-  }, [controller, compatibleListings, prepareData, data]);
+      if (frame) frame.request(current);
+      else deliver(prepareData(current));
+    });
+    return () => {
+      frame?.clear();
+      unsubscribe?.();
+    };
+  }, [controller, compatibleListings, prepareData, data, androidTouch, renderedListings]);
   const onWindow = useCallback(({ nativeEvent: v }: Parameters<NativeGuideProps['onWindow']>[0]) => {
     const p = latest.current;
     if (androidTouch) liveViewport.current = v;

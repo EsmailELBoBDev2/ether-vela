@@ -29,14 +29,32 @@ export function androidGuideRowCache(look: GuideLook, small: boolean, touch: boo
     drawing: draw(channel, programmes, from, to, recording),
   });
   const cache = new WeakMap<GuideChannel, ReturnType<typeof prepare>[]>();
+  // A listing page outside the paint window can replace the channel object
+  // without changing what Android touch needs to draw.
+  const recent = new Map<string, { channel: GuideChannel; entries: ReturnType<typeof prepare>[] }>();
   return (channel: GuideChannel, from: number, to: number, pendingTail: boolean, marks: ReadonlyMap<string, RecordingMark> | undefined) => {
     const pending = pendingTail && channel.listingsLoaded;
     const entries = cache.get(channel) ?? [];
     const sameWindow = entries.find(entry => entry.from === from && entry.to === to && entry.pending === pending);
     if (sameWindow && sameWindow.programmes.every((p, i) => sameWindow.recording[i] === marks?.get(p.id))) return sameWindow;
     const programmes = sameWindow?.programmes ?? channel.programmes.filter(p => p.at + p.span > from && p.at < to);
-    const entry = prepare(channel, from, to, pending, programmes, programmes.map(p => marks?.get(p.id)));
-    cache.set(channel, [entry, ...entries.filter(item => item !== sameWindow).slice(0, 2)]);
+    const last = touch ? recent.get(channel.id) : undefined;
+    const old = last?.channel;
+    const compatible = old && old.name === channel.name && old.number === channel.number && old.logo === channel.logo &&
+      old.favorite === channel.favorite && old.group === channel.group && old.archiveDays === channel.archiveDays &&
+      old.listed === channel.listed && old.listingsLoaded === channel.listingsLoaded &&
+      old.listingsUnavailable === channel.listingsUnavailable;
+    const reused = compatible ? last.entries.find(entry => entry.from === from && entry.to === to && entry.pending === pending &&
+      entry.programmes.length === programmes.length &&
+      entry.programmes.every((p, i) => p === programmes[i] && entry.recording[i] === marks?.get(p.id))) : undefined;
+    const entry = reused ?? prepare(channel, from, to, pending, programmes, programmes.map(p => marks?.get(p.id)));
+    const retained = [entry, ...entries.filter(item => item !== sameWindow).slice(0, 2)];
+    cache.set(channel, retained);
+    if (touch) {
+      recent.delete(channel.id);
+      recent.set(channel.id, { channel, entries: retained });
+      if (recent.size > 256) recent.delete(recent.keys().next().value!);
+    }
     return entry;
   };
 }
