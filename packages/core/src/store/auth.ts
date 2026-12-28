@@ -18,6 +18,7 @@ import { refusesSession, serverWait } from '../adapter/ether/transport';
 import { adoptViewer, ServerCredentials, type ServerKind } from '../session/servers';
 import type { SavedAccount, ViewerSelection } from '../session/viewers';
 import { msg, time } from '../i18n';
+import { dropGuideScopes } from '../live/guide';
 import type { Downloads } from './downloads';
 import type { ExternalAuthWindow, VelaPlatform } from './platform';
 import type { Session } from './session';
@@ -288,6 +289,7 @@ export class Auth {
     if (connection.record.kind !== 'silo' || (account?.profiles.length ?? 0) < 2) await endSession(connection, this.session);
     const viewer = account?.profiles.find(row => row.id === selection.profileId)?.providerId;
     roster.remove(selection);
+    dropGuideScopes(active ? undefined : serverId);
     try {
       if (viewer) await this.downloads?.removeViewer(serverId, viewer);
     } finally {
@@ -1100,6 +1102,7 @@ export class Auth {
     clearTimeout(timer);
     if (epoch !== this.session.epoch) return;
     await connection.credentials.set(null);
+    dropGuideScopes();
     // Signing in again keeps the downloads: the same viewer gets them back, another viewer is asked.
     if (viewerId) await this.downloads?.awaitSignIn(connection.record.id, viewerId);
     this.cancelQuick();
@@ -1122,6 +1125,7 @@ export class Auth {
       const stored = await this.session.tokens(connection);
       const viewerId = stored?.viewer.id || this.box.get().auth.viewerId;
       await endSession(connection, this.session);
+      dropGuideScopes(this.session.epoch === epoch ? undefined : connection.record.id);
       if (viewerId) await this.downloads?.removeViewer(connection.record.id, viewerId);
       if (epoch === this.session.epoch) {
         this.cancelQuick();
