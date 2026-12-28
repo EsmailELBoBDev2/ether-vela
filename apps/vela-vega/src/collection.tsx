@@ -90,7 +90,7 @@ const CollectionSurface = memo(function CollectionSurface({
 });
 
 export const nativeCollections: NativeCollections | undefined = Collection
-  ? { NativeRows: CollectionSurface, NativeGrid: CollectionSurface, HomeScroll, clampHomeScroll: true } : undefined;
+  ? { NativeRows: CollectionSurface, NativeGrid: CollectionSurface, HomeScroll, clampHomeScroll: true, windowHomeShelves: true } : undefined;
 
 let generation = 0;
 export const NativeList: ComponentType<NativeListProps> | undefined = List && memo(function NativeList({

@@ -44,6 +44,8 @@ struct GuideEngine {
     std::optional<Delivery> applyData(DataPacket& packet) noexcept;
     // NativeGuideProps supplies the full lineup separately from data.rows.
     void setChannels(std::string_view json) noexcept;
+    // Keep the painted lineup until the last chunk of its replacement arrives.
+    void stageChannels(std::string_view version, std::string_view json, bool first, bool last) noexcept;
     // The surface handles the command’s focus request and calls focus on host focus changes.
     void setCommand(std::string_view json) noexcept;
     // Measured size is in pixels. density converts data and typography from dp.

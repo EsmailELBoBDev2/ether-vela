@@ -15,19 +15,26 @@ export function nativeGuideChannels(rows: GuideChannel[], from: number, to: numb
   });
 }
 
-export function androidGuideRowCache(look: GuideLook, small: boolean, touch: boolean, scale: number, height: number, startsAt: number) {
+export function androidGuideRowCache(look: GuideLook, small: boolean, touch: boolean, scale: number, height: number, startsAt: number,
+  compact = false) {
   const draw = androidGuideDrawing(look, small, touch, scale, height, startsAt);
   const prepare = (channel: GuideChannel, from: number, to: number, pending: boolean,
-    programmes: GuideChannel['programmes'], recording: (RecordingMark | undefined)[]) => ({
-    from, to, pending, programmes, recording,
-    row: { id: channel.id, name: channel.name, number: channel.number, logo: channel.logo,
-      logoKey: logoIdentity(channel.id, channel.logo), loaded: channel.listingsLoaded && !pending, listed: channel.listed,
-      unavailable: Boolean(channel.listingsUnavailable),
-      android: { favourite: channel.favorite, group: channel.group, listed: channel.listed,
-        unavailable: Boolean(channel.listingsUnavailable), progress: null },
-      cells: programmes.map(p => ({ id: p.id, at: p.at, span: p.span })) },
-    drawing: draw(channel, programmes, from, to, recording),
-  });
+    programmes: GuideChannel['programmes'], recording: (RecordingMark | undefined)[]) => {
+    const raw = compact ? programmes.map(p => core.guideProgrammeFacts(p)) : undefined;
+    const compactRow = raw?.every(Boolean);
+    return {
+      from, to, pending, programmes, recording,
+      row: { id: channel.id, name: channel.name, number: channel.number, logo: channel.logo,
+        logoKey: logoIdentity(channel.id, channel.logo), loaded: channel.listingsLoaded && !pending, listed: channel.listed,
+        unavailable: Boolean(channel.listingsUnavailable),
+        android: { favourite: channel.favorite, group: channel.group, listed: channel.listed,
+          unavailable: Boolean(channel.listingsUnavailable), progress: null },
+        cells: programmes.map((p, index) => ({ id: p.id, at: p.at, span: p.span,
+          ...(compactRow && { facts: raw![index], name: p.name, tone: p.tone >= 0 && p.span * scale > 24 ? look.tone(p.tone) : '',
+            recording: recording[index] }) })) },
+      drawing: draw(channel, compactRow ? [] : programmes, from, to, recording),
+    };
+  };
   const cache = new WeakMap<GuideChannel, ReturnType<typeof prepare>[]>();
   // A listing page outside the paint window can replace the channel object
   // without changing what Android touch needs to draw.

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { guideClockRows, localeContext, setLocale, VelaError } from '@vela/core';
-import { LiveController, type LiveOptions } from '../src/widgets/guide/controller';
+import { LiveController, sameGuideChrome, type LiveOptions } from '../src/widgets/guide/controller';
 import { leftFor, liveGuideLeft, rebasedGuideLeft } from '../src/widgets/guide/geometry';
 import { guideTailPending } from '../src/widgets/guide/timeline';
 import { coversRange } from '../src/widgets/guide/navigation';
@@ -325,6 +325,61 @@ test('Live TV replaces a failing Home read that was still in flight during navig
     expect(reads).toBe(2);
     expect(controller.view().load).toBe('ready');
   } finally { closeGuide(); closeHome(); controller.dispose(); }
+});
+
+test('a guide-only listing answer arriving after return to Home is not published', async () => {
+  const time = clock();
+  const channels = Array.from({ length: 60 }, (_, index) => ({
+    id: String(index), name: String(index), number: String(index + 1), kind: 'tv' as const, favorite: false, artwork: [],
+  }));
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let started = false;
+  const controller = new LiveController({
+    timing: time.timing, scope: `obsolete-guide-surface-${++sequence}`, memory: { get: () => null, set: () => {} },
+    openWatch: () => {},
+    source: {
+      channels: async () => ({ items: channels, continuation: 'exhausted' }),
+      guide: async q => {
+        if (!q.channelIds?.includes('59')) return { ...q, items: [], continuation: 'exhausted' };
+        started = true;
+        await held;
+        return { ...q, items: [{ id: q.from, channelId: '59', name: 'Far guide listing', summary: '',
+          start: q.from, end: q.until, artwork: [] }], continuation: 'exhausted' };
+      },
+      tune: async () => { throw new Error('Unexpected tune'); }, stop: async () => {},
+    },
+  });
+  const closeHome = controller.open('home', false);
+  try {
+    await time.advance(200);
+    expect(controller.view().load).toBe('ready');
+    const closeGuide = controller.open('guide', false);
+    controller.setGuideChannels(['59']);
+    await time.advance(200);
+    expect(started).toBe(true);
+    closeGuide();
+    release();
+    await time.advance(200);
+    expect(guideClockRows(controller.view().guide!).find(row => row.id === '59')?.programmes).toEqual([]);
+  } finally { closeHome(); controller.dispose(); }
+});
+
+test('native guide chrome can retain its view across listing-only deliveries', async () => {
+  const s = setup();
+  s.fail(false);
+  const close = s.open();
+  try {
+    await s.time.advance(100);
+    const ready = s.controller.view();
+    const guide = ready.guide!;
+    expect(guide).not.toBeNull();
+    expect(sameGuideChrome(ready, { ...ready, guide: { ...guide, channels: [...guideClockRows(guide)] },
+      tile: { ...ready.tile } })).toBe(true);
+    expect(sameGuideChrome(ready, { ...ready, guide: { ...guide, minutes: guide.minutes + 30 } })).toBe(false);
+    expect(sameGuideChrome(ready, { ...ready, tile: { ...ready.tile, fullscreen: true } })).toBe(false);
+    expect(sameGuideChrome(ready, { ...ready, guide: { ...guide, tuneOrder: [...guide.tuneOrder] } })).toBe(false);
+  } finally { close(); s.controller.dispose(); }
 });
 
 test('a failure from an obsolete viewport still gates the next viewport request', async () => {

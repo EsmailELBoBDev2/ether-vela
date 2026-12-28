@@ -88,7 +88,7 @@ function GuideContent({ active, ...props }: GuideProps & { active: boolean }) {
   const live = useLiveContext();
   const controller = live?.controller;
   useLayoutEffect(() => { if (active) controller?.setGuideWidth(viewport.width); }, [active, controller, viewport.width]);
-  const current = useLiveView(active);
+  const current = useLiveView(active, live?.GuideSurface?.rowBudgetMs !== undefined && !props.focus);
   const retained = useDeferredValue(current);
   // The mounted grid can continue to navigate its existing listings while
   // the next response renders. Opening and the full-screen handoff are urgent.
@@ -257,7 +257,10 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const fold = useSharedValue(0);
   const nativeFold = Surface?.nativeFold === true;
   useLayoutEffect(() => { if (nativeFold) fold.value = 0; }, [nativeFold, fold, gridInstance, showGrid, phone]);
-  const picked = guideHeroSelection(rows, epoch, selected, handOff);
+  const latestGuide = Surface?.rowBudgetMs === undefined ? undefined : controller.view().guide;
+  const currentRow = latestGuide && latestGuide.startsAt === model.startsAt && guideRowById(rows, selected.channel)
+    ? guideRowById(guideClockRows(latestGuide), selected.channel) : undefined;
+  const picked = guideHeroSelection(currentRow ? [currentRow] : rows, epoch, selected, handOff);
   const pickedRef = useRef(picked);
   pickedRef.current = picked;
   const followsPreview = visible && !landscape && !expanded && (showGrid || cinematic);

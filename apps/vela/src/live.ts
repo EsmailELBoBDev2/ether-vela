@@ -44,7 +44,7 @@ function openCatchUp(channelId: string, programmeId: string, from: 'start' | und
 
 /** `session` changes with the server and viewer (the auth revision); null while signed out. `pending`
  * is true until this session either has its controller or turns out to have none. */
-export function useLiveController(store: Store, session: number | null, offered?: boolean): { controller: LiveController | null; pending: boolean } {
+export function useLiveController(store: Store, session: number | null, offered?: boolean, rowBudgetMs?: number): { controller: LiveController | null; pending: boolean } {
   const [entry, setEntry] = useState<{ session: number; controller: LiveController | null } | null>(null);
   useEffect(() => {
     if (process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS !== '1') return;
@@ -64,6 +64,7 @@ export function useLiveController(store: Store, session: number | null, offered?
         if (!access) return setEntry({ session, controller: null });
         made = new LiveController({
           source: liveSource(access.api, access.client),
+          rowBudgetMs,
           scope: access.scope,
           images: access.images,
           previewMode: access.previewMode,
@@ -91,7 +92,7 @@ export function useLiveController(store: Store, session: number | null, offered?
       made?.dispose();
       setEntry(null);
     };
-  }, [store, session, withheld]);
+  }, [store, session, withheld, rowBudgetMs]);
   const settled = session === null || withheld || entry?.session === session;
   return { controller: !withheld && entry?.session === session ? entry.controller : null, pending: !settled };
 }

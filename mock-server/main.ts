@@ -2613,6 +2613,8 @@ async function dispatch(req: Request): Promise<Response> {
   if ((req.method === 'POST' && (/^\/vela\/v0\/titles\/[^/]+\/download\/prepare$/.test(url.pathname)
     || /^\/vela\/v0\/downloads\/[^/]+\/grant$/.test(url.pathname)))
     || (req.method === 'DELETE' && /^\/vela\/v0\/downloads\/[^/]+$/.test(url.pathname))) return api(req, url, body);
+  // As Ether: saving a surface's switch is a plain PUT, outside the idempotency layer.
+  if (req.method === 'PUT' && /^\/vela\/v0\/surfaces\/[^/]+\/setting$/.test(url.pathname)) return api(req, url, body);
   // Plugin-screen mutations may carry the key as Ether's Idempotency-Key header (the header wins).
   const headerKey = req.headers.get('idempotency-key');
   const switching = req.method === 'POST' && url.pathname === '/vela/v0/profiles/switch';
