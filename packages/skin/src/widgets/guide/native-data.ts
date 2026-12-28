@@ -45,6 +45,18 @@ export function nativeTouchDrawingWindow(viewport: { from: number; to: number; r
   return { from: Math.max(0, first - gutter), to: Math.min(minutes, last + gutter) };
 }
 
+/**
+ * Query the same three-hour buckets while the finger and fling stay nearby.
+ * Extend beyond the predicted edge and keep a bucket behind for a reversal.
+ */
+export function nativeTouchTimeRead(viewport: { from: number; to: number; requestedMinute?: number | null },
+  drive: 'left' | 'right') {
+  const { from, to, requestedMinute } = viewport;
+  const left = Math.floor(Math.min(from, requestedMinute ?? from) / 180) * 180;
+  const right = Math.ceil(Math.max(to, requestedMinute ?? to) / 180) * 180;
+  return { from: left - (drive === 'left' ? 360 : 180), to: right + (drive === 'right' ? 360 : 180) };
+}
+
 type NativeChannel = { id: string; name: string; number: string; logo: string; logoKey: string; group?: string; favourite?: boolean };
 type CompareGuideRows = (previous: readonly GuideChannel[], next: readonly GuideChannel[]) => Iterable<number> | undefined;
 

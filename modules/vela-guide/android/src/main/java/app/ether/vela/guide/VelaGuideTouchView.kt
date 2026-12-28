@@ -61,6 +61,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   private var lastDrive: String? = null
   private var verticalDrive = "down"
   private var requestedMinute: Int? = null
+  private var horizontalDrive: String? = null
   private var lastRequestedMinute: Int? = null
   private var folded = false
   private var reportedFold = false
@@ -377,6 +378,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     val retainedWidth = (to - from) * g.scale
     val covered = guideTouchCoveredOffset(x, target, (if (from.isFinite()) from else prepared?.from ?: 0.0) * g.scale,
       (if (to.isFinite()) to else prepared?.to ?: g.minutes) * g.scale, g.timeline)
+    if (nextX != x) horizontalDrive = if (nextX > x) "right" else "left"
     if (pointer >= 0 && nextX != x) {
       val ahead = if (nextX > x) g.timeline else -g.timeline
       requestedMinute = g.requestedMinute(x, (target + ahead).coerceIn(0.0, g.maxX))
@@ -464,6 +466,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
       g.list -> null
       resting -> "rest"
       axis == GuideTouchAxis.Vertical -> verticalDrive
+      axis == GuideTouchAxis.Horizontal -> horizontalDrive
       else -> null
     }
     if (window == lastWindow && drive == lastDrive && folded == reportedFold && requestedMinute == lastRequestedMinute) return
@@ -502,6 +505,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
         lastRawX = downRawX
         lastRawY = downRawY
         axis = GuideTouchAxis.Pending
+        horizontalDrive = null
         requestedMinute = null
         pendingOpeningLeft = null
         held = false

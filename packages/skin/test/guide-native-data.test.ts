@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { guideRowIndex, keepGuideRows, setGuideRowsBasis, type GuideChannel } from '@vela/core';
-import { appleGuidePaintRows, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow } from '../src/widgets/guide/native-data';
+import { appleGuidePaintRows, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead } from '../src/widgets/guide/native-data';
 import { logoIdentity } from '../src/widgets/guide/logo';
 import { guideReadRows } from '../src/widgets/guide/geometry';
 
@@ -209,4 +209,13 @@ test('a remote preloads row runway, then narrows the channel set for time moveme
   expect(guideReadRows(207, 15_000, 5, 0, 0, 'up')).toEqual({ start: 130, end: 226 });
   expect(guideReadRows(207, 15_000, 5, 0, 0, 'right')).toEqual({ start: 196, end: 218 });
   expect(guideReadRows(2, 8, 5, 0, 0, 'up')).toEqual({ start: 0, end: 8 });
+});
+
+test('Android time flings read beyond the predicted edge and keep a bucket on reversal', () => {
+  expect(nativeTouchTimeRead({ from: 540, to: 660, requestedMinute: 810 }, 'right'))
+    .toEqual({ from: 360, to: 1260 });
+  expect(nativeTouchTimeRead({ from: 570, to: 690, requestedMinute: 835 }, 'right'))
+    .toEqual({ from: 360, to: 1260 });
+  expect(nativeTouchTimeRead({ from: 540, to: 660, requestedMinute: 450 }, 'left'))
+    .toEqual({ from: 0, to: 900 });
 });
