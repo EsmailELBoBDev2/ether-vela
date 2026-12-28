@@ -49,8 +49,12 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
   private var target = Double.NaN
   private var grabbed = false
   private var dragging = false
-  private var lastStep = 0L
   private var steeringKey = false
+  private var steerDirection = 0
+  private var steerDown = 0L
+  private var steerRepeat = 0L
+  private var steerFrame = 0L
+  private val steer = Runnable { advanceSteer() }
   private var lastPositionSecond = -1L
   private var lastDurationSecond = -1L
   private var positionText = ""
@@ -188,9 +192,15 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
     previewRequest++
     main.removeCallbacks(previewLater)
     preview.clear()
-    previewText = label(seconds, model?.live == true)
-    previewTextWidth = text.measureText(previewText)
+    updateTargetLabel()
     schedulePreview()
+  }
+
+  private fun updateTargetLabel() {
+    val formatted = label(target, model?.live == true)
+    if (previewText == formatted) return
+    previewText = formatted
+    previewTextWidth = text.measureText(formatted)
   }
 
   private fun schedulePreview() {
@@ -350,16 +360,27 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
     }
     if (direction != 0) {
       if (event.action == KeyEvent.ACTION_UP) {
-        steeringKey = false
-        if (!event.isCanceled) schedulePreview()
+        if (event.isCanceled) cancel() else releaseSteer()
         return true
       }
-      if (event.action == KeyEvent.ACTION_DOWN && !event.isCanceled &&
-        (event.repeatCount == 0 || event.eventTime - lastStep >= 150)) {
+      if (event.action == KeyEvent.ACTION_DOWN && !event.isCanceled) {
         steeringKey = true
-        lastStep = event.eventTime
+        val logicalDirection = if (layoutDirection == LAYOUT_DIRECTION_RTL) -direction else direction
         if (diagnostics) firstKey = event.eventTime
-        step(if (layoutDirection == LAYOUT_DIRECTION_RTL) -direction else direction, event.eventTime - event.downTime)
+        if (event.repeatCount == 0) {
+          steerDirection = 0
+          removeCallbacks(steer)
+          step(logicalDirection)
+        } else {
+          steerRepeat = SystemClock.uptimeMillis()
+          if (steerDirection != logicalDirection || steerDown != event.downTime) {
+            steerDirection = logicalDirection
+            steerDown = event.downTime
+            steerFrame = steerRepeat
+            main.removeCallbacks(rest)
+            postOnAnimation(steer)
+          }
+        }
       }
       return true
     }
@@ -383,12 +404,42 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
     return super.dispatchKeyEvent(event)
   }
 
-  private fun step(direction: Int, held: Long) {
+  private fun advanceSteer() {
     val data = model ?: return
-    val multiplier = minOf(10, 1 + held / 500).toDouble()
+    val now = SystemClock.uptimeMillis()
+    if (steerDirection == 0) return
+    if (!isFocused || !active || now - steerRepeat > 250) {
+      releaseSteer()
+      return
+    }
+    val delta = if (steerDirection < 0) -data.back else data.forward
+    val previous = shown()
+    val next = scrubTravel(previous, start, end, delta, now - steerDown, now - steerFrame)
+    if (next != previous) {
+      target = next
+      if (next.toLong() != previous.toLong()) updateTargetLabel()
+      invalidate()
+    }
+    steerFrame = now
+    postOnAnimation(steer)
+  }
+
+  private fun releaseSteer() {
+    steeringKey = false
+    steerDirection = 0
+    removeCallbacks(steer)
+    schedulePreview()
+    if (!grabbed && target.isFinite()) {
+      main.removeCallbacks(rest)
+      main.postDelayed(rest, 650)
+    }
+  }
+
+  private fun step(direction: Int) {
+    val data = model ?: return
     val delta = if (direction < 0) -data.back else data.forward
     if (length <= 0) return
-    showTarget((shown() + delta * multiplier).coerceIn(start, end))
+    showTarget((shown() + delta).coerceIn(start, end))
     main.removeCallbacks(rest)
     if (!grabbed) main.postDelayed(rest, 650)
     refresh()
@@ -422,7 +473,7 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
 
   override fun performAccessibilityAction(action: Int, arguments: android.os.Bundle?): Boolean {
     if (active && (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD || action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) {
-      step(if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) 1 else -1, 0)
+      step(if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) 1 else -1)
       commit()
       return true
     }
@@ -452,6 +503,8 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
     grabbed = false
     dragging = false
     steeringKey = false
+    steerDirection = 0
+    removeCallbacks(steer)
     main.removeCallbacks(rest)
   }
 
