@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.os.SystemClock
 import android.util.Log
-import android.view.Choreographer
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ViewConfiguration
@@ -45,10 +44,11 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     set(value) {
       if (field == value) return
       field = value
-      if (isAttachedToWindow) {
-        Choreographer.getInstance().removeFrameCallback(frames)
-        if (value) Choreographer.getInstance().postFrameCallback(frames)
-      }
+      frameStart = 0
+      lastFrame = 0
+      frameCount = 0
+      worstFrame = 0
+      pendingKeyCount = 0
     }
   internal var allowPull = false
     set(value) {
@@ -647,29 +647,25 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
 
   private fun surface() = if (model?.rows == true) "rows" else "grid"
   override fun dispatchDraw(canvas: Canvas) {
-    if (diagnostics) {
-      val now = System.nanoTime()
-      if (lastFrame != 0L) worstFrame = maxOf(worstFrame, now - lastFrame)
-      lastFrame = now
-      frameCount++
-    }
     super.dispatchDraw(canvas)
-  }
-
-  private val frames = object : Choreographer.FrameCallback {
-    override fun doFrame(frameTimeNanos: Long) {
-      if (!isAttachedToWindow) return
-      if (diagnostics && isShown) {
-        if (frameStart == 0L) frameStart = frameTimeNanos
-        if (frameTimeNanos - frameStart >= 1_000_000_000L) {
-          Log.i(TAG, "Vela native ${surface()} frames $frameCount worstMs ${worstFrame / 1_000_000f}")
-          frameCount = 0
-          worstFrame = 0
-          frameStart = frameTimeNanos
-          lastFrame = 0L
-        }
-      }
-      if (diagnostics) Choreographer.getInstance().postFrameCallback(this)
+    if (!diagnostics || !isShown) return
+    val now = System.nanoTime()
+    val interval = now - lastFrame
+    if (lastFrame == 0L || interval > 250_000_000L) {
+      // An idle gap is not a dropped frame. Start a new sample when drawing resumes.
+      frameStart = now
+      frameCount = 0
+      worstFrame = 0
+    } else {
+      worstFrame = maxOf(worstFrame, interval)
+    }
+    lastFrame = now
+    frameCount++
+    if (now - frameStart >= 1_000_000_000L) {
+      Log.i(TAG, "Vela native ${surface()} frames $frameCount worstMs ${worstFrame / 1_000_000f}")
+      frameStart = now
+      frameCount = 0
+      worstFrame = 0
     }
   }
 
@@ -700,13 +696,11 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
     viewTreeObserver.addOnGlobalFocusChangeListener(focusChange)
-    if (diagnostics) Choreographer.getInstance().postFrameCallback(frames)
     scheduleVisible()
   }
 
   override fun onDetachedFromWindow() {
     viewTreeObserver.removeOnGlobalFocusChangeListener(focusChange)
-    Choreographer.getInstance().removeFrameCallback(frames)
     removeCallbacks(fireLong)
     removeCallbacks(reportFocus)
     removeCallbacks(visibleWork)

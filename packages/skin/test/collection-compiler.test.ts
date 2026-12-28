@@ -59,9 +59,11 @@ test('binds progress and focus without recompiling the template', async () => {
     progressSeconds: 30, durationSeconds: 100, contextParts: [] } as Partial<Card> as Card } satisfies Ctx;
   const drawing = compiler.bind('one', context, { route: 'library', tv: true } as Env, {
     viewport: { width: 1920, height: 1080, insets: { top: 0, bottom: 0, left: 0, right: 0 } },
-    image: uri => ({ uri }),
+    image: uri => ({ uri, headers: { Authorization: 'fixture-auth' } }),
   });
-  expect(drawing.rest.some(command => command.kind === 'image' && command.uri === '/art')).toBe(true);
+  expect(drawing.rest.find(command => command.kind === 'image' && command.uri === '/art')).toMatchObject({
+    headers: { Authorization: 'fixture-auth' },
+  });
   expect(drawing.rest.some(command => command.style.width === '30%')).toBe(true);
   expect(drawing.focused).toBeDefined();
 });
@@ -76,11 +78,11 @@ test('range requests align to pages and stop at the real end', () => {
 const { planCollection } = await import('../src/collection/plan');
 const { ROOT_TEXT } = await import('../src/text-inheritance');
 
-test.each(skins)('%s can plan a populated Home row and library grid without binding all cards', async id => {
+test.each(skins)('%s retains the Home route shell and plans a sparse library grid', async id => {
   const module = await import(id === 'cinematic' ? '@vela/protocol/fixtures/skins/cinematic' : `@vela/protocol/fixtures/skins/${id}/document`);
   const doc = resolveDocument(module.cinematicDoc ?? module.default, 1920);
   const card = { id: 'one', kind: 'movie', name: 'One', poster: '/poster', contextParts: [], genres: [] } as Partial<Card> as Card;
-  const row = { id: 'row', name: 'Row', items: [card], nextCursor: '', presentation: '', layout: 'poster' };
+  const row = { id: 'row', name: 'Row', items: [card], nextCursor: '', presentation: '', layout: 'standard' };
   const common = { load: 'ready', tv: true, isTV: true, width: 1920, flags: [], query: '',
     navigation: [], libraries: [], rowLoading: [], home: { rows: [row], hero: [], nextCursor: '' },
     library: { layout: 'grid', view: 'library', viewLoad: 'ready', model: { id: 'movies', items: [card], more: true, total: 20000 } } };
@@ -98,7 +100,27 @@ test.each(skins)('%s can plan a populated Home row and library grid without bind
   if (home?.kind !== 'box' || library?.kind !== 'box') throw Error('expected route box');
   const plannedHome = planCollection(home, root, { ...host, env: { ...common, route: 'home' } as unknown as Env }, ROOT_TEXT, 1920, 1, true, false, true);
   const plannedLibrary = planCollection(library, root, { ...host, env: { ...common, route: 'library' } as unknown as Env }, ROOT_TEXT, 1920, 1, true, false, true);
-  expect(plannedHome?.lanes[0]?.bind(0)?.id).toBe('one:0');
+  expect(plannedHome).toBeUndefined();
+  if (id === 'cinematic') {
+    const rails: Extract<RNode, { kind: 'box' }>[] = [];
+    const collect = (node: RNode) => {
+      if (node.kind === 'box') {
+        if (node.children.some(child => child.kind === 'repeat' && child.over === 'row.items')) rails.push(node);
+        node.children.forEach(collect);
+      } else if (node.kind === 'repeat') collect(node.item);
+    };
+    collect(home);
+    const homeHost = { ...host, env: { ...common, route: 'home' } as unknown as Env };
+    const sampleRow = row as Partial<NonNullable<Ctx['row']>> as NonNullable<Ctx['row']>;
+    const ctx = { ...root, row: sampleRow };
+    const plan = rails.map(rail => planCollection(rail, ctx, homeHost, ROOT_TEXT, 1920, 1, false, true, true))
+      .find(candidate => candidate !== undefined);
+    const drawing = plan?.lanes[0]?.bind(0);
+    expect(drawing?.id).toBe('one:0');
+    expect(drawing?.rest.some(op => op.style.aspectRatio === 2 / 3 && op.style.flexShrink === 0)).toBe(true);
+    for (const rail of rails) expect(planCollection(rail, { ...ctx, row: { ...sampleRow, purpose: 'continue' } },
+      homeHost, ROOT_TEXT, 1920, 1, false, true, true)).toBeUndefined();
+  }
   expect(plannedLibrary?.lanes[0]?.lane.total).toBe(20000);
   expect(plannedLibrary?.lanes[0]?.bind(19999)).toBeNull();
 });

@@ -1,16 +1,17 @@
 package app.ether.vela.collection
 
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.view.KeyEvent
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import com.bumptech.glide.Glide
 import com.bumptech.glide.load.model.GlideUrl
+import com.bumptech.glide.load.resource.gif.GifDrawable
 import com.bumptech.glide.load.model.LazyHeaders
 import com.bumptech.glide.request.target.CustomTarget
 import com.bumptech.glide.request.transition.Transition
@@ -24,7 +25,7 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
   private var rest: CardDrawing.Scene? = null
   private var focus: CardDrawing.Scene? = null
   private var lift: CardDrawing.Lift? = null
-  private val targets = mutableListOf<CustomTarget<Bitmap>>()
+  private val targets = mutableListOf<CustomTarget<Drawable>>()
   private val images = mutableMapOf<ImageKey, MutableList<CardDrawing.Layer>>()
   private val placeholder = Paint(Paint.ANTI_ALIAS_FLAG)
   private val shape = RectF()
@@ -136,18 +137,33 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
         for (name in headers.keys()) builder.addHeader(name, headers.getString(name))
         GlideUrl(key.uri, builder.build())
       } else key.uri
-      val target = object : CustomTarget<Bitmap>(key.width, key.height) {
-        override fun onResourceReady(resource: Bitmap, transition: Transition<in Bitmap>?) {
+      val target = object : CustomTarget<Drawable>(key.width, key.height) {
+        override fun onResourceReady(resource: Drawable, transition: Transition<in Drawable>?) {
+          val bitmap = when (resource) {
+            is BitmapDrawable -> resource.bitmap
+            is GifDrawable -> resource.firstFrame
+            else -> return
+          }
           for (layer in layers) {
-            layer.bitmap = resource
+            layer.bitmap = bitmap
             layer.loaded = true
-            if (key.fit == "contain" || key.fit == "scale-down" || key.fit == "none") {
-              val scale = minOf(key.width.toFloat() / resource.width, key.height.toFloat() / resource.height)
-                .let { if (key.fit == "contain") it else minOf(1f, it) }
-              val bounds = layer.imageBounds
-              val dx = (key.width - resource.width * scale) / 2f
-              val dy = (key.height - resource.height * scale) / 2f
-              bounds.inset(dx, dy)
+            val source = layer.imageSource
+            source.set(0, 0, bitmap.width, bitmap.height)
+            val bounds = layer.imageBounds
+            val sx = bounds.width() / bitmap.width
+            val sy = bounds.height() / bitmap.height
+            if (key.fit == "cover") {
+              val scale = maxOf(sx, sy)
+              val cropX = ((bitmap.width - bounds.width() / scale) / 2).roundToInt()
+              val cropY = ((bitmap.height - bounds.height() / scale) / 2).roundToInt()
+              source.inset(cropX.coerceIn(0, (bitmap.width - 1) / 2), cropY.coerceIn(0, (bitmap.height - 1) / 2))
+            } else if (key.fit == "contain" || key.fit == "scale-down" || key.fit == "none") {
+              val scale = when (key.fit) {
+                "contain" -> minOf(sx, sy)
+                "scale-down" -> minOf(1f, sx, sy)
+                else -> 1f
+              }
+              bounds.inset((bounds.width() - bitmap.width * scale) / 2, (bounds.height() - bitmap.height * scale) / 2)
             }
           }
           invalidate()
@@ -164,12 +180,12 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
         }
       }
       targets.add(target)
-      val request = requests.asBitmap().load(source).override(key.width, key.height)
-      when (key.fit) {
-        "cover" -> request.centerCrop()
-        "contain", "scale-down" -> request.fitCenter()
-        else -> request.dontTransform()
-      }.into(target)
+      // Expo Image registers SVG -> Drawable, not SVG -> Bitmap. That transcoder
+      // rasterizes SVGs on Glide's decode worker and returns a sized BitmapDrawable.
+      requests.asDrawable().load(source).override(key.width, key.height)
+        .downsample(if (key.fit == "cover") com.bumptech.glide.load.resource.bitmap.DownsampleStrategy.CENTER_OUTSIDE
+          else com.bumptech.glide.load.resource.bitmap.DownsampleStrategy.FIT_CENTER)
+        .dontTransform().into(target)
     }
   }
 
