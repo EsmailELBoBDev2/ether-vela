@@ -40,12 +40,14 @@ export function markBundleReady() {
 export function App() {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const sectionReached = useRef(false);
+  const storageTiming = useRef<{ began: number; ready: number }>();
   const traceSection = () => {
     if (!config.guideDiagnostics || sectionReached.current) return;
     const route = navigation.getCurrentRoute();
     if (!route || !isSectionScreen(route.name)) return;
     sectionReached.current = true;
-    console.info('VelaVega phase signedInSection');
+    const timing = storageTiming.current;
+    console.info(`VelaVega phase signedInSection bundle_at_ms=${bundleReadyAt} storage_at_ms=${timing?.began ?? 0} ready_at_ms=${timing?.ready ?? 0} section_at_ms=${Date.now()}`);
   };
   // BaseNavigationContainer leaves the remote to the shared Back dispatcher.
   // Consume Back even if navigation has no history, to suppress the OS default exit.
@@ -59,7 +61,9 @@ export function App() {
     void Promise.all([loadPreferences(config.skin), loadSecrets()])
       .then(() => {
         if (config.guideDiagnostics) {
-          console.info(`VelaVega phase storageReady bundle_at_ms=${bundleReadyAt} storage_at_ms=${storageStartedAt} ready_at_ms=${Date.now()}`);
+          const ready = Date.now();
+          storageTiming.current = { began: storageStartedAt, ready };
+          console.info(`VelaVega phase storageReady bundle_at_ms=${bundleReadyAt} storage_at_ms=${storageStartedAt} ready_at_ms=${ready}`);
         }
         setState('ready');
       }, () => setState('error'));
