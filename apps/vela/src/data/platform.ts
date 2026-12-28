@@ -195,6 +195,10 @@ export function platform(): VelaPlatform {
     etherOrigin: config.server || (__DEV__ ? DEVELOPMENT_SERVER : undefined),
     secrets,
     playbackPreferences: preferences,
+    ...(androidTv && { clearGuideOpening: (serverId: string, viewerId: string) => {
+      requireOptionalNativeModule<{ clearScopedOpeningLineup?(scope: string): void }>('VelaGuide')
+        ?.clearScopedOpeningLineup?.(`${serverId}|${viewerId}`);
+    } }),
     device: device(),
     appVersion: config.appVersion,
     media: VelaPlayer.capabilities(),

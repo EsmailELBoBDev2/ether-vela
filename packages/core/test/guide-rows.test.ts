@@ -267,9 +267,11 @@ test('only the current and previous large guide scopes stay warm', async () => {
 });
 
 test('forgetting a server and signing out drop the retained guide lineups', async () => {
+  const opening = new Set<string>();
   const platform = {
     secrets: new MemoryStore(), device: { name: 'Test', platform: 'web' as const }, appVersion: 'test', artWidth: 640,
     media: { containers: [], videoCodecs: [], audioCodecs: [], subtitleFormats: [], hls: false, mse: false },
+    clearGuideOpening: (serverId: string, viewerId: string) => { opening.delete(`${serverId}|${viewerId}`); },
   };
   const session = new Session(platform);
   const first = session.servers.add('ether', 'One', 'https://one.example');
@@ -282,10 +284,12 @@ test('forgetting a server and signing out drop the retained guide lineups', asyn
   await load('other-server|viewer', ['c1'], makeChannels(15_000));
   session.selected = () => session.connection(second.id);
   session.tokens = async () => null;
-  const auth = new Auth(new StateBox({ auth: initialAuth } as VelaState), session, platform);
+  opening.add(`${second.id}|viewer`).add(`${second.id}|other-viewer`).add('other-server|viewer');
+  const auth = new Auth(new StateBox({ auth: { ...initialAuth, viewerId: 'viewer' } } as VelaState), session, platform);
   // Sign-out clears the guide before refreshing public server options.
   session.resetSession = () => {};
   await auth.signOut();
+  expect([...opening]).toEqual([`${second.id}|other-viewer`, 'other-server|viewer']);
   expect(guideOpeningRows(`${second.id}|viewer`, 'c1')).toBeUndefined();
   expect(guideOpeningRows('other-server|viewer', 'c1')).toBeUndefined();
 });

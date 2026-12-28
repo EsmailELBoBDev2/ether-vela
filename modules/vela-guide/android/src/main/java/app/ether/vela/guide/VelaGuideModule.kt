@@ -15,6 +15,12 @@ class VelaGuideModule : Module() {
     Function("readScopedOpeningLineup") { scope: String ->
       openingLineups?.getString("viewer.$scope", null)
     }
+    Function("clearScopedOpeningLineup") { scope: String ->
+      openingLineups?.let { storage ->
+        val recent = storage.getString("recent", null)?.split('\n').orEmpty().filter { it != scope }
+        storage.edit().remove("viewer.$scope").putString("recent", recent.joinToString("\n")).apply()
+      }
+    }
     Function("writeScopedOpeningLineup") { scope: String, value: String ->
       if (scope.length <= 512 && value.toByteArray().size <= 64 * 1024) openingLineups?.let { storage ->
         val recent = storage.getString("recent", null)?.split('\n').orEmpty().filter { it != scope } + scope
