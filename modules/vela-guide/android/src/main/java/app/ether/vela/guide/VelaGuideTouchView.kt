@@ -351,7 +351,10 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     super.onDraw(canvas)
     if (!drawing) return
     val save = canvas.save()
-    canvas.translate(0f, countHeight * density)
+    // React Native can disable child clipping. Keep either renderer's opaque fill inside the guide body.
+    val bodyTop = countHeight * density
+    canvas.clipRect(0f, bodyTop, width.toFloat(), height.toFloat())
+    canvas.translate(0f, bodyTop)
     if (g.list) chrome.drawList(canvas) else {
       val grid = canvas.save()
       if (g.rtl) canvas.scale(-1f, 1f, width / 2f, 0f)
