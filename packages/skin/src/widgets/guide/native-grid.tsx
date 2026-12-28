@@ -100,14 +100,15 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const [measuredWidth, setMeasuredWidth] = useState(0);
   const touch = touchMetrics !== undefined, nowList = props.nowList === true, android = Surface.selfDrawn === true;
   const controller = useLiveContext()?.controller;
-  const readListings = useCallback(() => !touch && props.active ? props.liveView().guide : null,
-    [props.active, props.liveView, touch]);
-  const latestListings = useSyncExternalStore(!touch && props.active ? controller?.subscribe ?? subscribeIdle : subscribeIdle,
+  const directListings = !touch || android && !nowList;
+  const readListings = useCallback(() => directListings && props.active ? props.liveView().guide : null,
+    [directListings, props.active, props.liveView]);
+  const latestListings = useSyncExternalStore(directListings && props.active ? controller?.subscribe ?? subscribeIdle : subscribeIdle,
     readListings, readListings);
   // The chrome can defer its render. Match the timeline origin until the grid receives its new geometry.
   const listingModel = latestListings && latestListings.startsAt === model.startsAt && latestListings.minutes === model.minutes
     ? latestListings : model;
-  const listingRows = touch ? rows : guideClockRows(listingModel);
+  const listingRows = directListings ? guideClockRows(listingModel) : rows;
   const fontScale = touchMetrics?.fontScale ?? 1, insets = touchMetrics?.insets;
   const phone = touch && !!props.phone, reserve = touch ? props.phone?.nativePreviewHeight ?? 0 : 0;
   const groups = touch && (!!props.onGroups || !!props.nativeGroups), compact = touch && props.compact, still = touch && props.still;
@@ -249,8 +250,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     // TV can place ruler labels ahead of the reported viewport while focus moves.
     const ticks = android || !touch ? model.ticks : nowList ? []
       : model.ticks.filter(tick => tick.minute >= window.from && tick.minute <= window.to);
-    const payload = touch ? rows.slice(firstRow, endRow)
-      : nativeGuidePayloadRows(rows, listingRows, index, firstRow, endRow, android);
+    const payload = directListings ? nativeGuidePayloadRows(rows, listingRows, index, firstRow, endRow, android)
+      : rows.slice(firstRow, endRow);
     const visible = payload.map(channel =>
       pendingTail && channel.listingsLoaded ? { ...channel, listingsLoaded: false } : channel);
     if (!touch && process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1') {
@@ -281,7 +282,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
         scale, row, window, now, look, small, marks, android, touch)),
       minutes: model.minutes, scale, row, rail, now, startsAt: model.startsAt ?? (android ? Date.now() - model.nowMinute * 60000 : fallbackStart.current),
       ...((android || !touch) && { loadedRanges: listingModel.loadedRanges }) };
-  }, [rows, listingRows, index, firstRow, endRow, drawingFrom, drawingTo, pendingTail, model.minutes, model.ticks, dayLabel, model.nowLabel, now, epoch, model.startsAt, listingModel.loadedRanges, scale, row, rail, look, small, marks, android, appleTV, touch, nowList, fontScale, compact, phone, reserve, still, groups, insets?.bottom, insets?.left, insets?.right]);
+  }, [rows, listingRows, index, firstRow, endRow, drawingFrom, drawingTo, pendingTail, model.minutes, model.ticks, dayLabel, model.nowLabel, now, epoch, model.startsAt, listingModel.loadedRanges, scale, row, rail, look, small, marks, android, appleTV, touch, directListings, nowList, fontScale, compact, phone, reserve, still, groups, insets?.bottom, insets?.left, insets?.right]);
   const onWindow = useCallback(({ nativeEvent: v }: Parameters<NativeGuideProps['onWindow']>[0]) => {
     const p = latest.current;
     const first = nativeGuideWindowStart(v, rowIndex.current);
@@ -320,8 +321,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     if (e.action === 'groups') { p.onGroups?.(); return; }
     if (e.action === 'top') { topRef.current(); return; }
     const gridChannel = p.rows[rowIndex.current.get(e.channel) ?? -1];
-    const guide = !touch ? p.liveView().guide : null;
-    const channel = guide && guide.startsAt === p.model.startsAt
+    const guide = directListings ? p.liveView().guide : null;
+    const channel = guide && guide.startsAt === p.model.startsAt && (!touch || guide.minutes === p.model.minutes)
       ? guideRowById(guideClockRows(guide), e.channel) ?? gridChannel : gridChannel;
     if (!channel) return;
     if (e.action === 'watch') { p.onWatch(channel.id); return; }
@@ -337,7 +338,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     if (e.press || e.action === 'details') flushSelection();
     else { clearTimeout(selectionTimer.current); selectionTimer.current = setTimeout(flushSelection, 250); }
     if (e.press) { if (programme) p.onPress(channel, programme); else if (!touch) p.onWatch(channel.id); }
-  }, [navigation, flushSelection, touch]);
+  }, [navigation, flushSelection, directListings, touch]);
   const onExit = useCallback(({ nativeEvent: e }: Parameters<NativeGuideProps['onExit']>[0]) => {
     flushSelection();
     if (e.navigation) { navigation?.top(); return; }
