@@ -21,7 +21,7 @@ export interface GuideRowDrawingProps {
 /** Only the visible time window plus a margin crosses the native drawing boundary. */
 export function rowDrawing(channel: GuideChannel, programmes: GuideProgramme[], scale: number, height: number,
   window: { from: number; to: number }, now: number, look: GuideLook, small: boolean,
-  marks?: ReadonlyMap<string, RecordingMark>, android = false, touch = false): RowDrawing {
+  marks?: ReadonlyMap<string, RecordingMark>, android = false, touch = false, includeGeneralAccessibilityLabel = true): RowDrawing {
   const originX = Math.max(0, window.from) * scale;
   return { channelId: channel.id, originX, width: Math.max(1, window.to * scale - originX), height, radius: look.radiusCell,
     colours: { background: look.page, surface: look.ui.raised, cell: look.cell, live: look.live, liveEdge: look.liveEdge, edge: look.hairline, fill: look.liveFill, accent: look.programmeLiveInk, ink: look.programmeInk, secondary: look.programmeSecondary },
@@ -37,7 +37,7 @@ export function rowDrawing(channel: GuideChannel, programmes: GuideProgramme[], 
       ...(touch ? { ended: p.ended && p.replay !== 'catchUp', replay: p.replay === 'catchUp', recording } : {}),
       title: p.span >= 10 ? touch ? p.name : `${recording ? (recording === 'conflict' ? '\u25CB ' : '\u25CF ') : ''}${p.replay === 'catchUp' ? `\u21BA ${p.name}` : p.name}` : '', detail: p.span * scale > 110 ? [p.airing ? p.remainingLabel : msg('ui.startEnd', { start: p.startLabel, end: p.endLabel }), p.episode].filter(Boolean).join(' · ') : '',
       tone: p.tone >= 0 && p.span * scale > 24 ? look.tone(p.tone) : '',
-      label: msg('ui.programmeStartToEndChannelProgrammeDetails', { programme: p.name, channel: channel.name, start: p.startLabel, end: p.endLabel })
-        + (p.replay === 'catchUp' ? `, ${msg('catchUp.replayable')}` : '') + (recording ? `, ${recordingMarkLabel(recording)}` : '') };
+      label: includeGeneralAccessibilityLabel ? msg('ui.programmeStartToEndChannelProgrammeDetails', { programme: p.name, channel: channel.name, start: p.startLabel, end: p.endLabel })
+        + (p.replay === 'catchUp' ? `, ${msg('catchUp.replayable')}` : '') + (recording ? `, ${recordingMarkLabel(recording)}` : '') : '' };
     }) };
 }

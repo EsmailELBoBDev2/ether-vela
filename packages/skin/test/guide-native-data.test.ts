@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { guideRowIndex, keepGuideRows, setGuideRowsBasis, type GuideChannel } from '@vela/core';
-import { appleGuideDrawingWindow, appleGuidePaintRows, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow } from '../src/widgets/guide/native-data';
+import { appleGuideDrawingWindow, appleGuidePaintRows, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead } from '../src/widgets/guide/native-data';
 import { logoIdentity } from '../src/widgets/guide/logo';
 import { guideReadRows } from '../src/widgets/guide/geometry';
 
@@ -143,6 +143,15 @@ test('touch preparation extends toward the fling within the timeline and a bound
   expect(nativeTouchDrawingWindow({ ...viewport, requestedMinute: 300 }, 720)).toEqual({ from: 180, to: 480 });
 });
 
+test('wide Android touch keeps prepared columns on both sides of a predicted edge', () => {
+  expect(nativeTouchDrawingWindow({ from: 300, to: 480, requestedMinute: 660 }, 1440, true))
+    .toEqual({ from: 180, to: 720 });
+  expect(nativeTouchDrawingWindow({ from: 300, to: 480, requestedMinute: 180 }, 1440, true))
+    .toEqual({ from: 60, to: 600 });
+  expect(nativeTouchDrawingWindow({ from: 30, to: 210, requestedMinute: 240 }, 300, true))
+    .toEqual({ from: 0, to: 300 });
+});
+
 test('native touch time commands keep the viewport row while channel commands still target a row', () => {
   const index = new Map([['visible', 18000], ['selected', 12]]);
   expect(nativeGuideCommandChannel(undefined, true, true, false, 'visible', 'selected', index)).toBe('');
@@ -207,4 +216,13 @@ test('a remote preloads row runway, then narrows the channel set for time moveme
   expect(guideReadRows(207, 15_000, 5, 0, 0, 'up')).toEqual({ start: 130, end: 226 });
   expect(guideReadRows(207, 15_000, 5, 0, 0, 'right')).toEqual({ start: 196, end: 218 });
   expect(guideReadRows(2, 8, 5, 0, 0, 'up')).toEqual({ start: 0, end: 8 });
+});
+
+test('Android time flings read beyond the predicted edge and keep a bucket on reversal', () => {
+  expect(nativeTouchTimeRead({ from: 540, to: 660, requestedMinute: 810 }, 'right'))
+    .toEqual({ from: 360, to: 1260 });
+  expect(nativeTouchTimeRead({ from: 570, to: 690, requestedMinute: 835 }, 'right'))
+    .toEqual({ from: 360, to: 1260 });
+  expect(nativeTouchTimeRead({ from: 540, to: 660, requestedMinute: 450 }, 'left'))
+    .toEqual({ from: 0, to: 900 });
 });

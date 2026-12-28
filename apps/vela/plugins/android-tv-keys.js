@@ -14,6 +14,8 @@ module.exports = function withAndroidTVKeys(config) {
     const marker = '  // Vela Android TV hardware events';
     if (mod.modResults.contents.includes(marker)) return mod;
     const traceNavigation = process.env.VELA_PERF_NAVIGATION === '1';
+    const previewHttpTrace = process.env.VELA_PREVIEW_HTTP_TRACE === '1' && process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'
+      ? require('./android-playback-http-trace') : '';
     const navigationTrace = traceNavigation ? `
   // Measurement builds collect the OS events before dispatch. Dump after the input and settle window.
   private val velaNavSamples = mutableListOf<String>()
@@ -789,7 +791,7 @@ ${homeScroll}
         requestFocus()
       }
     }`;
-    mod.modResults.contents = mod.modResults.contents.replace(superCreate, match => `${match}\n${openingFocus}`);
+    mod.modResults.contents = mod.modResults.contents.replace(superCreate, match => `${previewHttpTrace}${match}\n${openingFocus}`);
     return mod;
   });
 };
