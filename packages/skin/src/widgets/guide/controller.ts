@@ -185,7 +185,7 @@ export class LiveController {
   private guideLookahead: (GuideRange & { blockMinutes?: number }) | undefined;
   private runway: { key: string; from: number; end: number } | undefined;
   private horizontalGuideRows: string | undefined;
-  private tvRunway: { request: TvGuideRunway; promise: Promise<void> } | undefined;
+  private tvRunway: { request: TvGuideRunway; priority: Promise<void> } | undefined;
   private tvRunwayQueued: TvGuideRunway | undefined;
   private tvRunwayModels: { request: TvGuideRunway; model: GuideRunwayModel }[] = [];
   private tvRunwayPartial: GuideRunwayModel | undefined;
@@ -507,7 +507,7 @@ export class LiveController {
   }
 
   private beforeTvLineupPage = (): Promise<void> | undefined => this.tvRunway
-    ? this.tvRunway.promise.then(() => this.tvTimeHold?.done)
+    ? this.tvRunway.priority.then(() => this.tvTimeHold?.done)
     : this.tvTimeHold?.done;
 
   private requestTvRunway(rows: Channel[], at: number, backward: boolean): Promise<void> | undefined {
@@ -525,7 +525,7 @@ export class LiveController {
     }
     if (this.tvRunway) {
       this.tvRunwayQueued = covered(this.tvRunway.request) ? undefined : { rows, anchor, backward, from, until };
-      return this.tvRunway.promise;
+      return this.tvRunway.priority;
     }
     const request = { rows, anchor, backward, from, until };
     const visit = this.guideVisit;
@@ -534,11 +534,15 @@ export class LiveController {
     const day = this.day;
     const now = this.timing.now();
     const measure = navigationTiming('TV priority runway', true);
-    const promise = loadGuideRunway(this.options.source, this.options.scope, now, day, { channels: rows, from, until, backward },
+    let publish!: () => void;
+    const priority = new Promise<void>(resolve => { publish = resolve; });
+    this.tvRunway = { request, priority };
+    void loadGuideRunway(this.options.source, this.options.scope, now, day, { channels: rows, from, until, backward },
       { archive: this.catchUpOffer.archive, archiveDays: this.catchUpOffer.maxDays, clock: () => this.timing.now(), cancelled,
         onVisible: model => {
           this.tvRunwayPartial = model;
           this.emit();
+          publish();
         } }, this.options.images).then(model => {
       if (cancelled()) return;
       this.tvRunwayPartial = undefined;
@@ -550,13 +554,13 @@ export class LiveController {
     }, error => {
       if (!cancelled()) guideFailure(error);
     }).finally(() => {
+      publish();
       this.tvRunway = undefined;
       const queued = this.tvRunwayQueued;
       this.tvRunwayQueued = undefined;
       if (queued) this.requestTvRunway(queued.rows, queued.anchor, queued.backward);
     });
-    this.tvRunway = { request, promise };
-    return promise;
+    return priority;
   }
 
   /** Reserve future listings before they enter a native guide viewport. */

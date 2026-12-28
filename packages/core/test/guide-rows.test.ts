@@ -354,3 +354,32 @@ test('a saved TV opening frame still follows the complete lineup without viewpor
   await Bun.sleep(0);
   expect(notified).toBe(1);
 });
+
+test('TV advances through each confirmed slice without waiting for a farther slice', async () => {
+  const rows = makeChannels(2);
+  const source = api(rows);
+  const hour = 3_600_000;
+  const from = NOW - hour, until = NOW + 8 * hour;
+  let release!: () => void;
+  const tail = new Promise<void>(resolve => { release = resolve; });
+  const visible: [number, number][] = [];
+  const whole = loadGuideRunway({
+    ...source, guideWindowCapacity: () => ({ maxChannels: 2, maxWindowMinutes: 180 }),
+    guideWindow: async query => {
+      if (Date.parse(query.from) >= from + 6 * hour) await tail;
+      return source.guideWindow(query);
+    },
+  }, 'tv-slow-tail-runway', NOW, 0, { channels: rows, from, until }, {
+    clock: () => NOW, onVisible: model => {
+      const range = model.loadedRanges![0]!;
+      visible.push([model.startsAt! + range.from * 60000, model.startsAt! + range.to * 60000]);
+    },
+  });
+  try {
+    await Bun.sleep(5);
+    expect(visible.at(-1)).toEqual([from, from + 6 * hour]);
+  } finally {
+    release();
+    await whole;
+  }
+});

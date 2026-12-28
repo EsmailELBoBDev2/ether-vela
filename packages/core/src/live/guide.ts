@@ -697,7 +697,10 @@ export function guideOpeningFrame(channels: Channel[], now: number, day: number,
 }
 
 interface GuideRunwayRead { channels: Channel[]; from: number; until: number }
-interface GuideRunwayWindow extends GuideRunwayRead { parts: readonly { from: number; until: number }[] }
+interface GuideRunwayWindow extends GuideRunwayRead {
+  parts: readonly { from: number; until: number }[];
+  partReady?(index: number): void;
+}
 export type GuideRunwayModel = GuideModel & { travelStartAt: number; travelEndAt: number; runwayValidUntil: number };
 
 /** Project a small group of known rows across midnight without waiting for the lineup or day reads. */
@@ -732,16 +735,25 @@ export async function loadGuideRunway(api: GuideApi, scope: string, now: number,
     const ids = read.channels.map(channel => channel.id);
     const projectWindow = (window: GuideRunwayWindow) =>
       projectGuide(guarded, day, now, retained, images, undefined, ids, undefined, options, window);
-    const whole = projectWindow({ channels: read.channels, from, until, parts });
-    // Limited or legacy endpoints need several transfers. Dispatch all parts
-    // together and paint the near one from the same row promises as it arrives.
-    const nearest = parts[0];
     let complete = false;
-    if (options.onVisible && nearest && parts.length > 1) {
-      void projectWindow({ channels: read.channels, ...nearest, parts: [nearest] }).then(model => {
-        if (!complete && !options.cancelled?.()) options.onVisible?.(atBounds(model));
+    const ready = new Set<number>();
+    let frontier = 0, delivered = 0;
+    // Publish the confirmed prefix in travel order while distant requests are still pending.
+    const partReady = options.onVisible && parts.length > 1 ? (index: number) => {
+      ready.add(index);
+      const previous = frontier;
+      while (ready.has(frontier)) frontier++;
+      if (frontier === previous || frontier === parts.length) return;
+      const count = frontier;
+      const first = parts[0]!, last = parts[count - 1]!;
+      void projectWindow({ channels: read.channels, from: Math.min(first.from, last.from),
+        until: Math.max(first.until, last.until), parts: parts.slice(0, count) }).then(model => {
+        if (complete || count <= delivered || options.cancelled?.()) return;
+        delivered = count;
+        options.onVisible?.(atBounds(model));
       }, () => {});
-    }
+    } : undefined;
+    const whole = projectWindow({ channels: read.channels, from, until, parts, partReady });
     try { return atBounds(await whole); }
     finally { complete = true; }
   });
@@ -981,7 +993,10 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
   const windowOrigin = prelude ? from : start;
   const readWindow = (from: number, until: number) =>
     listings(api, scope, from, until, readAt, channelIds, options?.revalidate, options?.initialLineup, opening, false, options, runway?.channels);
-  const windows = runway ? await Promise.all(runway.parts.map(part => readWindow(part.from, part.until)))
+  const windows = runway ? await Promise.all(runway.parts.map((part, index) => readWindow(part.from, part.until).then(window => {
+    runway.partReady?.(index);
+    return window;
+  })))
     : range || splitDay ? await Promise.all(guideWindows(from, until, windowOrigin, end).map(window =>
       readWindow(window.from, window.until))) : [await readWindow(from, Math.max(from + MINUTE, until))];
   checkCancelled();
