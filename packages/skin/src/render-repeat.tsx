@@ -134,13 +134,13 @@ function lazyQuiet(homeSettled: boolean) {
 
 export const HomeShelf = createContext<{ cursor: ReturnType<typeof shelfLookahead>; slot: number } | null>(null);
 
-type LazyRepeatBudget = { axis: 'x' | 'y'; first: number; batch: number; restReach?: number; laterShelf?: boolean; viewportOnly?: boolean; quietAfterScroll?: boolean };
+type LazyRepeatBudget = { axis: 'x' | 'y'; first: number; batch: number; restReach?: number; laterShelf?: boolean; viewportOnly?: boolean; quietAfterScroll?: boolean; reserveSpace?: boolean };
 
 /** Items drawn as they come within reach, the rest held by a spacer of their estimated extent (the
  * drawn items' average pitch), so a row's scroll extent and a page's height stay as they were.
  * Items never leave once drawn. Growth is checked after each draw, as the route scrolls and as the
  * row scrolls. */
-export function LazyRepeat<T>({ axis, first, batch, restReach, items, draw, children, wanted = 0, laterShelf = false, viewportOnly = false, quietAfterScroll = false }: LazyRepeatBudget & {
+export function LazyRepeat<T>({ axis, first, batch, restReach, items, draw, children, wanted = 0, laterShelf = false, viewportOnly = false, quietAfterScroll = false, reserveSpace = true }: LazyRepeatBudget & {
   items?: T[]; draw?: (item: T, slot: number) => ReactElement; children?: ReactElement[]; wanted?: number;
 }) {
   const [count, setCount] = useState(() => liteRender() ? lazyInitialCount(axis, true, laterShelf) : first);
@@ -313,20 +313,21 @@ export function LazyRepeat<T>({ axis, first, batch, restReach, items, draw, chil
     <>
       {drawn}
       {complete ? null : <LazySpacer key="lazy-rest" axis={axis} shown={shown} length={length}
-        guided={guidedTV} spacer={spacer} notePitch={notePitch} ahead={ahead} />}
+        guided={guidedTV} spacer={spacer} notePitch={notePitch} ahead={ahead} reserveSpace={reserveSpace} />}
     </>
   );
 }
 
 /** Changing an estimated spacer size does not render the repeat or its mounted items again. */
-const LazySpacer = memo(function LazySpacer({ axis, shown, length, guided, spacer, notePitch, ahead }: {
+const LazySpacer = memo(function LazySpacer({ axis, shown, length, guided, spacer, notePitch, ahead, reserveSpace }: {
   axis: 'x' | 'y'; shown: number; length: number; guided: boolean;
   spacer: React.RefObject<HostInstance | null>; notePitch(pitch: number): void; ahead(): void;
+  reserveSpace: boolean;
 }) {
   const [pitch, setPitch] = useState(0);
   const sample = useRef<LazySample | null>(null);
   const guess = axis === 'x' ? 0 : Dimensions.get('window').height / 3;
-  const extent = lazyExtent(length - shown, pitch, guess);
+  const extent = reserveSpace ? lazyExtent(length - shown, pitch, guess) : 1;
   return <View ref={spacer} nativeID={guided ? `vela-lazy-rest-${axis}:${shown}` : undefined}
     pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
     style={axis === 'x' ? { width: extent, alignSelf: 'stretch' } : { height: extent }}

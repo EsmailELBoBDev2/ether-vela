@@ -491,10 +491,13 @@ function SkinNodeView({ node, ctx: given, route, hero, changed, artwork }: { nod
     const seasonEpisodes = node.over === 'detail.episodes' && env.detail?.title[0]?.kind === 'season';
     const repeat = !node.items && (seasonEpisodes || lazyRepeats()) ? LAZY_REPEATS[node.over] : undefined;
     const homeShelf = env.route === 'home' && (node.over === 'home.rows' || node.over === 'row.items');
+    // Kepler can scroll its native view while a key is held without waiting for a focus target.
+    const clampToDrawnShelves = homeShelf && (Platform.OS as string) === 'kepler';
     const lazy = repeat && {
       ...repeat,
-      viewportOnly: homeShelf && liteRender(),
-      quietAfterScroll: homeShelf,
+      viewportOnly: homeShelf && liteRender() && !clampToDrawnShelves,
+      quietAfterScroll: homeShelf && !clampToDrawnShelves,
+      reserveSpace: !clampToDrawnShelves,
       laterShelf: node.over === 'row.items' && !!ctx.row && ctx.index > 0,
     };
     if (rail) {
