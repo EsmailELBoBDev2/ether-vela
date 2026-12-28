@@ -292,8 +292,8 @@ function createSurface(nodes: Nodes, read: () => NativeGuideProps) {
     if (repaint) {
       const diagnostics = read().diagnostics;
       const began = diagnostics ? view.performance.now() : 0;
-      painter.paint(engine, ratio);
-      if (diagnostics) {
+      const painted = painter.paint(engine, ratio);
+      if (painted && diagnostics) {
         const moved = engine.x !== paintedX || engine.y !== paintedY;
         paintedX = engine.x; paintedY = engine.y;
         const at = view.performance.now(), visible = engine.window();

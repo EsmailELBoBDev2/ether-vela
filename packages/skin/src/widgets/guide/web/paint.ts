@@ -312,7 +312,7 @@ export class GuidePainter {
 
   paint(engine: GuideEngine, dpr: number) {
     const { ctx, canvas, look } = this;
-    if (!engine.data || !look || engine.width <= 0 || engine.height <= 0) return;
+    if (!engine.data || !look || engine.width <= 0 || engine.height <= 0) return false;
     const { width, height, rail, ruler, x, y, rowHeight } = engine;
     const physicalWidth = Math.ceil(width * dpr), physicalHeight = Math.ceil(height * dpr);
     if (canvas.width !== physicalWidth || canvas.height !== physicalHeight) {
@@ -322,7 +322,7 @@ export class GuidePainter {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     rect(ctx, look.page, 0, 0, width, height);
     rect(ctx, look.panel, 0, 0, width, height);
-    if (!this.fontsReady) return;
+    if (!this.fontsReady) return false;
     const data = engine.data;
     const key = `${width}:${dpr}:${x}:${data.now}:${data.scale}:${engine.origin}:${rail}:${rowHeight}:${data.emptyLabel}`;
     const horizontal = this.key !== key;
@@ -394,5 +394,6 @@ export class GuidePainter {
       ctx.fill();
       this.text(ctx, data.nowLabel, rail + pill + 8, ruler / 2, size + 1, look.liveInk, 12, 650);
     }
+    return true;
   }
 }
