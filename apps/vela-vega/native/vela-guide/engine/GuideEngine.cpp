@@ -41,6 +41,30 @@ void include(std::vector<Range>& ranges, Range incoming) {
     }
 }
 
+void removeCoverage(std::vector<Range>& ranges, Range cleared) {
+    if (cleared.to <= cleared.from) return;
+    for (size_t i = 0; i < ranges.size();) {
+        auto& range = ranges[i];
+        if (range.from >= cleared.to) break;
+        if (range.to <= cleared.from) {
+            ++i;
+        } else if (range.from < cleared.from && range.to > cleared.to) {
+            const auto end = range.to;
+            range.to = cleared.from;
+            ranges.insert(ranges.begin() + i + 1, {cleared.to, end});
+            break;
+        } else if (range.from < cleared.from) {
+            range.to = cleared.from;
+            ++i;
+        } else if (range.to > cleared.to) {
+            range.from = cleared.to;
+            break;
+        } else {
+            ranges.erase(ranges.begin() + i);
+        }
+    }
+}
+
 bool covers(const std::vector<Range>& ranges, double from, double to) {
     const auto it = std::upper_bound(ranges.begin(), ranges.end(), from,
         [](double minute, const Range& range) { return minute < range.from; });
@@ -304,28 +328,31 @@ void updateRow(Row& row, const Json& raw, const Json& drawing, const Data& data)
     const double to = from + drawing.get("width").numeric() / data.scale;
     const bool unavailable = rail.get("unavailable").flag(raw.get("unavailable").flag());
     const bool loaded = raw.get("loaded").flag() || unavailable;
+    const bool knownEmpty = loaded && !unavailable && !raw.get("listed").flag(rail.get("listed").flag());
     // A pending response can contain partial listings. Keep previously prepared
     // cells and only replace entries actually supplied by that response.
-    if (!incoming.empty() || (loaded && !row.cells.empty() && to > from)) {
+    if (!incoming.empty() || (knownEmpty && !row.cells.empty() && to > from)) {
         row.cells.erase(std::remove_if(row.cells.begin(), row.cells.end(), [&](const Cell& cell) {
             if (ids.count(cell.id) && cell.end > data.origin + from && cell.start < data.origin + to) return true;
             // Only a confirmed interior replacement can invalidate previous cells.
             // Retain boundary programmes because the payload is a sliding window.
-            return loaded && cell.start >= data.origin + from && cell.end <= data.origin + to &&
+            return (knownEmpty || (loaded && !incoming.empty())) &&
+                cell.start >= data.origin + from && cell.end <= data.origin + to &&
                 (!data.hasLoadedRanges || covers(data.loaded, cell.start - data.origin, cell.end - data.origin));
         }), row.cells.end());
         row.cells.insert(row.cells.end(), std::make_move_iterator(incoming.begin()), std::make_move_iterator(incoming.end()));
         row.indexCells();
     }
     if (!loaded) return;
-    if (!data.hasLoadedRanges) {
-        include(row.coverage, {data.origin + from, data.origin + to});
-        if (unavailable) include(row.unavailable, {data.origin + from, data.origin + to});
-    } else {
+    const auto confirm = [&](Range range) {
+        include(row.coverage, range);
+        if (unavailable) include(row.unavailable, range);
+        else removeCoverage(row.unavailable, range);
+    };
+    if (!data.hasLoadedRanges) confirm({data.origin + from, data.origin + to});
+    else {
         for (const auto& range : data.loaded) {
-            const Range overlap{data.origin + std::max(from, range.from), data.origin + std::min(to, range.to)};
-            include(row.coverage, overlap);
-            if (unavailable) include(row.unavailable, overlap);
+            confirm({data.origin + std::max(from, range.from), data.origin + std::min(to, range.to)});
         }
     }
 }
@@ -458,8 +485,8 @@ struct GuideEngine::State {
     }
 
     void setLineup(std::vector<Channel> next) {
-        stopMotion();
-        auto old = channels.empty() ? std::string() : channels[selected].id;
+        const auto old = channels.empty() ? std::string() : channels[selected].id;
+        const size_t oldIndex = selected;
         std::unordered_map<std::string, size_t> nextIndex;
         nextIndex.reserve(next.size());
         for (size_t i = 0; i < next.size(); ++i) nextIndex.try_emplace(next[i].id, i);
@@ -470,9 +497,16 @@ struct GuideEngine::State {
         windowAtRest = true;
         const auto match = index.find(old);
         selected = match != index.end() ? match->second : std::min(selected, channels.empty() ? 0 : channels.size() - 1);
-        if (positioned && !channels.empty()) {
-            if (selected * data.row < y) y = selected * data.row;
-            if ((selected + 1) * data.row > y + body()) y = (selected + 1) * data.row - body();
+        if (match == index.end()) {
+            stopMotion();
+        } else if (oldIndex != selected) {
+            const auto delta = static_cast<double>(selected) - static_cast<double>(oldIndex);
+            y += delta * data.row;
+            if (settleY) *settleY += delta * data.row;
+            if (held) {
+                held->position = std::clamp(held->position + delta, 0.0, static_cast<double>(channels.size() - 1));
+                held->row = static_cast<size_t>(std::clamp(held->row + delta, 0.0, static_cast<double>(channels.size() - 1)));
+            }
         }
         layout();
     }
@@ -754,18 +788,22 @@ struct GuideEngine::State {
             canvas.text(labelX + watchOffset, mid, w - watchOffset, 16, s.ink, s.medium, data.watch, 620);
         }
         const Cell* active = selection && row ? row->at(data.origin + minute) : nullptr;
+        bool outlinedCell = false;
         if (row) {
             for (size_t i = first; i < row->cells.size(); ++i) {
                 const auto& cell = row->cells[i];
                 if (cell.start >= to) break;
                 if (cell.end <= from) continue;
                 const float start = timeX(cell.start - data.origin);
-                drawCell(canvas, cell, std::max(left, start + 2),
-                         std::min(width, std::max(start + 4, timeX(cell.end - data.origin) - 2)),
-                         top, bottom, &cell == active);
+                const float cellLeft = std::max(left, start + 2);
+                const float cellRight = std::min(width, std::max(start + 4, timeX(cell.end - data.origin) - 2));
+                if (cellRight <= cellLeft) continue;
+                const bool isActive = &cell == active;
+                drawCell(canvas, cell, cellLeft, cellRight, top, bottom, isActive);
+                outlinedCell |= isActive;
             }
         }
-        if (selection && !active && (pending || hasCells)) {
+        if (selection && !outlinedCell && (pending || hasCells)) {
             const float cursor = std::clamp(timeX(minute) - 12, left, std::max(left, width - 24));
             canvas.round(cursor, top, std::min(24.f, width - cursor), bottom - top, s.radius, s.accent, 2);
         }
