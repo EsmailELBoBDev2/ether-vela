@@ -14,6 +14,10 @@ struct GuideRunwayProbe {
         precondition(spans.intersects(55, 65))
         precondition(!spans.intersects(160, 200))
         precondition(GuideLoadedSpans([:]).edge(at: 0, forward: true) == nil)
+        let shifted = spans.shifted(by: 1440)
+        precondition(shifted.edge(at: 1494, forward: true) == 1530)
+        precondition(shifted.edge(at: 1620, forward: true) == nil)
+        precondition(!shifted.intersects(55, 65))
 
         var waiting = GuideRunwayWait()
         precondition(!waiting.mayPass(edge: 90, now: 0))

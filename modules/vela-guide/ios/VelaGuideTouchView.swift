@@ -151,7 +151,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         } else { selected = nil }
         oldWindow = nil
         hovered = nil
-        details.removeAll(); drawings.removeAll(); retainedRows.removeAll()
+        details.removeAll(); drawings.removeAll(); coverage.removeAll(); retainedRows.removeAll()
         for slot in slots { slot.invalidate() }
     }
 
@@ -183,9 +183,21 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         minutes = max(1, guideNumber(data["minutes"], 1440))
         startsAt = (data["startsAt"] as? NSNumber)?.doubleValue ?? 0
         now = guideNumber(data["now"], -1)
-        if oldStart != startsAt || oldScale != scale || oldRow != row || styleVersion != oldVersion {
+        let delta = oldStart > 0 && startsAt > 0 ? CGFloat((oldStart - startsAt) / 60000) : 0
+        if oldScale != scale || oldRow != row || styleVersion != oldVersion {
             drawings.removeAll(keepingCapacity: true); coverage.removeAll(keepingCapacity: true)
             labels.removeAll(keepingCapacity: true)
+        } else if delta != 0 {
+            // A sliding date range changes coordinates even when the programme
+            // pictures at the current absolute time are still usable.
+            let shift = delta * scale
+            for id in Array(drawings.keys) {
+                guard var drawing = drawings[id] else { continue }
+                drawing["originX"] = guideNumber(drawing["originX"], 0) + shift
+                drawings[id] = drawing
+                coverage[id] = coverage[id]?.shifted(by: shift)
+            }
+            labels = Dictionary(uniqueKeysWithValues: labels.map { ($0.key + Int(delta.rounded()), $0.value) })
         }
         for tick in data["ticks"] as? [[String: Any]] ?? [] {
             labels[Int(guideNumber(tick["minute"], 0))] = (tick["label"] as? String ?? "", tick["hour"] as? Bool ?? false)
@@ -199,10 +211,12 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             if style.nowList, let index = indices[id] { rowOffsets.update(index, height: style.nowHeight(raw)) }
         }
         for raw in data["drawings"] as? [[String: Any]] ?? [] {
-            if let id = raw["channelId"] as? String {
-                drawings[id] = raw
-                coverage[id] = GuideLoadedSpans(raw)
-            }
+            guard let id = raw["channelId"] as? String else { continue }
+            let cells = raw["cells"] as? [[String: Any]] ?? []
+            if cells.isEmpty, drawings[id] != nil,
+               details[id]?["empty"] as? Bool != true, details[id]?["unavailable"] as? Bool != true { continue }
+            drawings[id] = raw
+            coverage[id] = GuideLoadedSpans(raw)
         }
         if retainedRows.count > 256 {
             let evicted = retainedRows.sorted { $0.value < $1.value }.prefix(retainedRows.count - 256)
@@ -212,7 +226,6 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         clock.text = data["nowLabel"] as? String
         accessibilityLabel = style.label("guide")
         applyStyle()
-        let delta = oldStart > 0 && startsAt > 0 ? CGFloat((oldStart - startsAt) / 60000) : 0
         if lineupChanged || oldMode != style.nowList { stopFling() }
         else if let goal = flingGoal, oldStart != startsAt || oldScale != scale {
             flingGoal = CGPoint(x: (goal.x / oldScale + delta) * scale, y: goal.y)

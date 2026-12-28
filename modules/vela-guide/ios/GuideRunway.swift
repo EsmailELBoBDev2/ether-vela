@@ -20,6 +20,12 @@ struct GuideLoadedSpans {
         cells.contains { $0.lowerBound < right && $0.upperBound > left }
     }
 
+    private init(cells: [Range<CGFloat>]) { self.cells = cells }
+
+    func shifted(by distance: CGFloat) -> Self {
+        Self(cells: cells.map { ($0.lowerBound + distance)..<($0.upperBound + distance) })
+    }
+
     /// Grow from the visible edge through contiguous intervals and reserve the
     /// outermost loaded cell. A gap or a missing row ends the runway immediately.
     func edge(at visible: CGFloat, forward: Bool) -> CGFloat? {
