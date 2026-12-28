@@ -1,4 +1,4 @@
-import { useNativeList, type ListRow } from '../../native-list';
+import { useNativeMixedList, type ListRow } from '../../native-list';
 // A control's menu: a compact glass panel over the control bar with the menu's name above a
 // radio list. On TV focus starts on the active choice and stays inside until the menu closes.
 import { lastInput } from '../../tv-focus';
@@ -24,15 +24,6 @@ import { REMOTE_TRACE, traceRemoteEntry } from './remote-trace';
 const ReturnScroll = createContext<RefObject<ComponentRef<typeof ScrollView> | null> | null>(null);
 const LARGE_MENU_TEXT_SCALE = 1.5;
 const ChoiceRoom = createContext<number | undefined>(undefined);
-
-/**
- * The native list for a player menu's choices. These menus mix a few choices with buttons and fields, and on
- * Apple TV the remote's focus doesn't cross from those into a native list: there every row is a plain control.
- */
-export function useMenuList() {
-  const NativeList = useNativeList();
-  return Platform.OS === 'ios' && Platform.isTV ? undefined : NativeList;
-}
 
 /** Keeps focus inside on TV; a plain view elsewhere (react-native-web has no focus guide). */
 function FocusTrap({ children }: { children: ReactNode }) {
@@ -77,7 +68,7 @@ export function MenuPanel({
   onPanelLayout?(width: number, height: number): void;
 }) {
   const { viewport } = useHost();
-  const NativeList = useMenuList();
+  const NativeList = useNativeMixedList();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const [anchor, setAnchor] = useState<{ left: number; top: number; width: number } | null>(null);
   useEffect(() => {
@@ -297,7 +288,7 @@ function playerChoices(children: ReactNode, parent = ''): { row: ListRow; choose
 
 /** Native choices live inside the existing panel, along with its separate buttons and fields. */
 export function PlayerChoices({ look, children, trap = false }: PlayerChoicesProps) {
-  const NativeList = useMenuList();
+  const NativeList = useNativeMixedList();
   if (!NativeList) return <>{children}</>;
   const choices = playerChoices(children);
   if (!choices.length) return null;
@@ -314,7 +305,7 @@ export function PlayerList({ look, rows, selected, initialFocus, trap = false, o
   look: PlayerLook; rows: readonly ListRow[]; selected?: string; initialFocus?: string; trap?: boolean;
   onPick: import('../../native-list').NativeListProps['onPick'];
 }) {
-  const NativeList = useMenuList();
+  const NativeList = useNativeMixedList();
   const room = useContext(ChoiceRoom);
   const { height, fontScale } = useWindowDimensions();
   if (!NativeList || !rows.length) return null;

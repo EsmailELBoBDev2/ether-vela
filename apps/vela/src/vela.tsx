@@ -41,7 +41,7 @@ import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { PlexProfileDialog, ServersProvider } from '@vela/skin/src/widgets/auth';
 import { LiveProvider, useLiveBindings } from '@vela/skin/src/widgets/guide';
 import { NativeList } from '../../../modules/vela-list/src';
-import { NativeListContext } from '@vela/skin/src/native-list';
+import { NativeListContext, NativeMixedListContext } from '@vela/skin/src/native-list';
 import { GuideRowDrawing, PagePaintSurface, writeGuideTrace } from '@vela/guide-native';
 import { useGuideSurface } from './data/guide-surface';
 import { setGuideTraceSink } from '@vela/core';
@@ -342,16 +342,19 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
   // every route under them (a watch route would start its session again).
   return (
     <NativeListContext.Provider value={NativeList}>
-      <LiveProvider controller={live} pending={livePending} Player={VelaPlayerView}
-        nativeFirstPicture={Platform.OS === 'android' && Platform.isTV} GuideRow={GuideRowDrawing} GuideSurface={GuideSurface}>
-        <MultiviewProvider value={multiview}>
-          <ServersProvider value={signedIn ? serverSwitch : null}>
-            <AppHost store={store} state={state} live={live}>
-              {children}
-            </AppHost>
-          </ServersProvider>
-        </MultiviewProvider>
-      </LiveProvider>
+      {/* On Apple TV the remote's focus doesn't cross from React's controls into a native list. */}
+      <NativeMixedListContext.Provider value={Platform.OS === 'ios' && Platform.isTV ? undefined : NativeList}>
+        <LiveProvider controller={live} pending={livePending} Player={VelaPlayerView}
+          nativeFirstPicture={Platform.OS === 'android' && Platform.isTV} GuideRow={GuideRowDrawing} GuideSurface={GuideSurface}>
+          <MultiviewProvider value={multiview}>
+            <ServersProvider value={signedIn ? serverSwitch : null}>
+              <AppHost store={store} state={state} live={live}>
+                {children}
+              </AppHost>
+            </ServersProvider>
+          </MultiviewProvider>
+        </LiveProvider>
+      </NativeMixedListContext.Provider>
     </NativeListContext.Provider>
   );
 }

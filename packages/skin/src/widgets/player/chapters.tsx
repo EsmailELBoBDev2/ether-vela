@@ -1,3 +1,4 @@
+import { useNativeMixedList } from '../../native-list';
 import { listItemForEvent } from '../../native-list-model';
 // Chapters as a strip over the timeline: one card per chapter with its start time and name,
 // the one playing marked and filling as it plays. Choosing a card seeks to its start. The
@@ -10,7 +11,7 @@ import { msg } from '@vela/core';
 import type { PlayerLook } from './look';
 import { timecode, type ChapterMark, type PlayerView } from './present';
 import { useFocusClaim } from '../common/focus-claim';
-import { ChoiceRow, PlayerList, useMenuList } from './menu';
+import { ChoiceRow, PlayerList } from './menu';
 import { chapterAt, chapterProgress } from './paused-rails-model';
 export { chapterAt, chapterProgress };
 
@@ -23,7 +24,7 @@ interface Props {
 
 /** In the menu, use its vertical scroller so even long titles have the full panel width. */
 export function ChapterList({ look, view, disabled, onSeek }: Props) {
-  const NativeList = useMenuList();
+  const NativeList = useNativeMixedList();
   const current = chapterAt(view.chapters, view.position);
   const [entry] = useState(() => view.chapters[current]?.id);
   const choices = useMemo(() => NativeList ? view.chapters.map(chapter => ({

@@ -99,3 +99,10 @@ export interface NativeListProps extends ViewProps {
 
 export const NativeListContext = createContext<ComponentType<NativeListProps> | undefined>(undefined);
 export const useNativeList = () => useContext(NativeListContext);
+
+/**
+ * The list for menus that mix a few choices with buttons and fields. A host whose remote can't cross from those
+ * into its native list supplies none, and every row there is a plain control.
+ */
+export const NativeMixedListContext = createContext<ComponentType<NativeListProps> | undefined>(undefined);
+export const useNativeMixedList = () => useContext(NativeMixedListContext);
