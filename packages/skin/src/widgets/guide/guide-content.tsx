@@ -440,6 +440,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
             height={tileHeight}
             small={small}
             phone={phone}
+            folded={phoneFolded}
             still={still}
             controller={controller}
             onWatch={watch}

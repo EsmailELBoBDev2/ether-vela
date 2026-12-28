@@ -51,7 +51,9 @@ function PreviewPictures({ silent }: { silent: boolean }) {
           {reveal => <Player plan={plan} playActionId={picture.actionId} command={active ? command : freeze} ambient
             onSnapshot={active ? snapshot => {
               if (snapshot.sessionId !== picture.plan.sessionId) return;
-              if (live.controller.tileSnapshot(snapshot, 'preview')) reveal();
+              const started = live.controller.tileSnapshot(snapshot, 'preview');
+              // A folded preview can remount while the controller still considers this session playing.
+              if (started || (snapshot.state === 'playing' && !snapshot.waiting && snapshot.videoPresented === true)) reveal();
             } : undefined}
             onSessionRefresh={active ? event => live.controller.tileFailed(event.sessionId, event.refusedRevision) : undefined}
             onError={active ? () => live.controller.tileFailed(picture.plan.sessionId) : undefined}
