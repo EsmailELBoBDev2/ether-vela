@@ -351,6 +351,13 @@ final class GuideTouchRow {
         }
     }
 
+    func menuSource(programme: String, inRail: Bool, now: Bool) -> UIView? {
+        if now { return nowRow }
+        if inRail { return gutter }
+        if programme.isEmpty { return placeholder.isHidden ? nil : placeholder }
+        return cells.prefix(used).first { !$0.isHidden && $0.cell.id == programme }
+    }
+
     func hide() {
         guard !programmes.isHidden else { return }
         gutter.cancel(); nowRow.cancel()
