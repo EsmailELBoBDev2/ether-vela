@@ -943,7 +943,8 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         if let y = verticalDestination, let left = verticalLeft {
             let offset = collection.contentOffset
             let delta = y - offset.y
-            let step = layout.row * 11 * elapsed
+            // At 60 Hz a row takes about seven frames, matching the repeat period.
+            let step = layout.row * 8.8 * elapsed
             let atEnd = abs(delta) <= max(step, 0.5) || UIAccessibility.isReduceMotionEnabled
             let nextY = atEnd ? y : offset.y + (delta > 0 ? step : -step)
             verticalRowOffset = nextY
