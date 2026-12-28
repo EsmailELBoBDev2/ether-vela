@@ -17,7 +17,7 @@ function clock(start = Date.parse('2026-11-18T12:00:00Z')) {
     clear: timer => { tasks.delete(timer as unknown as number); },
   };
   const settle = () => Bun.sleep(0);
-  return { timing, settle, async advance(delay: number) {
+  return { timing, settle, jump(delay: number) { now += delay; }, async advance(delay: number) {
     const until = now + delay;
     while (true) {
       const next = [...tasks].sort((a, b) => a[1].at - b[1].at)[0];
@@ -106,6 +106,21 @@ test('failed resume retains the last good guide and only a later resume revalida
     s.fail(false); await s.time.advance(1); expect(s.reads()).toBe(3);
     await s.time.advance(60 * MINUTE); expect(s.reads()).toBe(3);
     s.controller.setVisible(false); s.controller.setVisible(true); await s.time.settle(); expect(s.reads()).toBe(4);
+  } finally { s.controller.dispose(); }
+});
+
+test('resuming beyond all retained days does not show last week’s guide as ready', async () => {
+  const s = setup(); s.fail(false); s.open();
+  try {
+    await s.time.advance(200);
+    expect(s.controller.view().load).toBe('ready');
+    s.controller.setVisible(false);
+    s.time.jump(7 * 24 * 60 * MINUTE);
+    s.permanent(); s.fail(true);
+    s.controller.setVisible(true);
+    await s.time.settle();
+    expect(s.controller.view().guide).toBeNull();
+    expect(s.controller.view().load).toBe('failed');
   } finally { s.controller.dispose(); }
 });
 

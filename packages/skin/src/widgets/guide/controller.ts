@@ -785,6 +785,8 @@ export class LiveController {
         : timeline(this.blocks, this.day, this.pendingDay, this.precedingDay);
     } else if (this.blocks.size) {
       this.blocks.clear();
+      this.guide = null;
+      this.load = 'loading';
       this.day = this.firstDay = this.lastDay = 0;
       this.clockUntil = 0;
       this.guideRange = undefined;
