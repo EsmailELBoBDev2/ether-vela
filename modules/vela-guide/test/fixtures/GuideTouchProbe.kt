@@ -8,6 +8,12 @@ fun main() {
   check(guideTimeOffset(openingX / 6 + 120 + 1440, 6f, 1080.0, 2880.0) / 6 - 1440 == 1200.0)
   check(guideTimeOffset(1430.0, 6f, 1080.0, 1440.0) == 7560.0)
   check(windowBucket(96.0, 480.0, 96f, 100, 1080.0, 1260.0).last >= 6)
+  val loaded = listOf(GuideTimeRange(1080.0, 1260.0), GuideTimeRange(1440.0, 1620.0))
+  check(guideTimeAvailable(1259.0, 2880.0, loaded))
+  check(!guideTimeAvailable(1260.0, 2880.0, loaded))
+  check(guideTimeAvailable(1440.0, 2880.0, loaded))
+  check(!guideTimeAvailable(2880.0, 2880.0, null))
+  check(guideTimeAvailable(1260.0, 2880.0, null))
 
   check(guideTouchAxis(4f, 5f, 8f, false, false) == GuideTouchAxis.Pending)
   check(guideTouchAxis(16f, 4f, 8f, false, false) == GuideTouchAxis.Horizontal)

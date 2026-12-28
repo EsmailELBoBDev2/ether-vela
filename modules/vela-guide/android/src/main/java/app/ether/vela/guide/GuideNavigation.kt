@@ -58,6 +58,11 @@ internal fun guideTimeStep(intervals: GuideIntervals<*>?, minute: Double, direct
   return if (direction > 0) cell.end else cell.start - 0.01
 }
 
+internal data class GuideTimeRange(val from: Double, val to: Double)
+
+internal fun guideTimeAvailable(minute: Double, total: Double, ranges: List<GuideTimeRange>?): Boolean =
+  minute >= 0 && minute < total && (ranges == null || ranges.any { minute >= it.from && minute < it.to })
+
 internal fun bandOffset(position: Double, size: Double, offset: Double, viewport: Double, total: Double): Double {
   val margin = minOf(maxOf(size, viewport * 0.18), viewport / 4)
   val extent = minOf(size, viewport - 2 * margin)
