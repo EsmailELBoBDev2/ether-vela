@@ -36,6 +36,7 @@ export function CollectionView({ plan, children, style, connectPager, onPagerScr
   const [ranges, setRanges] = useState<ReadonlyMap<string, CollectionRange>>(() => new Map());
   const [patches, setPatches] = useState<CollectionPatch[]>([]);
   const sequence = useRef(0);
+  const nativeInstance = useRef<string>(undefined);
   const sent = useRef(new Map<string, { page: CollectionPage; bodies: string[] }>());
   const [command, setCommand] = useState<CollectionCommand>();
   const serial = useRef(0);
@@ -86,6 +87,19 @@ export function CollectionView({ plan, children, style, connectPager, onPagerScr
   const patchJson = useMemo(() => JSON.stringify(patches), [patches]);
   const ask = ({ nativeEvent: range }: { nativeEvent: CollectionRange }) => {
     if (range.generation !== generation) return;
+    if (range.instance && range.instance !== nativeInstance.current) {
+      const replaced = nativeInstance.current !== undefined;
+      nativeInstance.current = range.instance;
+      if (replaced) {
+        // A replacement native view has its own card store, even when the
+        // React route and its previously acknowledged pages are still alive.
+        sent.current.clear();
+        sequence.current = range.sequence ?? 0;
+        setPatches([]);
+        setRanges(new Map([[range.lane, range]]));
+        return;
+      }
+    }
     setRanges(previous => {
       const old = previous.get(range.lane);
       if (old?.start === range.start && old.end === range.end) return previous;
@@ -214,6 +228,7 @@ export function CollectionView({ plan, children, style, connectPager, onPagerScr
         command={command && JSON.stringify(command)}
         diagnostics={host.collectionDiagnostics} refreshing={host.refreshing} pullEnabled={!!host.refresh && !!allowPull && !plan.horizontal} onRange={ask}
         onApplied={({ nativeEvent }) => {
+          if (nativeEvent.instance && nativeInstance.current && nativeEvent.instance !== nativeInstance.current) return;
           if (nativeEvent.generation === generation) setPatches(old => old.some(batch => batch.sequence <= nativeEvent.sequence)
             ? old.filter(batch => batch.sequence > nativeEvent.sequence) : old);
         }}
