@@ -880,6 +880,11 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         let presentedX = collection.layer.presentation()?.bounds.minX ?? offset.x
         let visibleLeft = min(offset.x, presentedX)
         let visibleRight = max(offset.x, presentedX) + size.width
+        // Keep pending row frames underneath the part of the viewport that
+        // can still be presented when repeated focus steps retarget the glide.
+        let horizontalGlide = CACurrentMediaTime() - lastHorizontalGlide < 0.45
+        let pendingLeft = horizontalGlide ? max(0, visibleLeft - size.width) : visibleLeft
+        let pendingRight = horizontalGlide ? visibleRight + size.width : visibleRight
         CATransaction.begin(); CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         let count = Int(ceil(size.height / layout.row)) + 2
@@ -938,8 +943,8 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             paint.placeholder.isHidden = false
             paint.placeholder.backgroundColor = placeholderColor
             paint.placeholder.borderColor = placeholderBorder
-            paint.placeholder.frame = CGRect(x: visibleLeft + 2, y: CGFloat(index) * layout.row + 5,
-                width: max(2, visibleRight - visibleLeft - 4), height: max(1, layout.row - 11))
+            paint.placeholder.frame = CGRect(x: pendingLeft + 2, y: CGFloat(index) * layout.row + 5,
+                width: max(2, pendingRight - pendingLeft - 4), height: max(1, layout.row - 11))
             // This label belongs to the visible viewport even between listings windows.
             if paint.watch.text != nil {
                 paint.watch.isHidden = false
