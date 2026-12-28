@@ -4,6 +4,7 @@ import register from '@amazon-devices/react-native-kepler/Libraries/Utilities/re
 import type { NativeCollectionProps, NativeCollections } from '@vela/skin/src/collection/contract';
 import type { ListEvent, ListWindow, NativeListProps } from '@vela/skin/src/native-list';
 import { sendSurfaceCommand, useSurfaceArtwork, type ArtworkRequest } from './surface-artwork';
+import { hasVegaSurface } from './surface-availability';
 
 type WireEvent<T> = (event: NativeSyntheticEvent<T>) => void;
 type ArtworkEvents = { onVelaArtwork?: WireEvent<ArtworkRequest> };
@@ -33,13 +34,10 @@ type ListWire = Omit<NativeListProps, 'rows' | 'updates' | 'look' | 'selected' |
 
 const artwork = ['velaArtwork', 'onVelaArtwork'] as const;
 
-// Match the native guide’s static Fabric registration. The native registry is
-// available on production runtimes that can report missing component names.
+const available = hasVegaSurface('collectionAvailable');
+
 function surface<P extends object>(name: string, attrs: string[], eventNames: ReadonlyArray<readonly [string, string]>) {
-  const available = (globalThis as typeof globalThis & {
-    __nativeComponentRegistry__hasComponent?: (name: string) => boolean;
-  }).__nativeComponentRegistry__hasComponent;
-  if (available && !available(name)) return undefined;
+  if (!available) return undefined;
   const bubblingEventTypes = Object.fromEntries([...eventNames, artwork].flatMap(([event, prop]) => {
     const registration = { phasedRegistrationNames: { bubbled: prop, captured: prop + 'Capture' } };
     return [[event, registration], ['top' + event[0]!.toUpperCase() + event.slice(1), registration]];

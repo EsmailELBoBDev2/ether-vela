@@ -3,6 +3,13 @@ module.exports = {
     platforms: {
       kepler: {
         autolink: {
+          VelaSurfaceAvailability: {
+            libraryName: 'libVelaSurfaceAvailability.so',
+            linkDynamic: false,
+            provider: 'application',
+            components: [],
+            turbomodules: ['VelaSurfaceAvailability'],
+          },
           VelaCollection: {
             uiComponentName: '/org.vela.vega.collection',
             linkDynamic: true,

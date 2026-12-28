@@ -5,6 +5,7 @@ import register from '@amazon-devices/react-native-kepler/Libraries/Utilities/re
 import { config } from './config';
 import { vegaGuideReadWindow } from './guide-window';
 import { useSurfaceArtwork, type ArtworkRequest } from './surface-artwork';
+import { hasVegaSurface } from './surface-availability';
 
 type NativeProps = Pick<NativeGuideProps, 'style' | 'onLayout' | 'onWindow' | 'onProgramme' | 'onExit'> & {
   onVelaArtwork: (event: NativeSyntheticEvent<ArtworkRequest>) => void;
@@ -27,14 +28,15 @@ const events = Object.fromEntries([
   return [[event, registration], ['top' + event[0]!.toUpperCase() + event.slice(1), registration]];
 }));
 
-register(name, {
+const available = hasVegaSurface('guideAvailable');
+if (available) register(name, {
   uiViewClassName: name,
   validAttributes: { guideActive: true, guideDiagnostics: true, focusRequest: true, channelsJSON: true, dataJSON: true, commandJSON: true },
   bubblingEventTypes: events,
 });
 const NativeGuide = name as unknown as ComponentType<NativeProps & RefAttributes<View>>;
 
-export const GuideSurface: NativeGuideSurface = ({ active, channels, data, command, onWindow, ...props }: NativeGuideProps) => {
+const VegaGuideSurface: NativeGuideSurface = ({ active, channels, data, command, onWindow, ...props }: NativeGuideProps) => {
   const ref = useRef<View>(null);
   const onArtwork = useSurfaceArtwork(ref);
   const tracedListings = useRef(false);
@@ -66,7 +68,8 @@ export const GuideSurface: NativeGuideSurface = ({ active, channels, data, comma
     commandJSON={commandJSON}
   />;
 };
-GuideSurface.selfDrawn = true;
+VegaGuideSurface.selfDrawn = true;
+export const GuideSurface = available ? VegaGuideSurface : undefined;
 
 export const GuideRowDrawing = undefined;
 export const PagePaintSurface = undefined;
