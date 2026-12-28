@@ -361,7 +361,19 @@ constexpr double minutesPerSecond = 70;
 bool horizontal(Key key) { return key == Key::Left || key == Key::Right; }
 int directionFor(Key key) { return key == Key::Up || key == Key::Left ? -1 : 1; }
 constexpr int64_t tapNs = 145000000;
-constexpr int64_t smoothingNs = 110000000;
+constexpr double settleDecayNs = 18000000;
+constexpr int64_t windowIntervalNs = 100000000;
+
+struct Window {
+    int first, last;
+    double from, to;
+    std::optional<double> requested;
+};
+
+bool sameWindow(const Window& a, const Window& b) {
+    return a.first == b.first && a.last == b.last && a.from == b.from &&
+        a.to == b.to && a.requested == b.requested;
+}
 
 struct Canvas {
     DrawSink& sink;
@@ -411,6 +423,11 @@ struct GuideEngine::State {
     std::optional<double> requestedMinute;
     int64_t lastFrame = 0;
     bool selectDown = false;
+    bool upExitDown = false;
+    bool windowAtRest = true;
+    std::optional<int64_t> lastWindowNs;
+    std::optional<Window> lastWindow, pendingWindow;
+    std::vector<Event> events;
 
 
     bool ready() const { return hasData && !channels.empty() && width > 0 && height > 0; }
@@ -440,9 +457,14 @@ struct GuideEngine::State {
     void setLineup(std::vector<Channel> next) {
         stopMotion();
         auto old = channels.empty() ? std::string() : channels[selected].id;
-        index.clear();
-        for (size_t i = 0; i < next.size(); ++i) index.try_emplace(next[i].id, i);
+        std::unordered_map<std::string, size_t> nextIndex;
+        nextIndex.reserve(next.size());
+        for (size_t i = 0; i < next.size(); ++i) nextIndex.try_emplace(next[i].id, i);
+        index = std::move(nextIndex);
         channels = std::move(next);
+        lastWindow.reset();
+        pendingWindow.reset();
+        windowAtRest = true;
         const auto match = index.find(old);
         selected = match != index.end() ? match->second : std::min(selected, channels.empty() ? 0 : channels.size() - 1);
         if (positioned && !channels.empty()) {
@@ -485,6 +507,7 @@ struct GuideEngine::State {
         settleY.reset();
         settleX.reset();
         selectDown = false;
+        upExitDown = false;
     }
 
     void start(Key key, int64_t ns) {
@@ -492,6 +515,7 @@ struct GuideEngine::State {
         settleY.reset();
         settleX.reset();
         requestedMinute.reset();
+        lastWindowNs.reset();
         held = Glide{key, ns, ns, selected, minute, static_cast<double>(selected)};
     }
 
@@ -572,10 +596,60 @@ struct GuideEngine::State {
 
     static void settle(double& value, std::optional<double>& target, double elapsed) {
         if (!target) return;
-        value += (*target - value) * (1 - std::exp(-elapsed / (smoothingNs / 6.0)));
+        value += (*target - value) * (1 - std::exp(-elapsed / settleDecayNs));
         if (std::abs(*target - value) < 0.05) {
             value = *target;
             target.reset();
+        }
+    }
+
+    void programme(bool press) {
+        if (!ready() || (!press && held)) return;
+        Event event{};
+        event.type = Event::Type::Programme;
+        event.channel = channels[selected].id;
+        if (const auto* cell = selectedCell()) event.id = cell->id;
+        event.minute = minute;
+        event.startsAt = data.startsAt;
+        event.focused = focused;
+        event.press = press;
+        if (!press && !events.empty() && events.back().type == Event::Type::Programme && !events.back().press) {
+            events.back() = std::move(event);
+        } else {
+            events.push_back(std::move(event));
+        }
+    }
+
+    void exit(bool navigation) {
+        Event event{};
+        event.type = Event::Type::Exit;
+        event.navigation = navigation;
+        events.push_back(std::move(event));
+    }
+
+    void reportWindow(int64_t ns) {
+        const double targetX = settleX.value_or(x);
+        const double targetY = settleY.value_or(y);
+        const double left = targetX / data.scale;
+        const double right = (targetX + timeline()) / data.scale;
+        Window window{
+            static_cast<int>(std::floor(targetY / data.row / 4) * 4),
+            static_cast<int>(std::min(static_cast<double>(channels.size()), std::ceil((targetY + body()) / data.row / 4) * 4)),
+            std::floor(left / 30) * 30,
+            std::ceil(right / 30) * 30,
+            requestedMinute,
+        };
+        const bool trailing = windowAtRest && !held && !settleX && !settleY;
+        if (held && window.requested) {
+            // Match the window’s half-hour granularity during motion. Release
+            // publishes the exact requested minute.
+            window.requested = std::floor(*window.requested / 30) * 30;
+        }
+        const bool canReport = trailing || !lastWindowNs || static_cast<double>(ns) - *lastWindowNs >= windowIntervalNs;
+        if (canReport && (trailing || !lastWindow || !sameWindow(*lastWindow, window))) {
+            lastWindow = pendingWindow = window;
+            lastWindowNs = ns;
+            if (trailing) windowAtRest = false;
         }
     }
 
@@ -587,6 +661,7 @@ struct GuideEngine::State {
             const double elapsed = std::clamp(static_cast<double>(ns) - lastFrame, 0.0, 50e6);
             settle(x, settleX, elapsed);
             settle(y, settleY, elapsed);
+            reportWindow(ns);
         }
         lastFrame = ns;
         return std::exchange(dirty, false) || oldX != x || oldY != y || oldRow != selected || oldMinute != minute;
@@ -743,6 +818,9 @@ void GuideEngine::setData(std::string_view json) noexcept {
         if (raw.kind != Json::Kind::Object || raw.get("minutes").kind != Json::Kind::Number) return;
         auto next = dataFrom(raw);
         auto& s = *state;
+        const std::string oldLabel(s.label());
+        const bool wasPositioned = s.positioned;
+        bool edgeArrived = false;
         if (s.hasData) {
             const double delta = (s.data.startsAt - next.startsAt) / millisecondsPerMinute;
             s.minute += delta;
@@ -774,9 +852,12 @@ void GuideEngine::setData(std::string_view json) noexcept {
             if (!s.held) {
                 s.minute = s.boundedMinute(*s.requestedMinute);
                 s.followTime();
+                s.windowAtRest = true;
+                edgeArrived = true;
             }
             s.requestedMinute.reset();
         }
+        if (edgeArrived || (!wasPositioned && s.positioned) || (s.focused && oldLabel != s.label())) s.programme(false);
     } catch (...) {
         // Invalid bridge payloads must never propagate into a host callback.
     }
@@ -793,8 +874,13 @@ void GuideEngine::setChannels(std::string_view json) noexcept {
         for (const auto& row : lineup.array) {
             if (!row.get("id").string.empty()) channels.push_back(channelFrom(row));
         }
+        const auto oldChannel = state->channels.empty() ? std::string() : state->channels[state->selected].id;
+        const auto oldMinute = state->minute;
         state->hasChannels = true;
         state->setLineup(std::move(channels));
+        if (state->ready() && (oldChannel != state->channels[state->selected].id || oldMinute != state->minute)) {
+            state->programme(false);
+        }
     } catch (...) {}
 }
 
@@ -812,38 +898,78 @@ void GuideEngine::setCommand(std::string_view json) noexcept {
         state->stopMotion();
         state->requestedMinute.reset();
         state->serial = serial;
+        state->windowAtRest = true;
         state->layout();
+        state->programme(false);
     } catch (...) {}
 }
 
 void GuideEngine::setSize(float w, float h, float density) noexcept {
     if (!state || !std::isfinite(w) || !std::isfinite(h) || !std::isfinite(density) || density <= 0) return;
-    state->density = density;
-    state->width = std::clamp(w / density, 0.f, 100000.f);
-    state->height = std::clamp(h / density, 0.f, 100000.f);
-    state->layout();
+    try {
+        const bool wasReady = state->ready();
+        state->density = density;
+        state->width = std::clamp(w / density, 0.f, 100000.f);
+        state->height = std::clamp(h / density, 0.f, 100000.f);
+        state->windowAtRest = true;
+        state->layout();
+        if (!wasReady) state->programme(false);
+    } catch (...) {}
 }
 
 bool GuideEngine::key(Key key, bool down, int64_t ns) noexcept {
-    if (!state || !state->focused || !state->ready()) return false;
+    if (!state || !state->focused || key == Key::Back) return false;
     auto& s = *state;
-    if (key != Key::Up && key != Key::Down && !horizontal(key)) return false;
-    if (down) {
-        if (!s.held || s.held->key != key) s.start(key, ns);
-    } else if (s.held && s.held->key == key) {
-        const auto glide = *s.held;
-        s.held.reset();
-        if (static_cast<double>(ns) - glide.started < tapNs) s.tap(glide);
-        s.dirty = true;
-    }
+    if (!s.ready()) return true;
+    try {
+        if (key == Key::Select) {
+            const bool firstPress = down && !s.selectDown;
+            s.selectDown = down;
+            if (firstPress) s.programme(true);
+            return true;
+        }
+        if (key == Key::Up && s.upExitDown) {
+            if (!down) s.upExitDown = false;
+            return true;
+        }
+        if (down) {
+            if (s.held && s.held->key == key) return true;
+            if (key == Key::Up && s.selected == 0) {
+                s.stopMotion();
+                s.upExitDown = true;
+                s.exit(true);
+            } else {
+                s.start(key, ns);
+            }
+        } else if (s.held && s.held->key == key) {
+            const auto glide = *s.held;
+            s.held.reset();
+            if (static_cast<double>(ns) - glide.started < tapNs) s.tap(glide);
+            s.windowAtRest = true;
+            s.dirty = true;
+            s.programme(false);
+        }
+    } catch (...) {}
     return true;
 }
 
 void GuideEngine::focus(bool focused) noexcept {
     if (!state || state->focused == focused) return;
-    state->focused = focused;
-    if (!focused) state->stopMotion();
-    state->dirty = true;
+    auto& s = *state;
+    try {
+        if (!focused && s.held) {
+            s.stopMotion();
+            s.windowAtRest = true;
+            s.programme(false);
+        }
+        s.focused = focused;
+        s.dirty = true;
+        if (focused) s.programme(false);
+        else {
+            s.stopMotion();
+            s.exit(false);
+        }
+    } catch (...) {}
 }
 
 bool GuideEngine::advance(int64_t ns) noexcept {
@@ -855,7 +981,26 @@ void GuideEngine::draw(DrawSink& sink) noexcept {
     try { state->draw(sink); } catch (...) {}
 }
 
-std::vector<Event> GuideEngine::takeEvents() noexcept { return {}; }
+std::vector<Event> GuideEngine::takeEvents() noexcept {
+    if (!state) return {};
+    auto& s = *state;
+    try {
+        if (s.pendingWindow) {
+            const auto& window = *s.pendingWindow;
+            Event event{};
+            event.type = Event::Type::Window;
+            event.first = window.first;
+            event.last = window.last;
+            event.from = window.from;
+            event.to = window.to;
+            event.requestedMinute = window.requested;
+            s.events.push_back(std::move(event));
+            s.pendingWindow.reset();
+        }
+    } catch (...) {}
+    if (s.events.empty()) return {};
+    return std::exchange(s.events, {});
+}
 
 std::string_view GuideEngine::accessibilityLabel() const noexcept {
     return state ? state->label() : std::string_view{};

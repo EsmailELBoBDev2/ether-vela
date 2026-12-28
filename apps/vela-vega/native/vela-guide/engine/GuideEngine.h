@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -44,6 +45,7 @@ struct Event {
     int last = 0; // Exclusive.
     double from = 0;
     double to = 0;
+    std::optional<double> requestedMinute;
     double minute = 0;
     double startsAt = 0;
     bool press = false;
@@ -61,13 +63,16 @@ struct GuideEngine {
     void setData(std::string_view json) noexcept;
     // NativeGuideProps supplies the full lineup separately from data.rows.
     void setChannels(std::string_view json) noexcept;
+    // The surface handles the command’s focus request and calls focus on host focus changes.
     void setCommand(std::string_view json) noexcept;
+    // Measured size is in pixels. density converts data and typography from dp.
     void setSize(float w, float h, float density) noexcept;
     bool key(Key key, bool down, int64_t ns) noexcept;
     void focus(bool focused) noexcept;
     bool advance(int64_t ns) noexcept;
     void draw(DrawSink& sink) noexcept;
     std::vector<Event> takeEvents() noexcept;
+    // Borrowed until the next prop update or engine destruction.
     std::string_view accessibilityLabel() const noexcept;
 
 private:
