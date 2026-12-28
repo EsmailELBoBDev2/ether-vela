@@ -312,6 +312,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     private var lastHorizontalGlide: CFTimeInterval = -.infinity
     private var horizontalMoveQueued = false
     private var verticalPress: UIPress.PressType?
+    private var verticalRemoteHold = false
     private var verticalLeft: CGFloat?
     private var verticalDestination: CGFloat?
     private var verticalTarget: IndexPath?
@@ -357,6 +358,9 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         super.init(appContext: appContext)
         collection.dataSource = self; collection.delegate = self
         collection.allowsFocus = true
+        // The focus grid owns both axes. tvOS's accelerated scroll can move
+        // its collection independently after the focused cell loses the press.
+        collection.isScrollEnabled = false
         collection.register(GuideProgrammeCell.self, forCellWithReuseIdentifier: "programme")
         backgroundColor = guideInitialBackground
         collection.backgroundColor = guideInitialBackground
@@ -366,6 +370,8 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         collection.showsHorizontalScrollIndicator = false; collection.showsVerticalScrollIndicator = false
         NotificationCenter.default.addObserver(self, selector: #selector(focusMovementFailed(_:)),
             name: UIFocusSystem.movementDidFailNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(remoteVertical(_:)),
+            name: Notification.Name("RCTTVNavigationEventNotification"), object: nil)
         addSubview(collection); addSubview(railHost); addSubview(ruler)
         dayLabel.font = .systemFont(ofSize: 14, weight: .semibold); addSubview(dayLabel)
         nowPill.font = .monospacedDigitSystemFont(ofSize: 14, weight: .semibold); nowPill.textAlignment = .center
@@ -802,7 +808,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     private func handleVerticalKey(_ type: UIPress.PressType, began: Bool) -> Bool {
         guard type == .upArrow || type == .downArrow else { return false }
         if !began {
-            if verticalPress == type { finishVertical(clearTime: false) }
+            if verticalPress == type, !verticalRemoteHold { finishVertical(clearTime: false) }
             return true
         }
         guard enabled, lineupAnchor == nil, let path = target,
@@ -810,12 +816,30 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         if verticalPress == type { return true }
         finishVertical(clearTime: false)
         verticalPress = type
-        collection.isScrollEnabled = false
         let clock = CACurrentMediaTime()
         verticalNextStep = clock + 0.42
         beginVerticalMove(from: path, step: type == .upArrow ? -1 : 1, repeated: false)
         if verticalPress != nil { runVerticalFrames() }
         return true
+    }
+
+    @objc private func remoteVertical(_ note: Notification) {
+        guard let event = note.object as? [String: Any], let type = event["eventType"] as? String,
+              let action = event["eventKeyAction"] as? Int else { return }
+        let press: UIPress.PressType
+        switch type {
+        case "longUp": press = .upArrow
+        case "longDown": press = .downArrow
+        default: return
+        }
+        if action == 0 {
+            if handleVerticalKey(press, began: true) {
+                verticalRemoteHold = true
+                verticalNextStep = CACurrentMediaTime()
+            }
+        } else if verticalRemoteHold, verticalPress == press {
+            finishVertical(clearTime: false)
+        }
     }
 
     private func queueVerticalMove(from path: IndexPath, step: Int) {
@@ -921,7 +945,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
 
     private func finishVertical(clearTime: Bool) {
         verticalPress = nil
-        collection.isScrollEnabled = true
+        verticalRemoteHold = false
         if clearTime {
             verticalLeft = nil
             tracedVerticalClamp = false
