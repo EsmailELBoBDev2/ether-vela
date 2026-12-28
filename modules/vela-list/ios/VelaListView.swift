@@ -364,9 +364,9 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
             guard let next = stride(from: path.item + step, to: end, by: step)
                 .first(where: { self.row(at: $0).selectable }) else { return }
             let target = IndexPath(item: next, section: 0)
-            if self.collection.cellForItem(at: target) == nil {
-                self.collection.scrollToItem(at: target, at: step > 0 ? .bottom : .top, animated: false)
-                self.collection.layoutIfNeeded()
+            if let frame = self.listLayout.layoutAttributesForItem(at: target)?.frame,
+               !self.collection.bounds.contains(frame) {
+                self.reveal(target)
             }
             guard let nextCell = self.collection.cellForItem(at: target) else { return }
             self.requestFocus(nextCell, system)
@@ -432,7 +432,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
 
     #if os(tvOS)
     func collectionView(_ collectionView: UICollectionView, shouldUpdateFocusIn context: UICollectionViewFocusUpdateContext) -> Bool {
-        !active || !trap || context.previouslyFocusedIndexPath == nil || context.nextFocusedIndexPath != nil
+        !active || !(trap || autoFocus && dismissible) || context.previouslyFocusedIndexPath == nil || context.nextFocusedIndexPath != nil
             || context.focusHeading.isEmpty
     }
 
