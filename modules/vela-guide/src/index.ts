@@ -38,14 +38,14 @@ function drawings(data: NativeGuideProps['data']) {
   }));
 }
 
-const AndroidGuide = AndroidSurface && memo(function AndroidGuide(props: NativeGuideProps) {
+const AndroidGuide = AndroidSurface && Object.assign(memo(function AndroidGuide(props: NativeGuideProps) {
   const lineup = useMemo(() => JSON.stringify(props.channels), [props.channels]);
   const data = useMemo(() => JSON.stringify({ ...props.data, chrome: colours(props.data.chrome), drawings: drawings(props.data),
     android: props.data.android && { ...props.data.android, colours: colours(props.data.android.colours) },
   }), [props.data]);
   const { channels: _channels, ...surface } = props;
   return createElement(AndroidSurface, { ...surface, lineup, data });
-});
+}), { selfDrawn: true });
 
 let nextLineup = 0;
 let nextData = 0;

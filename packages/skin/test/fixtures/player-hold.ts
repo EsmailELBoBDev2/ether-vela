@@ -51,7 +51,8 @@ mock.module('@vela/core/react', () => ({
   useVela: () => store,
   useVelaState: (read: (state: unknown) => unknown) => read(store.getState()),
 }));
-mock.module('react-native', () => ({ Platform, AppState, findNodeHandle() {}, Pressable: 'Pressable', Text: 'Text', View: 'View' }));
+mock.module('react-native', () => ({ Platform, AppState, findNodeHandle() {}, Pressable: 'Pressable', Text: 'Text', View: 'View',
+  useWindowDimensions: () => ({ width: 960, height: 540, scale: 1, fontScale: 1 }) }));
 mock.module('react-native-reanimated', () => ({ default: { View: 'View' }, useAnimatedStyle: () => ({}), useSharedValue: () => ({}) }));
 mock.module('expo-image', () => ({ Image: 'Image' }));
 mock.module('../../src/host', () => ({ useHost: () => ({ image: (uri: string) => ({ uri }) }) }));

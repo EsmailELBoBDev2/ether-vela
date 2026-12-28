@@ -2,7 +2,7 @@ import { guideClockChannel, guideClockProgramme, msg } from '@vela/core';
 import { useGuideClockEpoch, useGuideMinute } from './clock';
 import { nativeGuideChannels, nativeGuideIndex, nativeGuideLineup, nativeGuideWindowStart } from './native-data';
 import { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, type ComponentType, type Ref } from 'react';
-import { Platform, View, findNodeHandle, useWindowDimensions, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
+import { View, findNodeHandle, useWindowDimensions, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 import { GuideNativeFocus, useGuideNavigation } from './focus';
 import type { GridProps } from './grid';
 import { rowDrawing, type RowDrawing } from './drawing';
@@ -13,7 +13,9 @@ import { useRecordingMarks } from './recording';
 import { useOptionalHost } from '../../host';
 import { nativeTouchData, type TouchGuideStyle } from './native-touch-data';
 
-export type NativeGuideSurface = ComponentType<NativeGuideProps> & { touch?: boolean };
+export type NativeGuideSurface = ComponentType<NativeGuideProps> & { touch?: boolean;
+  /** The view keeps its own ruler, focus and listings of the channels it has left, on the whole timeline. */
+  selfDrawn?: boolean };
 
 export interface NativeGuideProps {
   channels: ReturnType<typeof nativeGuideLineup>;
@@ -34,7 +36,6 @@ export interface NativeGuideProps {
   onLayout?: ViewProps['onLayout'];
 }
 
-const android = Platform.OS === 'android' && Platform.isTV;
 type GuideWindow = Parameters<NativeGuideProps['onWindow']>[0]['nativeEvent'];
 const surfaceStyle = { flex: 1, minHeight: 0 };
 
@@ -58,7 +59,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const now = useGuideMinute(model.nowMinute);
   const epoch = useGuideClockEpoch();
   const [measuredWidth, setMeasuredWidth] = useState(0);
-  const touch = touchMetrics !== undefined, nowList = props.nowList === true;
+  const touch = touchMetrics !== undefined, nowList = props.nowList === true, android = Surface.selfDrawn === true;
   const fontScale = touchMetrics?.fontScale ?? 1, insets = touchMetrics?.insets;
   const phone = touch && !!props.phone, reserve = touch ? props.phone?.nativePreviewHeight ?? 0 : 0;
   const groups = touch && !!props.onGroups, compact = touch && props.compact, still = touch && props.still;
