@@ -4,6 +4,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.floor
+import kotlin.math.sqrt
 
 internal interface GuideInterval {
   val start: Double
@@ -40,6 +41,26 @@ internal class GuideIntervals<T : GuideInterval>(val cells: List<T>) {
       index++
     }
     return -1
+  }
+
+  /** Contiguous covered time ahead of the edge, reserving the last complete cell. */
+  fun runway(edge: Double, direction: Int, limit: Double): Double {
+    val start = firstEndingAfter(edge - if (direction < 0) 0.01 else 0.0)
+    var boundary = edge
+    var reserve = edge
+    var index = start
+    while (index in cells.indices) {
+      val cell = cells[index]
+      if (cell.start > boundary + 0.01 || cell.end < boundary - 0.01) break
+      val next = if (direction > 0) cell.end else cell.start
+      if ((next - boundary) * direction > 0) {
+        reserve = boundary
+        boundary = next
+        if ((reserve - edge) * direction >= limit) return limit
+      }
+      index += direction
+    }
+    return ((reserve - edge) * direction).coerceIn(0.0, limit)
   }
 }
 
@@ -98,6 +119,41 @@ internal fun guideTimeRunway(edge: Double, direction: Double, ranges: List<Guide
 
 internal fun guideTravelMinute(minute: Double, speed: Double, seconds: Double, total: Double): Double =
   (minute + speed * seconds).coerceIn(0.0, maxOf(0.0, total - 0.01))
+
+/** Only growth of the covered frontier renews the wait, so repeated stale payloads cannot block input. */
+internal class GuideRunwayGate {
+  private var frontier = Double.NEGATIVE_INFINITY
+  private var advancedAt = 0L
+  private var nextUncoveredStep = 0L
+
+  fun reset(now: Long) {
+    frontier = Double.NEGATIVE_INFINITY
+    advancedAt = now
+    nextUncoveredStep = now
+  }
+
+  fun waiting(now: Long, covered: Double, hasCoverage: Boolean): Boolean {
+    if (hasCoverage && covered > frontier + 0.01) {
+      frontier = covered
+      advancedAt = now
+    }
+    return now - advancedAt < 600
+  }
+
+  /** Once the timeout expires, inch forward so a late batch can still catch the viewport. */
+  fun takeUncoveredRow(now: Long): Boolean {
+    if (now < nextUncoveredStep) return false
+    nextUncoveredStep = now + 180
+    return true
+  }
+}
+
+internal fun guideRunwayStep(speed: Double, runway: Double, seconds: Double, waiting: Boolean): Double {
+  // Brake at a constant rate as the viewport approaches the remaining coverage.
+  val approachSpeed = sqrt(2 * 480.0 * runway)
+  return if (waiting) minOf(speed * seconds, approachSpeed * seconds, runway)
+    else minOf(speed, maxOf(30.0, approachSpeed)) * seconds
+}
 
 internal fun bandOffset(position: Double, size: Double, offset: Double, viewport: Double, total: Double): Double {
   val margin = minOf(maxOf(size, viewport * 0.18), viewport / 4)

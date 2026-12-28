@@ -134,6 +134,20 @@ export function appleGuideDrawingWindow(viewport: { from: number; to: number }, 
   };
 }
 
+/** Keep a six-hour runway in the travel direction, with one hour for reversal. */
+export function androidTVGuideDrawingWindow(
+  viewport: { from: number; to: number; drive?: string },
+  minutes: number,
+) {
+  const bucket = 180;
+  const left = viewport.drive === 'left' ? 360 : 60;
+  const right = viewport.drive === 'right' ? 360 : 60;
+  return {
+    from: Math.max(0, Math.floor((viewport.from - left) / bucket) * bucket),
+    to: Math.min(minutes, Math.ceil((viewport.to + right) / bucket) * bucket),
+  };
+}
+
 /** Keep programme drawings on both sides, plus the native gesture's predicted edge. */
 export function nativeTouchDrawingWindow(viewport: { from: number; to: number; requestedMinute?: number | null },
   minutes: number, wide = false) {
