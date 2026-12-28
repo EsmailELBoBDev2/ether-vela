@@ -1,5 +1,5 @@
 import { calendarDay, dateText } from '../i18n/date';
-import { guideClockRows, guideClockSnapshot, trackGuideChannel, trackGuideProgramme, type GuideProgrammeFacts } from './guide-clock';
+import { copyGuideChannelClock, guideClockRows, guideClockSnapshot, trackGuideChannel, trackGuideProgramme, type GuideProgrammeFacts } from './guide-clock';
 import { readGuideWindow } from './bulk';
 import { guideRetry, guideRetryable } from './retry';
 import { guideWindows } from './window';
@@ -984,18 +984,28 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
       const live = (currentByChannel.get(channel.id) ?? []);
       const loaded = window.loaded.has(channel.id);
       const archiveDays = window.archiveDays.get(channel.id) ?? channel.archiveDays;
-      const previous = projected.get(channel.id);
-      if (previous && previous.channel === channel && previous.images === images && previous.locale === projectionLocale
-        && previous.archive === offer.archive && previous.archiveDays === archiveDays && previous.loaded === loaded
-        && previous.value.listingsUnavailable === window.unavailable.has(channel.id)
-        && (!compactFacts || previous.compactFacts)
-        && sameListings(previous.entries, entries) && sameListings(previous.live, live)) return previous.value;
-      const liveEntries = live.map(programme => ({ programme, ...facts(programme) }));
+      const cached = projected.get(channel.id);
+      const previous = cached && cached.channel === channel && cached.images === images && cached.locale === projectionLocale
+        && cached.archive === offer.archive && cached.archiveDays === archiveDays && (!compactFacts || cached.compactFacts)
+        ? cached : undefined;
+      const sameCells = previous && sameListings(previous.entries, entries);
+      const sameLive = previous && sameListings(previous.live, live);
+      const unavailable = window.unavailable.has(channel.id);
+      if (sameCells && sameLive && previous.loaded === loaded && previous.value.listingsUnavailable === unavailable) return previous.value;
+      // A longer/different window often overlaps the previous answer. The
+      // earlier cells already have their labels, geometry and clock facts.
+      const painted = !sameCells && previous
+        ? new Map(previous.entries.map((programme, i) => [programme, previous.value.programmes[i]!])) : undefined;
       const value = Object.assign(guideRow(channel, images, archiveDays), {
-        listingsUnavailable: window.unavailable.has(channel.id), listed: entries.length > 0, listingsLoaded: loaded,
-        programmes: entries.map(p => projectGuideProgramme(p, facts(p), programmeClock, archiveDays)),
+        listingsUnavailable: unavailable, listed: entries.length > 0, listingsLoaded: loaded,
+        programmes: sameCells ? previous.value.programmes
+          : entries.map(p => painted?.get(p) ?? projectGuideProgramme(p, facts(p), programmeClock, archiveDays)),
       });
-      if (entries.length || live.length) trackGuideChannel(value, guideChannelClock(liveEntries, archiveDays, offer, locale));
+      if (sameLive) copyGuideChannelClock(previous.value, value);
+      else if (entries.length || live.length) {
+        const liveEntries = live.map(programme => ({ programme, ...facts(programme) }));
+        trackGuideChannel(value, guideChannelClock(liveEntries, archiveDays, offer, locale));
+      }
       projected.set(channel.id, { channel, images, locale: projectionLocale, archive: offer.archive, archiveDays, compactFacts, loaded, entries, live, value });
       return value;
     };

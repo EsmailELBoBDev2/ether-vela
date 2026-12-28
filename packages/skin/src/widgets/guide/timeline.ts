@@ -34,6 +34,16 @@ export function pendingGuideDay(bounds: Pick<GuideDayBounds, 'end' | 'nextEnd'>)
 }
 
 const rows = new WeakMap<GuideChannel, { parts: (GuideChannel | undefined)[]; offsets: number[]; value: GuideChannel }>();
+const placedCells = new WeakMap<GuideProgramme, { offset: number; value: GuideProgramme }>();
+
+function timelineCell(programme: GuideProgramme, offset: number): GuideProgramme {
+  if (!offset) return programme;
+  const placed = placedCells.get(programme);
+  if (placed?.offset === offset) return placed.value;
+  const value = placeGuideProgramme(programme, offset);
+  placedCells.set(programme, { offset, value });
+  return value;
+}
 
 /** Local-day blocks can land independently. Position each one by its absolute origin. */
 export function timeline(blocks: ReadonlyMap<number, GuideModel>, selected: number, pending?: PendingGuideDay,
@@ -114,10 +124,13 @@ function joinChannel(channel: GuideChannel, parts: (GuideChannel | undefined)[],
   const previous = rows.get(channel);
   if (previous && previous.parts.length === parts.length && parts.every((part, i) => part === previous.parts[i] && offsets[i] === previous.offsets[i])) return previous.value;
   const value = placeGuideChannel(channel, parts.some(part => part?.listed),
-    parts.flatMap((part, i) => (part?.programmes ?? []).map(p => placeGuideProgramme(p, offsets[i]!))).reduce<GuideProgramme[]>((merged, p) => {
+    parts.flatMap((part, i) => (part?.programmes ?? []).map(p => timelineCell(p, offsets[i]!))).reduce<GuideProgramme[]>((merged, p) => {
       const last = merged[merged.length - 1];
-      if (last?.id === p.id && Math.abs(last.at + last.span - p.at) < 0.01) last.span += p.span;
-      else merged.push(p);
+      if (last?.id === p.id && Math.abs(last.at + last.span - p.at) < 0.01) {
+        const extended = placeGuideProgramme(last, 0);
+        extended.span += p.span;
+        merged[merged.length - 1] = extended;
+      } else merged.push(p);
       return merged;
     }, []));
   rows.set(channel, { parts, offsets, value });

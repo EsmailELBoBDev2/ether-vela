@@ -307,6 +307,21 @@ describe('channel metadata revalidation', () => {
     expect(changed.programmes[0]?.name).toBe('Updated programme');
   });
 
+  test('extending coverage keeps the prepared cells within its overlapping time window', async () => {
+    const { api } = fakeApi([channel(1)], [
+      programme('c1', 'overlap', NOW, NOW + 20 * MINUTE),
+      programme('c1', 'next', NOW + HOUR, NOW + 2 * HOUR),
+    ]);
+    const key = scope();
+    const at = async (to: number) => guideClockRows(await loadGuide(api, 0, NOW, key, undefined, undefined,
+      ['c1'], { from: 840, to }, { rowBudgetMs: 8 }))[0]!;
+    const first = await at(870);
+    const extended = await at(990);
+    expect(first.programmes).toHaveLength(1);
+    expect(extended.programmes).toHaveLength(2);
+    expect(extended.programmes[0]).toBe(first.programmes[0]);
+  });
+
   test('clock ticks and full-watch identity reuse the guide lineup', async () => {
     const { api, channelCursors } = fakeApi([channel(1)], []);
     const key = scope();

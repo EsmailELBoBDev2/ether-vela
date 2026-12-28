@@ -26,6 +26,11 @@ export function trackGuideChannel(channel: GuideChannel, clock: (now: number) =>
   return channel;
 }
 
+export function copyGuideChannelClock(from: GuideChannel, to: GuideChannel): GuideChannel {
+  const clock = channels.get(from);
+  return clock ? trackGuideChannel(to, clock) : to;
+}
+
 // The timeline translates geometry across days. Carry the original absolute times with it.
 export function placeGuideProgramme(programme: GuideProgramme, offset: number): GuideProgramme {
   const placed = Object.defineProperties({} as GuideProgramme, Object.getOwnPropertyDescriptors(programme));
@@ -39,8 +44,7 @@ export function placeGuideChannel(channel: GuideChannel, listed: boolean, entrie
     ...Object.getOwnPropertyDescriptors(channel),
     ...Object.getOwnPropertyDescriptors({ listed, programmes: entries }),
   });
-  const clock = channels.get(channel);
-  return clock ? trackGuideChannel(placed, clock) : placed;
+  return copyGuideChannelClock(channel, placed);
 }
 
 export function guideClockProgramme(programme: GuideProgramme, now: number | undefined): GuideProgramme {
