@@ -98,11 +98,11 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     }
     if (mode in setOf("scrims-off", "scrims-cache", "scrims-no-dither", "art-off")) post {
       val hero = ReactFindViewUtil.findView(rootView, "vela-guide-hero") as? ViewGroup ?: return@post
-      val layers = List(hero.childCount, hero::getChildAt)
       val targets = if (mode == "art-off") {
-        layers.filter { it.getTag(com.facebook.react.R.id.react_test_id) == "guide-programme-art" }
+        List(hero.childCount, hero::getChildAt)
+          .filter { it.getTag(com.facebook.react.R.id.react_test_id) == "guide-programme-art" }
       } else {
-        layers.filterIsInstance<ViewGroup>()
+        List(hero.childCount, hero::getChildAt).filterIsInstance<ViewGroup>()
           .mapNotNull { if (it.childCount == 1) it.getChildAt(0) else null }
           .filter { it.javaClass.simpleName == "LinearGradientView" }
       }

@@ -7,8 +7,10 @@ import { Platform, StyleSheet, View, type ViewStyle } from 'react-native';
 import { memo, useDeferredValue, useLayoutEffect, useState } from 'react';
 import { catchUpRefusalMessage, msg, type GuideChannel, type GuideProgramme, type LiveRecordings } from '@vela/core';
 import { controlHeight } from '../../control-height';
+import { PagePaint } from '../../page-paint';
+import { guideHeroPaint } from './hero-paint';
 import { GUIDE_COPY_GAP, guideCopyTop, guideDescriptionLines } from './geometry';
-import type { GuideLook } from './look';
+import { alpha, type GuideLook } from './look';
 import { Glyph, Line, LiveBadge, Press, Progress } from './parts';
 import { useGuideLightweight } from './focus';
 import { IconButton, PHONE_CONTROL } from './controls-bar';
@@ -26,6 +28,8 @@ interface HeroProps {
   spacious?: boolean;
   copyTop?: number;
   height: number;
+  pageHeight: number;
+  headerTop: number;
   onRequiredHeight?(height: number): void;
   compact?: boolean;
   sidebar?: boolean;
@@ -38,35 +42,39 @@ interface HeroProps {
   recordings?: LiveRecordings;
 }
 
-export const GuideHero = memo(function GuideHero({ look, channel, programme, small, still, inset, side, onWatch, onReplay, recordings, spacious = false, copyTop = 0, height, onRequiredHeight, compact = false, sidebar = false, phone = false, tileMarksLive = false }: HeroProps) {
+export const GuideHero = memo(function GuideHero({ look, channel, programme, small, still, inset, side, onWatch, onReplay, recordings, spacious = false, copyTop = 0, height, pageHeight, headerTop, onRequiredHeight, compact = false, sidebar = false, phone = false, tileMarksLive = false }: HeroProps) {
   const lightweight = useGuideLightweight();
   const deferArtwork = useDeferredValue(lightweight);
   if (lightweight) return null;
   const fitCopy = spacious && !compact && !!programme;
   const top = fitCopy ? copyTop + guideCopyTop(height) : copyTop;
   const bottom = small ? 12 : 8;
+  const artwork = programme && !deferArtwork ? programme : undefined;
+  const composition = artwork && guideHeroPaint(look, { uri: artwork.art, fit: artwork.artFit,
+    glow: artwork.tone >= 0 ? alpha(look.tone(artwork.tone), 0.14) : undefined },
+    { height, top: headerTop, pageHeight, small });
   return (
     <View nativeID={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1' ? 'vela-guide-hero' : undefined}
       style={phone ? { minHeight: height, justifyContent: 'center' } : StyleSheet.absoluteFill}>
-      {programme && !deferArtwork ? (
-        <HeroArt look={look} programme={programme} small={small} still={still} />
-      ) : null}
-      <LinearGradient
-        colors={[look.page, look.scrimMid, look.scrimClear]}
-        locations={[0, 0.45, 1]}
-        start={{ x: 0.5, y: 1 }}
-        end={{ x: 0.5, y: 0 }}
-        style={StyleSheet.absoluteFill}
-        pointerEvents="none"
-      />
-      <LinearGradient
-        colors={[look.scrimDeep, look.scrimMid, look.scrimSoft]}
-        locations={[0, 0.4, 1]}
-        start={{ x: 0, y: 0.5 }}
-        end={{ x: 1, y: 0.5 }}
-        style={StyleSheet.absoluteFill}
-        pointerEvents="none"
-      />
+      <PagePaint composition={composition} plain={artwork ? <HeroArt look={look} programme={artwork} small={small} still={still} /> : null}>
+        {artwork ? <HeroArt look={look} programme={artwork} small={small} still={still} /> : null}
+        <LinearGradient
+          colors={[look.page, look.scrimMid, look.scrimClear]}
+          locations={[0, 0.45, 1]}
+          start={{ x: 0.5, y: 1 }}
+          end={{ x: 0.5, y: 0 }}
+          style={StyleSheet.absoluteFill}
+          pointerEvents="none"
+        />
+        <LinearGradient
+          colors={[look.scrimDeep, look.scrimMid, look.scrimSoft]}
+          locations={[0, 0.4, 1]}
+          start={{ x: 0, y: 0.5 }}
+          end={{ x: 1, y: 0.5 }}
+          style={StyleSheet.absoluteFill}
+          pointerEvents="none"
+        />
+      </PagePaint>
       <View
         style={phone ? { marginLeft: side, marginRight: inset, paddingVertical: 2 } : {
           position: 'absolute',

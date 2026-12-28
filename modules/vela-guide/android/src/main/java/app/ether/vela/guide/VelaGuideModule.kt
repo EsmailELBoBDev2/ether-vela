@@ -27,6 +27,10 @@ class VelaGuideModule : Module() {
       Prop("diagnostics") { view: VelaGuideTouchView, enabled: Boolean -> view.diagnostics = enabled }
     }
 
+    View(VelaPagePaintView::class) {
+      Prop("paint") { view: VelaPagePaintView, paint: String -> view.setPaint(paint) }
+    }
+
     View(GuideTouchGroupStrip::class) {
       Events("onPick")
       Prop("tabs") { view: GuideTouchGroupStrip, json: String -> view.setTabs(json) }

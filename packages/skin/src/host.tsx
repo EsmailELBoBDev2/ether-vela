@@ -24,6 +24,7 @@ export interface TileArtwork {
  * view) by augmenting this interface from their own files. */
 export interface SkinHost {
   tileArtwork?: TileArtwork;
+  pagePaint?: import('./page-paint').PagePaintSurface;
   nativeCollections?: import('./collection/contract').NativeCollections;
   collectionDiagnostics?: boolean;
   doc: ResolvedDocument;

@@ -4,6 +4,23 @@ import { requireNativeViewManager } from 'expo-modules-core';
 import { createElement, memo, useMemo, type ComponentType } from 'react';
 import type { GuideRowDrawingProps, RowDrawing } from '@vela/skin/src/widgets/guide/drawing';
 
+import type { PagePaintSurface as PagePaintComponent } from '@vela/skin/src/page-paint';
+import type { ViewProps } from 'react-native';
+
+const AndroidPagePaint = Platform.OS === 'android' && Platform.isTV
+  ? requireNativeViewManager<ViewProps & { paint: string }>('VelaGuide', 'VelaPagePaintView') : undefined;
+
+export const PagePaintSurface: PagePaintComponent | undefined = AndroidPagePaint && memo(function PagePaintSurface({ composition, ...view }) {
+  const paint = useMemo(() => JSON.stringify({
+    ...composition,
+    fill: processColor(composition.fill),
+    layers: composition.layers.map(layer => 'colors' in layer
+      ? { ...layer, colors: layer.colors.map(processColor) }
+      : layer),
+  }), [composition]);
+  return createElement(AndroidPagePaint, { ...view, paint });
+});
+
 type NativeDrawing = Omit<RowDrawing, 'colours' | 'cells'> & {
   colours: Record<string, ReturnType<typeof processColor>>;
   cells: (Omit<RowDrawing['cells'][number], 'tone'> & { tone: ReturnType<typeof processColor> })[];
