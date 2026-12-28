@@ -367,7 +367,19 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
             let target = IndexPath(item: next, section: 0)
             if let frame = self.listLayout.layoutAttributesForItem(at: target)?.frame,
                !self.collection.bounds.contains(frame) {
-                self.reveal(target)
+                let collection = self.collection
+                let offset = collection.contentOffset
+                let y = min(max(offset.y, frame.maxY - collection.bounds.height), frame.minY)
+                let position = CGPoint(x: offset.x, y: max(0, min(y, collection.contentSize.height - collection.bounds.height)))
+                if self.still || UIAccessibility.isReduceMotionEnabled {
+                    collection.setContentOffset(position, animated: false)
+                } else {
+                    UIView.animate(withDuration: 0.28, delay: 0,
+                                   options: [.allowUserInteraction, .beginFromCurrentState, .curveEaseOut]) {
+                        collection.contentOffset = position
+                    }
+                }
+                collection.layoutIfNeeded()
             }
             guard let nextCell = self.collection.cellForItem(at: target) else { return }
             self.requestFocus(nextCell, system)
