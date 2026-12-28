@@ -1,7 +1,7 @@
 import type { SkinDocument } from '@vela/protocol/skin';
 import type { AppearanceModel, PackEntryModel } from '../../core/src/appearance';
 import { uiDefaults } from './resolve/ui-defaults';
-import { resolveDocument } from './resolve';
+import { prepareDocument } from './resolve';
 import { portabilityReport } from './resolve/portability';
 import { faceStyle, faceWeight } from './font-face';
 
@@ -49,8 +49,9 @@ export async function installedDocumentInSteps(
 }
 
 function* validationStages(doc: SkinDocument): Generator<void> {
+  const resolve = prepareDocument(doc);
   for (const width of [390, 1440, 1920]) {
-    resolveDocument(doc, width, 'en');
+    resolve(width);
     yield;
   }
   if (portabilityReport(doc).some(f => f.level === 'error')) throw new Error('Nonportable skin');

@@ -80,6 +80,7 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
     private(set) weak var currentCard: CollectionCell?
 
     private let parser = DispatchQueue(label: "app.ether.vela.collection.transport", qos: .userInitiated)
+    private let instance = UUID().uuidString
     private var submittedLayout = ""
     private var submittedPatches: String?
     private var submittedCommand: String?
@@ -287,7 +288,7 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
         for rail in visibleRails() {
             if let lane = rail.lane?.id, let indices = changed[lane] { rail.invalidateCards(indices) }
         }
-        if accepted { onApplied(["generation": model.generation, "sequence": sequence]) }
+        if accepted { onApplied(["generation": model.generation, "sequence": sequence, "instance": instance]) }
         applyPending()
     }
 
@@ -423,7 +424,8 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
             let next = start..<end
             if let old = ranges[lane.id], (old == next || (first >= old.lowerBound + 3 && last < old.upperBound - 3)) { continue }
             ranges[lane.id] = next
-            onRange(["generation": model.generation, "lane": lane.id, "start": start, "end": end])
+            onRange(["generation": model.generation, "lane": lane.id, "start": start, "end": end,
+                     "instance": instance, "sequence": sequence])
         }
         if model.horizontal == true, model.pager == true, let lane = single.lane {
             let offset = offsets[lane.id] ?? 0
@@ -478,6 +480,7 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
                 root.reactPreferredFocusedView = view
                 root.setNeedsFocusUpdate()
                 root.updateFocusIfNeeded()
+                if root.reactPreferredFocusedView === view { root.reactPreferredFocusedView = nil }
                 break
             }
             ancestor = current.superview

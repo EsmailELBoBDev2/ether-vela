@@ -194,12 +194,14 @@ final class VelaGuideRowView: ExpoView {
             }
         } else { ring.isHidden = true; lifted.isHidden = true; liftedText.contents = nil }
         CATransaction.commit()
+        guard !accessibilityElementsHidden else { return }
         for case let element as ProgrammeElement in accessibilityElements ?? [] {
             element.accessibilityTraits = element.accessibilityIdentifier == id ? [.button, .selected] : .button
         }
     }
 
     private func refreshAccessibility() {
+        guard !accessibilityElementsHidden else { return }
         accessibilityElements = cells.map { cell -> ProgrammeElement in
             let element = ProgrammeElement(accessibilityContainer: self)
             element.accessibilityIdentifier = cell.id; element.accessibilityLabel = cell.label
@@ -210,7 +212,7 @@ final class VelaGuideRowView: ExpoView {
         }
     }
 
-    func drawRow(_ raw: [String: Any]) {
+    func drawRow(_ raw: [String: Any], scale: CGFloat? = nil) {
         generation += 1
         let token = generation
         work?.cancel()
@@ -231,7 +233,7 @@ final class VelaGuideRowView: ExpoView {
         let titleFont = guideFont(raw["font"] as? String, size: titleSize, weight: "600")
         let boldFont = guideFont(raw["boldFont"] as? String, size: titleSize, weight: "700")
         let detailFont = guideFont(raw["font"] as? String, size: detailSize, weight: "400")
-        let displayScale = window?.screen.scale ?? 2
+        let displayScale = max(1, scale ?? window?.screen.scale ?? 2)
         CATransaction.begin(); CATransaction.setDisableActions(true)
         backgroundColor = colors["background"] ?? guideInitialBackground
         // withAlphaComponent(0.5) used to turn the skin's 4.5% white tint into
@@ -283,9 +285,9 @@ final class VelaGuideRowView: ExpoView {
                     (cell.title as NSString).draw(in: CGRect(x: 0, y: y, width: size.width, height: titleHeight + 1), withAttributes: title)
                     if !cell.detail.isEmpty { (cell.detail as NSString).draw(in: CGRect(x: 0, y: y + titleHeight + 5, width: size.width, height: detailFont.lineHeight + 1), withAttributes: detail) }
                 }
-                return (cell, texture.preparingForDisplay()?.cgImage ?? texture.cgImage, texture.size)
+                return (cell, texture.cgImage, texture.size)
             }
-            let background = image.preparingForDisplay()?.cgImage ?? image.cgImage
+            let background = image.cgImage
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.generation == token else { return }
                 if self.scroll == nil { self.observeScroll() }
@@ -327,6 +329,10 @@ final class VelaGuideRowView: ExpoView {
         guard externalScrollX != x || visibleViewport != viewport else { return }
         externalScrollX = x; visibleViewport = viewport; positionLabels()
         if !selected.isEmpty { select(selected, refresh: true) }
+    }
+
+    func hasProgrammes(in viewport: CGRect) -> Bool {
+        cells.contains { $0.rect.maxX > viewport.minX && $0.rect.minX < viewport.maxX }
     }
 
     private func positionLabels() {

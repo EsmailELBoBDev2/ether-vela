@@ -1,6 +1,7 @@
 import * as core from '@vela/core';
 import type { GuideChannel } from '@vela/core';
 import { logoIdentity } from './logo';
+import { prefetchRows } from './navigation';
 
 /** Programme geometry crosses the bridge only for the retained time window. */
 export function nativeGuideChannels(rows: GuideChannel[], from: number, to: number, android?: { epoch?: number }) {
@@ -23,6 +24,14 @@ export function nativeGuideIndex(lineup: readonly { id: string }[]): ReadonlyMap
 /** Keep the first payload after a lineup replacement around the channel the native view is showing. */
 export function nativeGuideWindowStart(window: { first: number; channel?: string }, index: ReadonlyMap<string, number>): number {
   return window.channel ? index.get(window.channel) ?? window.first : window.first;
+}
+
+/** Keep the Apple TV raster payload bounded and always include the visible viewport. */
+export function appleGuidePaintRows(first: number, count: number, visible: number, direction: number) {
+  const { start, end } = prefetchRows(first, count, visible, direction);
+  const size = Math.min(64, end - start);
+  const from = direction < 0 ? Math.min(first, end - size) : Math.max(start, Math.min(count, first + visible) - size);
+  return { start: from, end: from + size };
 }
 
 /** Prepare a bounded window in the direction requested by the native touch gesture. */
