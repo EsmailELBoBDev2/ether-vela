@@ -31,8 +31,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
 import androidx.media3.exoplayer.source.MediaSource
-import androidx.media3.exoplayer.source.MergingMediaSource
-import androidx.media3.exoplayer.source.SingleSampleMediaSource
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
@@ -212,17 +210,15 @@ internal class Media3Engine(
   private val mediaSources = object : MediaSource.Factory by defaultMediaSources {
     override fun createMediaSource(item: MediaItem): MediaSource {
       val config = item.localConfiguration
+      // Media3's default factory attaches sidecar tracks and preserves their format ids.
       if (plan?.live != true || config?.mimeType != MimeTypes.APPLICATION_M3U8 ||
+          config.subtitleConfigurations.isNotEmpty() ||
           plan?.lowLatencySeconds != null) return defaultMediaSources.createMediaSource(item)
-      val primary = HlsMediaSource.Factory(mediaDataSource)
+      return HlsMediaSource.Factory(mediaDataSource)
         .setSubtitleParserFactory(subtitleParsers)
         .setLoadErrorHandlingPolicy(mediaErrors)
         .setPlaylistParserFactory(LivePlaylistCadence())
         .createMediaSource(item)
-      val sidecars = config.subtitleConfigurations
-      if (sidecars.isEmpty()) return primary
-      val factory = SingleSampleMediaSource.Factory(mediaDataSource).setLoadErrorHandlingPolicy(mediaErrors)
-      return MergingMediaSource(primary, *sidecars.map { factory.createMediaSource(it, C.TIME_UNSET) }.toTypedArray())
     }
   }
 
