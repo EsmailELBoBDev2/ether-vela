@@ -1,0 +1,164 @@
+import { expect, mock, test } from 'bun:test';
+import { collectionPageBounds } from '../src/collection/contract';
+import type { RNode } from '../src/resolve';
+import type { Card, Ctx, Env } from '../src/vocabulary';
+
+// @ts-expect-error React Native Web does not ship declarations.
+const native = await import('react-native-web');
+mock.module('react-native', () => ({ ...native, Platform: { OS: 'android', isTV: true } }));
+mock.module('expo-asset', () => ({ Asset: {} }));
+mock.module('expo-font', () => ({}));
+mock.module('react-native-reanimated', () => ({ default: {}, cubicBezier: () => {}, Easing: { cubicBezier: () => {} } }));
+
+
+
+const { compileCollectionCard } = await import('../src/collection/compile');
+const { resolveDocument } = await import('../src/resolve');
+
+const skins = ['broadcast', 'cinematic', 'gallery', 'hubline', 'index', 'jellytwin', 'kids',
+  'latenight', 'lounge', 'marquee', 'mochi', 'prism', 'ribbon', 'starlit'];
+const cardSources = new Set(['row.items', 'library.items', 'detail.episodes', 'live.channels', 'live.favorites']);
+
+function visit(node: RNode | undefined, draw: (node: Extract<RNode, { kind: 'repeat' }>) => void): void {
+  if (!node) return;
+  if (node.kind === 'repeat') {
+    if (cardSources.has(node.over)) draw(node);
+    else visit(node.item, draw);
+  } else if (node.kind === 'box') {
+    for (const child of node.children) visit(child, draw);
+  }
+}
+
+test.each(skins)('%s collection templates report unsupported drawing features', async id => {
+  const module = await import(id === 'cinematic' ? '@vela/protocol/fixtures/skins/cinematic' : `@vela/protocol/fixtures/skins/${id}/document`);
+  const fallbacks = new Set<string>();
+  let count = 0;
+  for (const width of [390, 960, 1920]) {
+    const { routes } = resolveDocument(module.cinematicDoc ?? module.default, width);
+    for (const route of ['home', 'library', 'title', 'live'] as const) {
+      visit(routes[route], node => {
+        const compiler = compileCollectionCard(node.item);
+        if ('unsupported' in compiler) fallbacks.add(`${route}/${node.over}: ${compiler.unsupported}`);
+        count++;
+      });
+    }
+  }
+  expect(count).toBeGreaterThan(0);
+  expect([...fallbacks].sort()).toEqual([]);
+});
+
+test('binds progress and focus without recompiling the template', async () => {
+  const { cinematicDoc } = await import('@vela/protocol/fixtures/skins/cinematic');
+  const { routes } = resolveDocument(cinematicDoc, 1920);
+  const items: RNode[] = [];
+  visit(routes.library, node => { if (node.over === 'library.items') items.push(node.item); });
+  const compiler = compileCollectionCard(items[0]!);
+  expect(compileCollectionCard(items[0]!)).toBe(compiler);
+  if ('unsupported' in compiler) throw Error(compiler.unsupported);
+  const context = { index: 0, card: { id: 'one', kind: 'movie', name: 'One', poster: '/art',
+    progressSeconds: 30, durationSeconds: 100, contextParts: [] } as Partial<Card> as Card } satisfies Ctx;
+  const drawing = compiler.bind('one', context, { route: 'library', tv: true } as Env, {
+    viewport: { width: 1920, height: 1080, insets: { top: 0, bottom: 0, left: 0, right: 0 } },
+    image: uri => ({ uri }),
+  });
+  expect(drawing.rest.some(command => command.kind === 'image' && command.uri === '/art')).toBe(true);
+  expect(drawing.rest.some(command => command.style.width === '30%')).toBe(true);
+  expect(drawing.focused).toBeDefined();
+});
+
+test('range requests align to pages and stop at the real end', () => {
+  expect(collectionPageBounds(51, 23, 60)).toEqual([
+    { start: 0, end: 24 }, { start: 24, end: 48 }, { start: 48, end: 51 },
+  ]);
+  expect(collectionPageBounds(51, 12, 12)).toEqual([]);
+});
+
+const { planCollection } = await import('../src/collection/plan');
+const { ROOT_TEXT } = await import('../src/text-inheritance');
+
+test.each(skins)('%s can plan a populated Home row and library grid without binding all cards', async id => {
+  const module = await import(id === 'cinematic' ? '@vela/protocol/fixtures/skins/cinematic' : `@vela/protocol/fixtures/skins/${id}/document`);
+  const doc = resolveDocument(module.cinematicDoc ?? module.default, 1920);
+  const card = { id: 'one', kind: 'movie', name: 'One', poster: '/poster', contextParts: [], genres: [] } as Partial<Card> as Card;
+  const row = { id: 'row', name: 'Row', items: [card], nextCursor: '', presentation: '', layout: 'poster' };
+  const common = { load: 'ready', tv: true, isTV: true, width: 1920, flags: [], query: '',
+    navigation: [], libraries: [], rowLoading: [], home: { rows: [row], hero: [], nextCursor: '' },
+    library: { layout: 'grid', view: 'library', viewLoad: 'ready', model: { id: 'movies', items: [card], more: true, total: 20000 } } };
+  const host = {
+    doc,
+    viewport: { width: 1920, height: 1080, insets: { top: 0, bottom: 0, left: 0, right: 0 } },
+    nativeCollections: { NativeRows: () => null, NativeGrid: () => null },
+    image: (uri: string) => ({ uri }),
+    env: common as unknown as Env,
+    dispatch() {}, setQuery() {}, setFlag() {}, loadMore() {},
+  } satisfies import('../src/host').SkinHost;
+  const root = { index: 0 };
+  const home = doc.routes.home;
+  const library = doc.routes.library;
+  if (home?.kind !== 'box' || library?.kind !== 'box') throw Error('expected route box');
+  const plannedHome = planCollection(home, root, { ...host, env: { ...common, route: 'home' } as unknown as Env }, ROOT_TEXT, 1920, 1, true, false, true);
+  const plannedLibrary = planCollection(library, root, { ...host, env: { ...common, route: 'library' } as unknown as Env }, ROOT_TEXT, 1920, 1, true, false, true);
+  expect(plannedHome?.lanes[0]?.bind(0)?.id).toBe('one:0');
+  expect(plannedLibrary?.lanes[0]?.lane.total).toBe(20000);
+  expect(plannedLibrary?.lanes[0]?.bind(19999)).toBeNull();
+});
+
+test('unsupported authored paint returns a React fallback reason', async () => {
+  const { cinematicDoc } = await import('@vela/protocol/fixtures/skins/cinematic');
+  const { routes } = resolveDocument(cinematicDoc, 960);
+  const cards: RNode[] = [];
+  visit(routes.library, repeat => { if (repeat.over === 'library.items') cards.push(repeat.item); });
+  const card = cards[0]!;
+  const withUnsupportedPaint = {
+    ...card,
+    base: { ...card.base, style: { ...card.base.style, perspective: '800px' } },
+  };
+  expect(compileCollectionCard(withUnsupportedPaint)).toEqual({ unsupported: 'style perspective' });
+});
+
+test('the fixed track reserves focus-only captions and ignores absolute artwork', async () => {
+  const { collectionCardHeight } = await import('../src/collection/plan');
+  expect(collectionCardHeight([
+    { kind: 'box', parent: -1, style: { rowGap: 8 } },
+    { kind: 'box', parent: 0, style: { width: '100%', aspectRatio: 2 / 3 } },
+    { kind: 'image', parent: 1, style: { position: 'absolute', height: 1000 }, uri: '/art', fit: 'cover' },
+    { kind: 'text', parent: 0, style: { lineHeight: 12 }, text: 'Title', lines: 2 },
+  ], 100, 1.5)).toBe(194);
+});
+
+test('the search plan keeps its React header and accesses a distant card by index', async () => {
+  const { cinematicDoc } = await import('@vela/protocol/fixtures/skins/cinematic');
+  const doc = resolveDocument(cinematicDoc, 960);
+  const base = doc.routes.library!;
+  const templates: Extract<RNode, { kind: 'repeat' }>[] = [];
+  visit(base, repeat => { if (repeat.over === 'library.items') templates.push(repeat); });
+  const template = templates[0]!;
+  const grid: RNode = { ...base, kind: 'box', when: [], base: { style: { display: 'grid', 'grid-template-columns': 'repeat(4, 1fr)' } },
+    children: [{ ...template, over: 'search.titles', when: [], implicitLimit: true }], controlStates: false };
+  const header: RNode = { ...grid, kind: 'text', text: 'Search', base: { style: {} } };
+  const route = { ...grid, children: [header, grid], base: { style: {} } };
+  const lookups: number[] = [];
+  const card = (index: number) => ({
+    id: `movie-${index}`, kind: 'movie', name: 'Movie', contextParts: [], genres: [],
+  } as Partial<Card> as Card);
+  const titles = new Proxy([] as Card[], {
+    get(_, key) {
+      if (key === 'length') return 20_000;
+      if (typeof key === 'string' && /^\d+$/.test(key)) {
+        lookups.push(Number(key));
+        return card(Number(key));
+      }
+      throw new Error('Search plan tried to enumerate the list');
+    },
+  });
+  const env = { route: 'search', load: 'ready', tv: true, flags: [], query: 'movie',
+    search: { titles: { state: 'ready', items: titles } } } as unknown as Env;
+  const host = { doc, env, viewport: { width: 960, height: 540, insets: { top: 0, bottom: 0, left: 0, right: 0 } },
+    nativeCollections: { NativeGrid: () => null, NativeRows: () => null },
+    image: () => undefined, dispatch() {}, setQuery() {}, setFlag() {}, loadMore() {} };
+  const plan = planCollection(route, { index: 0 }, host, ROOT_TEXT, 960, 1, true, false, true);
+  expect(plan?.header).toEqual([header]);
+  expect(plan?.lanes[0]?.lane.total).toBe(20_000);
+  expect(plan?.lanes[0]?.bind(19_500)?.id).toBe('movie-19500:19500');
+  expect(new Set(lookups)).toEqual(new Set([0, 19_500]));
+});

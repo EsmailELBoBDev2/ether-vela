@@ -13,6 +13,7 @@
       "version": "0.3.29",
       "dependencies": {
         "@react-native-masked-view/masked-view": "0.3.2",
+        "@vela/collection-native": "workspace:*",
         "@vela/controls-native": "workspace:*",
         "@vela/core": "workspace:*",
         "@vela/fold": "workspace:*",
@@ -59,6 +60,16 @@
       "name": "vela-mock-server",
       "dependencies": {
         "@vela/protocol": "workspace:*",
+      },
+    },
+    "modules/vela-collection": {
+      "name": "@vela/collection-native",
+      "version": "0.1.0",
+      "peerDependencies": {
+        "expo": "*",
+        "expo-modules-core": "*",
+        "react": "*",
+        "react-native": "*",
       },
     },
     "modules/vela-controls": {
@@ -730,13 +741,15 @@
 
     "@ungap/structured-clone": ["@ungap/structured-clone@1.4.0", "", {}, "sha512-1mEZtMKPM09vDmQt5y7YvmN2+DFTP7Tg0EWXdic8/C6VRnpb33e4ghisCIE3WZjsE2N8mf+QV1Zqh7ZFYLWInQ=="],
 
+    "@vela/collection-native": ["@vela/collection-native@workspace:modules/vela-collection"],
+
+    "@vela/controls-native": ["@vela/controls-native@workspace:modules/vela-controls"],
+
     "@vela/core": ["@vela/core@workspace:packages/core"],
 
     "@vela/e2e": ["@vela/e2e@workspace:tests/e2e"],
 
     "@vela/fold": ["@vela/fold@workspace:modules/vela-fold"],
-
-    "@vela/controls-native": ["@vela/controls-native@workspace:modules/vela-controls"],
 
     "@vela/guide-native": ["@vela/guide-native@workspace:modules/vela-guide"],
 

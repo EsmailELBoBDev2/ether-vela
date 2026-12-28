@@ -1,0 +1,855 @@
+package app.ether.vela.collection
+
+import android.content.Context
+import android.graphics.Canvas
+import android.os.SystemClock
+import android.util.Log
+import android.view.Choreographer
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.ViewConfiguration
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import androidx.recyclerview.widget.ConcatAdapter
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import expo.modules.kotlin.AppContext
+import expo.modules.kotlin.viewevent.EventDispatcher
+import expo.modules.kotlin.views.ExpoView
+import org.json.JSONArray
+import org.json.JSONObject
+import java.lang.ref.WeakReference
+import java.util.concurrent.Executors
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
+  private val onApplied by EventDispatcher()
+  private val onRange by EventDispatcher()
+  private val onItemFocus by EventDispatcher()
+  private val onItemBlur by EventDispatcher()
+  private val onLanePress by EventDispatcher()
+  private val onItemPress by EventDispatcher()
+  private val onItemLongPress by EventDispatcher()
+  private val onReachEdge by EventDispatcher()
+  private val onCollectionScroll by EventDispatcher()
+  private val onPull by EventDispatcher()
+
+  internal var layoutPayload: String? = null
+  internal var patchPayload: String? = null
+  internal var commandPayload: String? = null
+  internal var diagnostics = false
+    set(value) {
+      if (field == value) return
+      field = value
+      if (isAttachedToWindow) {
+        Choreographer.getInstance().removeFrameCallback(frames)
+        if (value) Choreographer.getInstance().postFrameCallback(frames)
+      }
+    }
+  internal var allowPull = false
+    set(value) {
+      field = value
+      updatePull()
+    }
+  internal val drawing = CardDrawing(context)
+  internal val placeholder get() = model?.placeholder ?: EMPTY_STYLE
+  internal val rtl get() = model?.rtl == true
+  private val density = resources.displayMetrics.density
+  internal fun pixels(points: Float) = (points * density).roundToInt()
+
+  private val outer = RecyclerView(context)
+  private val pull = SwipeRefreshLayout(context)
+  internal var header: View? = null
+    private set
+  private var headerHeight = 0
+  private var lastHeaderFocus: WeakReference<View>? = null
+  private var touchDownX = 0f
+  private var touchDownY = 0f
+  private var draggingHeader = false
+  private var beganOnHeader = false
+  private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+  private val spacer = HeaderAdapter()
+  private val pool = RecyclerView.RecycledViewPool().apply { setMaxRecycledViews(0, 24) }
+  private var model: CollectionLayout? = null
+  private var sequence = 0
+  private var serial = 0
+  private var sentLayout: String? = null
+  private var sentPatches: String? = null
+  private var sentCommand: String? = null
+  private val data = mutableMapOf<String, LaneState>()
+  private var outerOffset = 0
+  private var rowStarts = IntArray(0)
+  private var cursor: Position? = null
+  private var pendingFocus: Position? = null
+  private var grid: Cards? = null
+  private var rows: Rows? = null
+  private var selectedDownTime = -1L
+  private var handledDirectionTime = -1L
+  private var selectedLong = false
+  private var selectedView: CollectionCardView? = null
+  private var queuedFocus: CollectionCardView? = null
+  private var reported: Position? = null
+  private var reportTime = 0L
+  private val reportFocus = Runnable { flushFocus() }
+  private val fireLong = Runnable {
+    val view = selectedView
+    if (view != null && view.isFocused && selectedDownTime >= 0) selectedLong = press(view, true)
+  }
+  private val tapDelay = android.view.ViewConfiguration.getLongPressTimeout().toLong()
+  private val visibleWork = Runnable { visible() }
+  private val pendingKeys = LongArray(32)
+  private var pendingKeyCount = 0
+  private var frameStart = 0L
+  private var lastFrame = 0L
+  private var frameCount = 0
+  private var worstFrame = 0L
+
+  private class LaneState(var lane: Lane, var ordinal: Int) {
+    val cards = android.util.SparseArray<Card>()
+    var adapter: Cards? = null
+    var lastRange: IntRange? = null
+    var remembered = 0
+    var first = 0
+    var firstOffset = 0
+  }
+
+  init {
+    clipChildren = false
+    clipToPadding = false
+    prepare(outer)
+    pull.addView(outer, ViewGroup.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    pull.isEnabled = false
+    pull.setOnRefreshListener { model?.let { onPull(mapOf("generation" to it.generation)) } }
+    addView(pull, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    outer.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+      override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) {
+        outerOffset = scrollOffset() ?: (outerOffset + dy).coerceAtLeast(0)
+        positionHeader()
+        scheduleVisible()
+      }
+      override fun onScrollStateChanged(view: RecyclerView, state: Int) = scheduleVisible()
+    })
+  }
+
+  private fun prepare(view: RecyclerView) {
+    view.setHasFixedSize(true)
+    view.itemAnimator = null
+    view.clipChildren = false
+    view.clipToPadding = false
+    view.overScrollMode = OVER_SCROLL_NEVER
+    view.preserveFocusAfterLayout = false
+    view.isFocusable = false
+    view.descendantFocusability = FOCUS_AFTER_DESCENDANTS
+  }
+
+  private fun updatePull() {
+    val tv = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK ==
+      android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+    pull.isEnabled = allowPull && model?.horizontal != true && !tv
+  }
+
+  override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+    when (event.actionMasked) {
+      MotionEvent.ACTION_DOWN -> {
+        touchDownX = event.x
+        touchDownY = event.y
+        val view = header
+        beganOnHeader = view != null && view.visibility == VISIBLE && event.y >= view.translationY &&
+          event.y < headerHeight + view.translationY
+        draggingHeader = false
+      }
+      MotionEvent.ACTION_MOVE -> if (beganOnHeader && !draggingHeader) {
+        val dy = abs(event.y - touchDownY)
+        if (dy > touchSlop && dy > abs(event.x - touchDownX)) {
+          draggingHeader = true
+          val down = MotionEvent.obtain(event.downTime, event.downTime, MotionEvent.ACTION_DOWN, touchDownX, touchDownY, event.metaState)
+          pull.dispatchTouchEvent(down)
+          down.recycle()
+          return true
+        }
+      }
+    }
+    return super.onInterceptTouchEvent(event)
+  }
+
+  override fun onTouchEvent(event: MotionEvent): Boolean {
+    if (!draggingHeader) return super.onTouchEvent(event)
+    pull.dispatchTouchEvent(event)
+    if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+      draggingHeader = false
+      beganOnHeader = false
+    }
+    return true
+  }
+
+  internal fun refreshing(value: Boolean) { pull.isRefreshing = value }
+  internal fun setHeader(next: View?) {
+    if (header === next) return
+    header?.let { removeView(it) }
+    header = next
+    if (next != null) {
+      addView(next)
+      next.addOnLayoutChangeListener { view, _, top, _, bottom, _, _, _, _ ->
+        if (header === view && headerHeight != bottom - top) {
+          headerHeight = bottom - top
+          updateSpacer()
+        }
+      }
+    } else {
+      headerHeight = 0
+      updateSpacer()
+    }
+  }
+
+  private fun updateSpacer() {
+    outer.post {
+      if (outer.adapter is ConcatAdapter) spacer.notifyItemChanged(0)
+      positionHeader()
+    }
+  }
+
+  override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+    pull.measure(MeasureSpec.makeMeasureSpec(right - left, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(bottom - top, MeasureSpec.EXACTLY))
+    pull.layout(0, 0, right - left, bottom - top)
+    positionHeader()
+  }
+
+  override fun requestLayout() {
+    super.requestLayout()
+    if (isAttachedToWindow) {
+      removeCallbacks(layoutChildren)
+      post(layoutChildren)
+    }
+  }
+
+  private val layoutChildren = Runnable {
+    if (width > 0 && height > 0 && pull.isLayoutRequested) onLayout(false, 0, 0, width, height)
+  }
+
+  private fun positionHeader() {
+    val view = header ?: return
+    val holder = outer.findViewHolderForAdapterPosition(0)
+    val first = (outer.layoutManager as? LinearLayoutManager)?.findFirstVisibleItemPosition() ?: 0
+    val y = if (holder?.bindingAdapter === spacer) holder.itemView.top else if (first > 0 || outerOffset > 0)
+      -headerHeight else 0
+    view.translationY = y.toFloat()
+    view.visibility = if (y <= -headerHeight && headerHeight > 0) INVISIBLE else VISIBLE
+  }
+
+  @Volatile private var destroyed = false
+
+  internal fun dispose() {
+    destroyed = true
+    outer.adapter = null
+    data.clear()
+    pool.clear()
+  }
+
+  internal fun submit() {
+    if (destroyed) return
+    val layout = layoutPayload.takeIf { it != sentLayout }
+    val patches = patchPayload.takeIf { it != sentPatches }
+    val command = commandPayload.takeIf { it != sentCommand }
+    sentLayout = layoutPayload
+    sentPatches = patchPayload
+    sentCommand = commandPayload
+    if (layout == null && patches == null && command == null) return
+    // The executor preserves transport order across independently arriving prop batches.
+    parser.execute {
+      if (destroyed) return@execute
+      try {
+        val next = layout?.let { CollectionLayout(JSONObject(it)) }
+        val updates = patches?.let { JSONArray(it).let { list -> list.mapEntries { Patch(list.getJSONObject(it)) } } }.orEmpty()
+        val move = command?.let(::JSONObject)
+        handler.post {
+          if (destroyed) return@post
+          if (next != null) applyLayout(next)
+          if (updates.isNotEmpty()) applyPatches(updates)
+          if (move != null) applyCommand(move)
+        }
+      } catch (error: Exception) {
+        // JSONObject errors can contain the input. It may include authenticated artwork URLs.
+        Log.w(TAG, "Invalid collection payload (${error.javaClass.simpleName})")
+      }
+    }
+  }
+
+  private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+
+  private fun applyLayout(next: CollectionLayout) {
+    val previous = model
+    if (previous != null && next.generation < previous.generation) return
+    if (previous == next) return
+    model = next
+    if (next.rows && !next.horizontal) {
+      var start = 0
+      rowStarts = IntArray(next.lanes.size) { index ->
+        val lane = next.lanes[index]
+        val rowStart = start
+        start += pixels(lane.heading?.float("height") ?: 0f) + pixels(lane.cardHeight + lane.rowGap)
+        rowStart
+      }
+    }
+    val newGeneration = next.generation != previous?.generation
+    val oldRows = previous?.lanes.orEmpty()
+    val appendedRows = next.rows && !next.horizontal && next.lanes.size >= oldRows.size
+    val sameGeometry = previous != null && previous.rows == next.rows && previous.horizontal == next.horizontal &&
+      previous.rtl == next.rtl && previous.insetTop == next.insetTop && previous.insetBottom == next.insetBottom &&
+      (appendedRows || oldRows.size == next.lanes.size) && oldRows.indices.all {
+        oldRows[it].copy(total = 0, heading = null) == next.lanes[it].copy(total = 0, heading = null)
+      }
+    if (!newGeneration && sameGeometry) {
+      for ((index, lane) in next.lanes.withIndex()) {
+        val state = data[lane.id]
+        if (state == null) {
+          val added = LaneState(lane, index)
+          data[lane.id] = added
+          rows?.append(added)
+          continue
+        }
+        val before = state.lane
+        state.lane = lane
+        if (before.total != lane.total) {
+          state.lastRange = null
+          if (lane.total > before.total) state.adapter?.notifyItemRangeInserted(before.total, lane.total - before.total)
+          else {
+            for (i in state.cards.size() - 1 downTo 0) if (state.cards.keyAt(i) >= lane.total) state.cards.removeAt(i)
+            state.adapter?.notifyItemRangeRemoved(lane.total, before.total - lane.total)
+          }
+        }
+        if (before.heading?.toString() != lane.heading?.toString()) rows?.notifyItemChanged(index)
+      }
+    } else {
+      if (newGeneration) {
+        sequence = 0
+        serial = 0
+        cursor = null
+        pendingFocus = null
+        reported = null
+        data.clear()
+        outerOffset = 0
+      }
+      for ((index, lane) in next.lanes.withIndex()) data.getOrPut(lane.id) { LaneState(lane, index) }.apply {
+        this.lane = lane
+        ordinal = index
+        lastRange = null
+      }
+      outer.layoutDirection = if (next.rtl) LAYOUT_DIRECTION_RTL else LAYOUT_DIRECTION_LTR
+      outer.setPadding(0, pixels(next.insetTop), 0, pixels(next.insetBottom))
+      outer.visibility = VISIBLE
+      outer.setRecycledViewPool(RecyclerView.RecycledViewPool())
+      grid = null
+      rows = null
+      val stable = ConcatAdapter.Config.Builder().setStableIdMode(ConcatAdapter.Config.StableIdMode.ISOLATED_STABLE_IDS).build()
+      when {
+        next.horizontal -> {
+          val state = next.lanes.firstOrNull()?.let { data[it.id] } ?: return
+          configureRail(outer, state)
+        }
+        next.rows -> {
+          outer.layoutManager = LinearLayoutManager(context)
+          rows = Rows(next.lanes.mapNotNull { data[it.id] }.toMutableList()).also { outer.adapter = ConcatAdapter(stable, spacer, it) }
+        }
+        else -> {
+          val state = next.lanes.firstOrNull()?.let { data[it.id] } ?: return
+          outer.layoutManager = GridLayoutManager(context, state.lane.columns).apply {
+            spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+              override fun getSpanSize(position: Int) = if (position == 0) spanCount else 1
+            }
+          }
+          outer.setPadding(pixels(if (rtl) state.lane.trailing else state.lane.leading), pixels(next.insetTop),
+            pixels(if (rtl) state.lane.leading else state.lane.trailing), pixels(next.insetBottom))
+          grid = Cards(state, false).also { outer.adapter = ConcatAdapter(stable, spacer, it) }
+        }
+      }
+      updatePull()
+    }
+    scheduleVisible()
+  }
+
+  private fun applyPatches(patches: List<Patch>) {
+    val generation = model?.generation ?: return
+    val accepted = patches.filter { it.generation == generation && it.sequence > sequence }
+    for (patch in accepted) {
+      if (patch.sequence != sequence + 1) break
+      for (page in patch.pages) {
+        val state = data[page.lane] ?: continue
+        val end = minOf(page.start + page.cards.size, state.lane.total)
+        val start = page.start.coerceAtLeast(0)
+        for (index in start until end) {
+          val card = page.cards[index - page.start]
+          if (card == null) state.cards.remove(index) else state.cards.put(index, card)
+        }
+        if (end > start) state.adapter?.notifyItemRangeChanged(start, end - start, CARD_UPDATE)
+      }
+      sequence = patch.sequence
+    }
+    if (accepted.isNotEmpty()) onApplied(mapOf("generation" to generation, "sequence" to sequence))
+  }
+
+  private fun applyCommand(value: JSONObject) {
+    val layout = model ?: return
+    if (value.optInt("generation") != layout.generation || value.optInt("serial") <= serial) return
+    serial = value.getInt("serial")
+    val lane = value.optString("lane", layout.lanes.firstOrNull()?.id ?: return)
+    val index = value.optInt("index", -1)
+    if (index < 0) {
+      outerOffset = 0
+      outer.scrollToPosition(0)
+      positionHeader()
+      return
+    }
+    move(Position(lane, index), value.optBoolean("focus"))
+  }
+
+  private fun configureRail(view: RecyclerView, state: LaneState) {
+    val lane = state.lane
+    val manager = LinearLayoutManager(context, RecyclerView.HORIZONTAL, false).apply { initialPrefetchItemCount = 4 }
+    view.layoutManager = manager
+    view.setRecycledViewPool(pool)
+    view.layoutDirection = if (rtl) LAYOUT_DIRECTION_RTL else LAYOUT_DIRECTION_LTR
+    view.setPaddingRelative(pixels(lane.leading), view.paddingTop, pixels(lane.trailing), view.paddingBottom)
+    view.adapter = Cards(state, true)
+    manager.scrollToPositionWithOffset(state.first, state.firstOffset)
+  }
+
+  private fun scrollOffset(): Int? {
+    val layout = model ?: return null
+    if (layout.horizontal) return 0
+    val manager = outer.layoutManager as? LinearLayoutManager ?: return null
+    val first = manager.findFirstVisibleItemPosition()
+    val view = manager.findViewByPosition(first) ?: return null
+    val top = manager.getDecoratedTop(view) - outer.paddingTop
+    if (first == 0) return (-top).coerceAtLeast(0)
+    val index = first - 1
+    val leading = if (layout.rows) rowStarts.getOrNull(index) ?: 0 else {
+      val lane = layout.lanes.firstOrNull() ?: return null
+      index / lane.columns * (pixels(lane.cardHeight) + pixels(lane.rowGap))
+    }
+    return (headerHeight + leading - top).coerceAtLeast(0)
+  }
+
+  private fun scheduleVisible() {
+    removeCallbacks(visibleWork)
+    postOnAnimation(visibleWork)
+  }
+
+  private fun visible() {
+    val layout = model ?: return
+    val manager = outer.layoutManager as? LinearLayoutManager ?: return
+    val first = manager.findFirstVisibleItemPosition()
+    val end = manager.findLastVisibleItemPosition()
+    if (first < 0 || end < first) return
+    if (layout.horizontal || !layout.rows) {
+      val lane = layout.lanes.firstOrNull() ?: return
+      val skip = if (layout.horizontal) 0 else 1
+      reportRange(lane.id, first - skip, end - skip + 1)
+    } else {
+      for (index in maxOf(1, first) .. end) {
+        val row = outer.findViewHolderForAdapterPosition(index) as? RowHolder ?: continue
+        row.report()
+      }
+    }
+    if (!layout.horizontal) {
+      onCollectionScroll(mapOf("generation" to layout.generation, "offset" to outerOffset / density,
+        "index" to (first - 1).coerceAtLeast(0)))
+    }
+  }
+
+  private fun reportRange(id: String, first: Int, end: Int) {
+    val state = data[id] ?: return
+    // Overfetch one short page on both sides. JS aligns this request to its own page boundaries.
+    val start = (first - 12).coerceAtLeast(0)
+    val stop = (end + 12).coerceAtMost(state.lane.total)
+    val range = start until stop
+    val previous = state.lastRange
+    if (range.isEmpty() || previous != null && first >= previous.first + 3 && end <= previous.last - 2) return
+    if (range == previous) return
+    state.lastRange = range
+    onRange(mapOf("generation" to (model?.generation ?: return), "lane" to id, "start" to start, "end" to stop))
+  }
+
+  internal fun focused(view: CollectionCardView) {
+    val position = view.position ?: return
+    cursor = position
+    data[position.lane]?.remembered = position.index
+    if (pendingFocus == position) pendingFocus = null
+    queuedFocus = view
+    val now = SystemClock.uptimeMillis()
+    if (now - reportTime >= 100L) flushFocus()
+    else {
+      removeCallbacks(reportFocus)
+      postDelayed(reportFocus, 100L - (now - reportTime))
+    }
+  }
+
+  private fun flushFocus() {
+    val view = queuedFocus ?: return
+    queuedFocus = null
+    if (!view.isFocused || reported == view.position) return
+    val selection = selection(view) ?: return
+    reportTime = SystemClock.uptimeMillis()
+    reported = view.position
+    onItemFocus(selection)
+  }
+
+  private fun selection(view: CollectionCardView): Map<String, Any>? {
+    val item = view.card ?: return null
+    val pos = view.position ?: return null
+    return mapOf("generation" to (model?.generation ?: return null),
+      "lane" to pos.lane, "index" to pos.index, "id" to item.id)
+  }
+
+  internal fun press(view: CollectionCardView, long: Boolean): Boolean {
+    val selection = selection(view) ?: return false
+    if (!long) onItemPress(selection)
+    else {
+      val origin = IntArray(2)
+      view.getLocationInWindow(origin)
+      onItemLongPress(selection + ("rect" to mapOf("left" to origin[0] / density, "top" to origin[1] / density,
+        "right" to (origin[0] + view.width) / density, "bottom" to (origin[1] + view.height) / density)))
+    }
+    return true
+  }
+
+  internal fun cardKey(view: CollectionCardView, event: KeyEvent): Boolean {
+    val key = event.keyCode
+    val down = event.action == KeyEvent.ACTION_DOWN
+    if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER || key == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+      if (down && event.repeatCount == 0) {
+        selectedView = view
+        selectedLong = false
+        selectedDownTime = event.downTime
+        postDelayed(fireLong, tapDelay)
+      } else if (!down && selectedDownTime == event.downTime) {
+        removeCallbacks(fireLong)
+        selectedView = null
+        selectedDownTime = -1L
+        if (!event.isCanceled && !selectedLong) press(view, false)
+      }
+      return true
+    }
+    if (key == KeyEvent.KEYCODE_MENU) {
+      if (!down && !event.isCanceled) press(view, true)
+      return true
+    }
+    val across = when (key) { KeyEvent.KEYCODE_DPAD_LEFT -> -1; KeyEvent.KEYCODE_DPAD_RIGHT -> 1; else -> 0 }
+    val vertical = when (key) { KeyEvent.KEYCODE_DPAD_UP -> -1; KeyEvent.KEYCODE_DPAD_DOWN -> 1; else -> 0 }
+    if (across == 0 && vertical == 0) return false
+    if (!down) {
+      if (queuedFocus != null) {
+        removeCallbacks(reportFocus)
+        postDelayed(reportFocus, maxOf(0L, 100L - (SystemClock.uptimeMillis() - reportTime)))
+      }
+      return handledDirectionTime == event.downTime
+    }
+    val layout = model ?: return false
+    val from = pendingFocus ?: view.position ?: return false
+    val state = data[from.lane] ?: return false
+    val logical = if (rtl) -across else across
+    val index = when {
+      layout.rows && logical != 0 -> (from.index + logical).takeIf { it in 0 until state.lane.total }
+      layout.rows -> null
+      else -> gridDestination(from.index, state.lane.total, state.lane.columns, logical, vertical)
+    }
+    var to = index?.let { Position(from.lane, it) }
+    if (to == null && layout.rows && !layout.horizontal && vertical != 0) {
+      val laneNumber = state.ordinal
+      val next = layout.lanes.getOrNull(laneNumber + vertical)
+      if (next != null && next.total > 0) to = Position(next.id, minOf(data[next.id]?.remembered ?: 0, next.total - 1))
+    }
+    if (to == null) {
+      // Let platform focus leave vertically or enter an adjacent React control.
+      val name = when (key) {
+        KeyEvent.KEYCODE_DPAD_LEFT -> "left"
+        KeyEvent.KEYCODE_DPAD_RIGHT -> "right"
+        KeyEvent.KEYCODE_DPAD_UP -> "up"
+        else -> "down"
+      }
+      if (event.repeatCount == 0) selection(view)?.let { onReachEdge(it + ("direction" to name)) }
+      if (!layout.horizontal && vertical < 0 && returnToHeader()) {
+        handledDirectionTime = event.downTime
+        return true
+      }
+      return (layout.rows && across != 0) || (!layout.rows && layout.letterExit && logical > 0)
+    }
+    handledDirectionTime = event.downTime
+    if (diagnostics && pendingKeyCount < pendingKeys.size) pendingKeys[pendingKeyCount++] = event.eventTime
+    move(to, true)
+    return true
+  }
+
+  private fun returnToHeader(): Boolean {
+    val view = header ?: return false
+    if (headerHeight == 0) return false
+    view.visibility = VISIBLE
+    val remembered = lastHeaderFocus?.get()
+    val focusables = ArrayList<View>()
+    if (remembered == null || !remembered.isAttachedToWindow) view.addFocusables(focusables, FOCUS_UP)
+    val target = remembered?.takeIf { it.isAttachedToWindow } ?: focusables.lastOrNull()
+    if (target == null) {
+      positionHeader()
+      return false
+    }
+    (outer.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(0, 0)
+    outerOffset = 0
+    view.translationY = 0f
+    return target.requestFocus(FOCUS_UP)
+  }
+
+  private fun move(position: Position, focus: Boolean) {
+    val layout = model ?: return
+    val state = data[position.lane] ?: return
+    if (position.index !in 0 until state.lane.total) return
+    if (focus) pendingFocus = position
+    if (layout.rows && !layout.horizontal) {
+      val lane = state.ordinal + 1
+      val holder = outer.findViewHolderForAdapterPosition(lane) as? RowHolder
+      if (holder == null) {
+        (outer.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(lane, 0)
+        if (!focus) state.first = position.index
+      } else moveCard(holder.rail, position.index, focus, 0)
+    } else {
+      moveCard(outer, position.index, focus, if (layout.horizontal) 0 else 1)
+    }
+  }
+
+  private fun moveCard(recycler: RecyclerView, index: Int, focus: Boolean, prefix: Int) {
+    val position = index + prefix
+    val card = recycler.findViewHolderForAdapterPosition(position)?.itemView as? CollectionCardView
+    if (focus && card != null && card.requestFocus()) return
+    val manager = recycler.layoutManager as? LinearLayoutManager ?: return
+    val before = manager.findFirstVisibleItemPosition()
+    val stride = if (manager.orientation == RecyclerView.HORIZONTAL)
+      model?.lanes?.firstOrNull()?.let { pixels(it.cardWidth + it.columnGap) } ?: 0
+    else model?.lanes?.firstOrNull()?.let { pixels(it.cardHeight + it.rowGap) } ?: 0
+    val extent = if (manager.orientation == RecyclerView.HORIZONTAL) recycler.width else recycler.height
+    manager.scrollToPositionWithOffset(position, if (!focus || position < before) 0 else (extent - stride).coerceAtLeast(0))
+    if (focus) recycler.postOnAnimation { tryPending(recycler, prefix) }
+  }
+
+  private fun tryPending(recycler: RecyclerView, prefix: Int) {
+    val destination = pendingFocus ?: return
+    val card = recycler.findViewHolderForAdapterPosition(destination.index + prefix)?.itemView as? CollectionCardView
+    if (card?.position == destination) card.requestFocus()
+  }
+
+  internal fun drawn() {
+    if (!diagnostics || pendingKeyCount == 0) return
+    val now = SystemClock.uptimeMillis()
+    for (i in 0 until pendingKeyCount) Log.i(TAG, "Vela native ${surface()} key ${pendingKeys[i]} drawn $now")
+    pendingKeyCount = 0
+  }
+
+  private fun surface() = if (model?.rows == true) "rows" else "grid"
+  override fun dispatchDraw(canvas: Canvas) {
+    if (diagnostics) {
+      val now = System.nanoTime()
+      if (lastFrame != 0L) worstFrame = maxOf(worstFrame, now - lastFrame)
+      lastFrame = now
+      frameCount++
+    }
+    super.dispatchDraw(canvas)
+  }
+
+  private val frames = object : Choreographer.FrameCallback {
+    override fun doFrame(frameTimeNanos: Long) {
+      if (!isAttachedToWindow) return
+      if (diagnostics && isShown) {
+        if (frameStart == 0L) frameStart = frameTimeNanos
+        if (frameTimeNanos - frameStart >= 1_000_000_000L) {
+          Log.i(TAG, "Vela native ${surface()} frames $frameCount worstMs ${worstFrame / 1_000_000f}")
+          frameCount = 0
+          worstFrame = 0
+          frameStart = frameTimeNanos
+          lastFrame = 0L
+        }
+      }
+      if (diagnostics) Choreographer.getInstance().postFrameCallback(this)
+    }
+  }
+
+  private val focusChange = android.view.ViewTreeObserver.OnGlobalFocusChangeListener { old, next ->
+    var ancestor = old
+    while (ancestor != null && ancestor !== this) {
+      if (ancestor === header && old != null) {
+        lastHeaderFocus = WeakReference(old)
+        break
+      }
+      ancestor = ancestor.parent as? View
+    }
+    if (old is CollectionCardView && owns(old) && (next !is CollectionCardView || !owns(next))) {
+      reported = null
+      model?.let { onItemBlur(mapOf("generation" to it.generation)) }
+    }
+  }
+
+  private fun owns(card: CollectionCardView): Boolean {
+    var ancestor = card.parent
+    while (ancestor is View) {
+      if (ancestor === this) return true
+      ancestor = ancestor.parent
+    }
+    return false
+  }
+
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    viewTreeObserver.addOnGlobalFocusChangeListener(focusChange)
+    if (diagnostics) Choreographer.getInstance().postFrameCallback(frames)
+    scheduleVisible()
+  }
+
+  override fun onDetachedFromWindow() {
+    viewTreeObserver.removeOnGlobalFocusChangeListener(focusChange)
+    Choreographer.getInstance().removeFrameCallback(frames)
+    removeCallbacks(fireLong)
+    removeCallbacks(reportFocus)
+    removeCallbacks(visibleWork)
+    removeCallbacks(layoutChildren)
+    selectedView = null
+    queuedFocus = null
+    super.onDetachedFromWindow()
+  }
+
+  private inner class HeaderAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+    init { setHasStableIds(true) }
+    override fun getItemCount() = 1
+    override fun getItemId(position: Int) = 0L
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = object : RecyclerView.ViewHolder(View(context)) {}
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+      holder.itemView.layoutParams = RecyclerView.LayoutParams(LayoutParams.MATCH_PARENT, headerHeight)
+    }
+  }
+
+  private inner class Cards(private val state: LaneState, private val horizontal: Boolean) :
+    RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+    init { setHasStableIds(true); state.adapter = this }
+    override fun getItemCount() = state.lane.total
+    override fun getItemId(position: Int) = position.toLong()
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+      object : RecyclerView.ViewHolder(CollectionCardView(this@VelaCollectionView)) {}
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, index: Int) {
+      val view = holder.itemView as CollectionCardView
+      val lane = state.lane
+      val params = RecyclerView.LayoutParams(
+        if (horizontal) pixels(lane.cardWidth) else LayoutParams.MATCH_PARENT, pixels(lane.cardHeight))
+      if (horizontal && index + 1 < lane.total) params.marginEnd = pixels(lane.columnGap)
+      if (!horizontal) {
+        val column = index % lane.columns
+        val gap = pixels(lane.columnGap)
+        params.marginStart = gap * column / lane.columns
+        params.marginEnd = gap - gap * (column + 1) / lane.columns
+        params.bottomMargin = pixels(lane.rowGap)
+      }
+      if (view.layoutParams?.width != params.width || view.layoutParams?.height != params.height ||
+        (view.layoutParams as? RecyclerView.LayoutParams)?.marginEnd != params.marginEnd) view.layoutParams = params
+      view.bind(Position(lane.id, index), state.cards[index])
+    }
+
+    override fun onViewAttachedToWindow(holder: RecyclerView.ViewHolder) {
+      val view = holder.itemView as CollectionCardView
+      view.post { if (view.isAttachedToWindow && pendingFocus != null && view.position == pendingFocus) view.requestFocus() }
+    }
+
+    override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+      (holder.itemView as CollectionCardView).clear()
+    }
+  }
+
+  private inner class RowHolder : RecyclerView.ViewHolder(FrameLayout(context)) {
+    private val wrapper = itemView as FrameLayout
+    private val title = android.widget.TextView(context)
+    val rail = RecyclerView(context)
+    private var state: LaneState? = null
+    init {
+      wrapper.clipChildren = false
+      wrapper.clipToPadding = false
+      prepare(rail)
+      rail.isNestedScrollingEnabled = false
+      wrapper.addView(title, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0))
+      wrapper.addView(rail, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0))
+      rail.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+        override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) = scheduleVisible()
+      })
+    }
+
+    fun bind(next: LaneState) {
+      save()
+      state = next
+      val lane = next.lane
+      val heading = lane.heading
+      val headingHeight = pixels(heading?.float("height") ?: 0f)
+      val style = heading?.optJSONObject("style")
+      title.text = heading?.optString("text").orEmpty()
+      title.setOnClickListener(if (heading?.optBoolean("pressable") == true) OnClickListener {
+        model?.let { onLanePress(mapOf("generation" to it.generation, "lane" to lane.id)) }
+      } else null)
+      title.isClickable = heading?.optBoolean("pressable") == true
+      title.isFocusable = false
+      title.gravity = android.view.Gravity.TOP or android.view.Gravity.START
+      if (android.os.Build.VERSION.SDK_INT >= 28) title.isAccessibilityHeading = true
+      val family = style?.optString("fontFamily", "sans-serif") ?: "sans-serif"
+      val weight = style?.optString("fontWeight")?.toIntOrNull() ?: 400
+      title.typeface = com.facebook.react.common.assets.ReactFontManager.getInstance()
+        .getTypeface(family, weight, style?.optString("fontStyle") == "italic", context.assets)
+      title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, style?.float("fontSize", 18f) ?: 18f)
+      title.setTextColor(drawing.colour(style?.optString("color").orEmpty(), android.graphics.Color.WHITE))
+      title.setPaddingRelative(pixels(lane.leading), 0, pixels(lane.trailing), 0)
+      title.layoutParams = FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, headingHeight)
+      rail.layoutParams = FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, pixels(lane.cardHeight)).apply { topMargin = headingHeight }
+      wrapper.layoutParams = RecyclerView.LayoutParams(LayoutParams.MATCH_PARENT,
+        headingHeight + pixels(lane.cardHeight + lane.rowGap))
+      configureRail(rail, next)
+      pendingFocus?.takeIf { it.lane == lane.id }?.let { moveCard(rail, it.index, true, 0) }
+    }
+
+    fun save() {
+      val lane = state ?: return
+      val manager = rail.layoutManager as? LinearLayoutManager ?: return
+      val first = manager.findFirstVisibleItemPosition()
+      val view = manager.findViewByPosition(first) ?: return
+      lane.first = first
+      lane.firstOffset = if (rtl) rail.width - rail.paddingRight - view.right else view.left - rail.paddingLeft
+    }
+
+    fun report() {
+      val lane = state ?: return
+      val manager = rail.layoutManager as? LinearLayoutManager ?: return
+      val first = manager.findFirstVisibleItemPosition()
+      if (first >= 0) reportRange(lane.lane.id, first, manager.findLastVisibleItemPosition() + 1)
+    }
+
+    fun recycle() {
+      save()
+      state?.adapter = null
+      state?.lastRange = null
+      state = null
+      rail.adapter = null
+    }
+  }
+
+  private inner class Rows(private val lanes: MutableList<LaneState>) : RecyclerView.Adapter<RowHolder>() {
+    init { setHasStableIds(true) }
+    fun append(lane: LaneState) {
+      lanes.add(lane)
+      notifyItemInserted(lanes.lastIndex)
+    }
+    override fun getItemCount() = lanes.size
+    override fun getItemId(position: Int) = position.toLong()
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = RowHolder()
+    override fun onBindViewHolder(holder: RowHolder, position: Int) = holder.bind(lanes[position])
+    override fun onViewRecycled(holder: RowHolder) = holder.recycle()
+  }
+
+  private companion object {
+    const val TAG = "VelaCollection"
+    val EMPTY_STYLE = JSONObject()
+    val CARD_UPDATE = Any()
+    val parser = Executors.newSingleThreadExecutor { task -> Thread(task, "VelaCollectionData").apply { isDaemon = true } }
+  }
+}
