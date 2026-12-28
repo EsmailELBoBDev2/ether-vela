@@ -128,6 +128,7 @@ export class GuideEngine {
   private pendingStep: number | undefined;
   private serial: number | undefined;
   private positioned = false;
+  private openingAiring = false;
 
   get origin() { return (this.data?.startsAt ?? 0) / MINUTE; }
   get rail() { return this.data?.rail ?? 0; }
@@ -141,6 +142,7 @@ export class GuideEngine {
   get channel() { return this.channels[this.index]; }
   get moving() { return !!this.glide || this.targetX !== undefined || this.targetY !== undefined; }
   get waitingForStep() { return this.pendingStep !== undefined; }
+  get waitingForOpening() { return this.openingAiring; }
 
   setChannels(channels: readonly Channel[]) {
     if (channels === this.channels) return;
@@ -195,11 +197,15 @@ export class GuideEngine {
   }
 
   setCommand(command: NativeGuideProps['command']) {
-    if (command.serial === this.serial) return;
+    if (command.serial === this.serial) return false;
     this.serial = command.serial;
     this.command = command;
-    if (!command.retainPosition) this.stop();
+    if (!command.retainPosition) {
+      this.openingAiring = false;
+      this.stop();
+    }
     this.layout();
+    return true;
   }
 
   private layout() {
@@ -215,11 +221,37 @@ export class GuideEngine {
           : (command.left + delta) * this.scale;
         this.y = Math.max(0, this.index - 1) * this.rowHeight;
         this.positioned = true;
+        this.openingAiring = command.openOnAiring === true;
+      } else if (command.restoreSelection) {
+        const index = this.lineup.get(command.channel);
+        if (index !== undefined) {
+          const delta = command.startsAt === undefined ? 0 : command.startsAt / MINUTE - this.origin;
+          this.select(index, command.minute + delta);
+        }
       }
     }
     this.minute = this.boundMinute(this.minute);
+    this.landOnAiring();
     this.x = clamp(this.x, this.maxX);
     this.y = clamp(this.y, this.maxY);
+  }
+
+  private landOnAiring() {
+    if (!this.openingAiring) return;
+    if (!this.cell()) {
+      if (this.pending(this.index, this.minute) && !this.unavailable(this.index, this.minute)) return;
+      const next = this.channels.findIndex((channel, index) => this.rows.has(channel.id) && this.cell(index));
+      if (next >= 0) {
+        this.index = next;
+        this.y = Math.max(0, next - 1) * this.rowHeight;
+      } else {
+        const { first, last } = this.window();
+        for (let i = first; i < last; i++) {
+          if (this.pending(i, this.minute) && !this.unavailable(i, this.minute)) return;
+        }
+      }
+    }
+    this.openingAiring = false;
   }
 
   private boundMinute(minute: number) { return clamp(minute, Math.max(0, (this.data?.minutes ?? 0) - 0.01)); }
@@ -261,17 +293,20 @@ export class GuideEngine {
   }
 
   select(index: number, minute: number) {
+    this.openingAiring = false;
     this.index = clamp(index, Math.max(0, this.channels.length - 1));
     this.minute = this.boundMinute(minute);
   }
 
   scroll(x: number, y: number) {
+    this.openingAiring = false;
     this.stop();
     this.x = clamp(x, this.maxX);
     this.y = clamp(y, this.maxY);
   }
 
   wheel(dx: number, dy: number) {
+    this.openingAiring = false;
     if (dx) this.targetX = clamp((this.targetX ?? this.x) + dx, this.maxX);
     if (dy) this.targetY = clamp((this.targetY ?? this.y) + dy, this.maxY);
   }
@@ -279,6 +314,7 @@ export class GuideEngine {
   keyDown(key: Direction, now: number) {
     if (!this.channel || this.glide?.key === key) return;
     this.stop();
+    this.openingAiring = false;
     const direction = key === 'ArrowUp' || key === 'ArrowLeft' || key === 'PageUp' ? -1 : 1;
     if (key === 'ArrowRight' || key === 'ArrowLeft') {
       const cell = this.cell();
