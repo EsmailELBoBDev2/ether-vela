@@ -289,9 +289,10 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     private var pendingCommand: [String: Any]?
     private var frameLink: CADisplayLink?
     private var frameDeadline: CFTimeInterval = 0
+    private let verboseFrameDiagnostics = ProcessInfo.processInfo.arguments.contains("--vela-guide-frame-state")
 
     private func probeFrames() {
-        guard diagnostics, window != nil else { return }
+        guard diagnostics, verboseFrameDiagnostics, window != nil else { return }
         frameDeadline = CACurrentMediaTime() + 0.8
         guard frameLink == nil else { return }
         let link = CADisplayLink(target: self, selector: #selector(probeFrame(_:)))
@@ -692,7 +693,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             layout.invalidateGeometry(); collection.layoutIfNeeded()
             if let step = horizontalStep(context.focusHeading) {
                 lastHorizontalMotion = lastMotion
-                followHorizontal(p, step: step)
+                followHorizontal(p, step: step, animated: !UIAccessibility.isReduceMotionEnabled)
             }
             if diagnostics, let previous = context.previouslyFocusedIndexPath,
                previous.section == p.section, previous.item != p.item {
@@ -751,16 +752,25 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         }
     }
 
-    private func followHorizontal(_ path: IndexPath, step: Int) {
+    private func followHorizontal(_ path: IndexPath, step: Int, animated: Bool = false) {
         let width = collection.bounds.width
         let offset = collection.contentOffset
         let x = CGFloat(path.item) * layout.scale
-        let margin = min(width / 4, 30 * layout.scale)
+        let nextMinute = layout.horizontalNeighbour(of: path, step: step)?.minute ?? CGFloat(path.item)
+        let distance = abs(nextMinute - CGFloat(path.item))
+        let margin = min(width * 0.7, max(30, distance + 12) * layout.scale)
         let wanted = step > 0 ? max(offset.x, x - width + margin) : min(offset.x, x - margin)
         let limit = max(0, layout.collectionViewContentSize.width - width)
         let next = min(limit, max(0, wanted))
         if abs(next - offset.x) > 0.5 {
-            collection.setContentOffset(CGPoint(x: next, y: offset.y), animated: false)
+            let position = CGPoint(x: next, y: offset.y)
+            if animated {
+                UIView.animate(withDuration: 0.22, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseOut]) {
+                    self.collection.contentOffset = position
+                }
+            } else {
+                collection.setContentOffset(position, animated: false)
+            }
         }
         reportWindow()
     }
@@ -797,6 +807,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         updateChrome(); reportWindow()
         guard diagnostics else { return }
         nativeDiagnostics.sample()
+        guard verboseFrameDiagnostics else { return }
         if motion.count < 1200 { motion.append((CACurrentMediaTime(), scrollView.contentOffset)) }
         settleWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
