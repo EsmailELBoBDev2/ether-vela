@@ -115,9 +115,16 @@ export function gridDrawn(count: number, at: number, total: number, y: number, s
   return y < screenHeight * (1 + reach) || count < wanted ? count + batch : count;
 }
 
-/** Keep the first row cheap. Wide Android touch surfaces can then mount rows before a fling reaches them. */
-export function searchGridAhead(columns: number, wideAndroidTouch: boolean) {
+/** Keep the first row cheap, then build a runway before a touch fling reaches the spacer. */
+export function searchGridAhead(columns: number, wideAndroidTouch: boolean, narrowAndroidTouch = false) {
+  if (narrowAndroidTouch) return { reach: 1.75, batch: columns * 3 };
   return { reach: wideAndroidTouch ? 0.75 : 0, batch: columns * (wideAndroidTouch ? 2 : 1) };
+}
+
+/** A narrow touch search still needs a measurable sentinel. Leave its scroll
+ * extent at the last painted row so a fling cannot land in estimated space. */
+export function gridSpacerHeight(rows: number, rowHeight: number, gap: number, clampToDrawn: boolean) {
+  return clampToDrawn ? 1 : Math.max(1, rows * (rowHeight + gap) - gap);
 }
 
 /** Which scroll a scroll box's movement tells: the route's (its own scroll, and any vertical box

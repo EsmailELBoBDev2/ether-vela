@@ -11,6 +11,7 @@ final class CollectionCellPaint {
         let selected: CGImage?
         let lift: CollectionPaint.Pose
         let shadow: LiftShadow?
+        let artworkSettled: Bool
     }
 
     struct Prepared {
@@ -21,6 +22,7 @@ final class CollectionCellPaint {
 
         init(_ card: CollectionCard, _ paint: CollectionPaint) {
             rest = paint.scene(card.rest, in: paint.size)
+            #if os(tvOS)
             var focusScene = card.focused.map { paint.scene($0, in: paint.size) }
             var pose = CollectionPaint.Pose()
             var shadow: LiftShadow?
@@ -66,11 +68,17 @@ final class CollectionCellPaint {
             selected = focusScene
             lift = pose
             self.shadow = shadow
+            #else
+            selected = nil
+            lift = CollectionPaint.Pose()
+            shadow = nil
+            #endif
         }
 
-        func draw(_ paint: CollectionPaint, _ images: [CollectionPaint.Artwork: CGImage]) -> Picture {
+        func draw(_ paint: CollectionPaint, _ images: [CollectionPaint.Artwork: CGImage], artworkSettled: Bool) -> Picture {
             Picture(rest: paint.bitmap(rest, images: images),
-                    selected: selected.flatMap { paint.bitmap($0, images: images) }, lift: lift, shadow: shadow)
+                    selected: selected.flatMap { paint.bitmap($0, images: images) }, lift: lift, shadow: shadow,
+                    artworkSettled: artworkSettled)
         }
     }
 
@@ -96,37 +104,46 @@ final class CollectionCellPaint {
             let sources = prepared.rest.artwork.union(prepared.selected?.artwork ?? [])
             let loader = CollectionArtwork.shared
             let cached = sources.reduce(into: [CollectionPaint.Artwork: CGImage]()) { $0[$1] = loader.cached($1) }
-            let initial = prepared.draw(paint, cached)
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.deliver(initial)
-                var images = cached
-                let missing = sources.subtracting(cached.keys)
-                var pending = missing.count
-                for source in missing {
-                    let request = loader.load(source) { [weak self] image in
-                        guard let self else { return }
-                        images[source] = image
-                        pending -= 1
-                        guard pending == 0 else { return }
-                        self.requests.removeAll()
-                        guard images.count > cached.count else { return }
-                        let assets = images
-                        let repaint = BlockOperation { [weak self] in
-                            guard self != nil else { return }
-                            let picture = prepared.draw(paint, assets)
-                            DispatchQueue.main.async { [weak self] in self?.deliver(picture) }
-                        }
-                        repaint.queuePriority = self.operation?.queuePriority ?? priority
-                        self.operation = repaint
-                        Self.queue.addOperation(repaint)
-                    }
-                    if let request { self.requests.append(request) }
+            let missing = sources.subtracting(cached.keys)
+            if !missing.isEmpty {
+                DispatchQueue.main.async { [weak self] in
+                    self?.loadArtwork(missing, cached: cached, prepared: prepared, paint: paint, priority: priority)
                 }
+            }
+            let initial = prepared.draw(paint, cached, artworkSettled: missing.isEmpty)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.picture == nil else { return }
+                self.deliver(initial)
             }
         }
         operation = work
         Self.queue.addOperation(work)
+    }
+
+    private func loadArtwork(_ missing: Set<CollectionPaint.Artwork>, cached: [CollectionPaint.Artwork: CGImage],
+                             prepared: Prepared, paint: CollectionPaint, priority: Operation.QueuePriority) {
+        let loader = CollectionArtwork.shared
+        var images = cached
+        var pending = missing.count
+        for source in missing {
+            let request = loader.load(source) { [weak self] image in
+                guard let self else { return }
+                images[source] = image
+                pending -= 1
+                guard pending == 0 else { return }
+                self.requests.removeAll()
+                let assets = images
+                let repaint = BlockOperation { [weak self] in
+                    guard self != nil else { return }
+                    let picture = prepared.draw(paint, assets, artworkSettled: true)
+                    DispatchQueue.main.async { [weak self] in self?.deliver(picture) }
+                }
+                repaint.queuePriority = self.operation?.queuePriority ?? priority
+                self.operation = repaint
+                Self.queue.addOperation(repaint)
+            }
+            if let request { requests.append(request) }
+        }
     }
 
     deinit { operation?.cancel() }

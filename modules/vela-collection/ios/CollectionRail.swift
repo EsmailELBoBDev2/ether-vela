@@ -1,3 +1,4 @@
+import os
 import UIKit
 
 final class CollectionRail: UICollectionView, UICollectionViewDataSource, UICollectionViewDataSourcePrefetching, UICollectionViewDelegate {
@@ -10,6 +11,13 @@ final class CollectionRail: UICollectionView, UICollectionViewDataSource, UIColl
     private var fontScale: CGFloat?
     private var still: Bool?
     private var reloading = false
+    private var previousFirst: Int?
+    private var warming: Range<Int>?
+    private var previousWarmWindow: Range<Int>?
+    #if os(iOS)
+    private var movementSample: (offset: CGPoint, time: CFTimeInterval)?
+    private(set) var rangeLead = 0
+    #endif
 
     init(surface: VelaCollectionView) {
         self.surface = surface
@@ -27,6 +35,7 @@ final class CollectionRail: UICollectionView, UICollectionViewDataSource, UIColl
         #endif
         #if os(tvOS)
         remembersLastFocusedIndexPath = false
+        indexDisplayMode = .alwaysHidden
         #endif
         let menu = UILongPressGestureRecognizer(target: self, action: #selector(longPress(_:)))
         #if os(tvOS)
@@ -62,7 +71,19 @@ final class CollectionRail: UICollectionView, UICollectionViewDataSource, UIColl
         // Geometry already mirrors physical frames. UIKit should interpret physical offsets as supplied.
         semanticContentAttribute = rtl ? .forceRightToLeft : .forceLeftToRight
         if replace || paintChanged || lane.cardWidth != previous?.cardWidth || lane.cardHeight != previous?.cardHeight
-            || lane.tracks != previous?.tracks { prepared.removeAll(); prefetched.removeAll() }
+            || lane.tracks != previous?.tracks {
+            prepared.removeAll()
+            prefetched.removeAll()
+            previousWarmWindow = nil
+        }
+        if replace {
+            previousFirst = nil
+            warming = nil
+            #if os(iOS)
+            movementSample = nil
+            rangeLead = 0
+            #endif
+        }
         geometry.invalidateLayout()
         reloadData()
         if replace {
@@ -82,6 +103,9 @@ final class CollectionRail: UICollectionView, UICollectionViewDataSource, UIColl
         for index in indices { prepared[index] = nil }
         for case let cell as CollectionCell in visibleCells {
             if let index = indexPath(for: cell)?.item, indices.contains(index) { bind(cell, index) }
+        }
+        if let warming {
+            for index in warming where indices.contains(index) { _ = preparation(index, priority: .normal) }
         }
     }
 
@@ -113,6 +137,8 @@ final class CollectionRail: UICollectionView, UICollectionViewDataSource, UIColl
 
     private func bind(_ cell: CollectionCell, _ index: Int) {
         guard let surface, let model = surface.model, let lane else { return }
+        let interval = collectionSignposts.beginInterval("Bind card", id: collectionSignposts.makeSignpostID())
+        defer { collectionSignposts.endInterval("Bind card", interval) }
         let position = CollectionPosition(lane: lane.id, index: index)
         let item = surface.card(position)
         cell.bind(position: position, label: item?.label, testId: item?.testId, style: model.placeholder,
@@ -135,21 +161,48 @@ final class CollectionRail: UICollectionView, UICollectionViewDataSource, UIColl
     func collectionView(_ collectionView: UICollectionView, cancelPrefetchingForItemsAt paths: [IndexPath]) {
         for path in paths {
             prefetched.remove(path.item)
-            if cellForItem(at: path) == nil { prepared[path.item] = nil }
+            if cellForItem(at: path) == nil, warming?.contains(path.item) != true { prepared[path.item] = nil }
         }
     }
 
     func collectionView(_ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell, forItemAt path: IndexPath) {
         (cell as? CollectionCell)?.releaseDrawing()
-        if !prefetched.contains(path.item) { prepared[path.item] = nil }
+        if !prefetched.contains(path.item) && warming?.contains(path.item) != true { prepared[path.item] = nil }
     }
 
-    func trimPreparation() {
-        let active = Set(indexPathsForVisibleItems.map(\.item))
-        guard let first = active.min(), let last = active.max() else { return }
-        let keep = max(0, first - 12)..<(last + 13)
+    func hasFinishedPicture(at index: Int) -> Bool {
+        prepared[index]?.picture?.artworkSettled == true
+    }
+
+    func prepareNearby(first: Int, last: Int, direction: Int) {
+        guard let lane, first >= 0, last < lane.total else { return }
+        let oldWarm = warming
+        let window = first..<(last + 1)
+        #if os(tvOS)
+        let lead = max(12, min(42, abs(direction)))
+        #else
+        let lead = max(12, min(30, abs(direction)))
+        #endif
+        defer { previousFirst = first }
+        if direction > 0 || (direction == 0 && first > (previousFirst ?? first)) {
+            warming = (last + 1)..<min(lane.total, last + 1 + lead)
+        } else if direction < 0 || first < (previousFirst ?? first) {
+            warming = max(0, first - lead)..<first
+        } else if warming == nil {
+            warming = (last + 1)..<min(lane.total, last + 13)
+        }
+        guard window != previousWarmWindow || oldWarm != warming else { return }
+        previousWarmWindow = window
+        let keep = min(max(0, first - 12), warming?.lowerBound ?? first)..<max(last + 13, warming?.upperBound ?? last + 1)
         for key in Array(prepared.keys) where !keep.contains(key) { prepared[key] = nil }
         prefetched = prefetched.filter(keep.contains)
+        if let warming {
+            if warming.upperBound <= first {
+                for index in warming.reversed() { _ = preparation(index, priority: .normal) }
+            } else {
+                for index in warming { _ = preparation(index, priority: .normal) }
+            }
+        }
     }
 
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt path: IndexPath) {
@@ -168,6 +221,25 @@ final class CollectionRail: UICollectionView, UICollectionViewDataSource, UIColl
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        #if os(tvOS)
+        if surface?.restoreHeldViewport(self) == true { return }
+        #endif
+        #if os(iOS)
+        let now = CACurrentMediaTime()
+        let previous = movementSample
+        movementSample = (contentOffset, now)
+        if !reloading, isTracking || isDragging || isDecelerating, let previous, let lane, now > previous.time {
+            let step = geometry.rail ? lane.cardWidth + lane.columnGap : lane.cardHeight + lane.rowGap
+            let distance = geometry.rail
+                ? (contentOffset.x - previous.offset.x) * (geometry.rtl ? -1 : 1)
+                : contentOffset.y - previous.offset.y
+            let cardsPerStep = geometry.rail ? 1 : max(1, lane.columns)
+            rangeLead = collectionRangeLead(distance: distance, pitch: step, cardsPerStep: cardsPerStep,
+                                            elapsed: now - previous.time)
+        } else {
+            rangeLead = 0
+        }
+        #endif
         if !reloading, geometry.rail, let lane, bounds.width > 0 {
             let limit = max(0, contentSize.width - bounds.width)
             surface?.offsets[lane.id] = max(0, min(limit, geometry.rtl ? limit - contentOffset.x : contentOffset.x))

@@ -1,7 +1,7 @@
 // Draw repeated items, keep their scroll windows current, and manage grid focus.
 import { GRID_DRAWN, GRID_OPEN, gridFocus, rowOf, type GridFocus, type GridKey } from './grid-focus';
 import { GRID_INTENT, GRID_POSITION, gridIntentFocus, gridIntentIndices, type GridIntentFocus, type GridIntentWindow } from './grid-intent';
-import { LAZY_STILL_MS, shelfLookahead, extendLazyPrefix, gridDrawn, homeShelfScrollDelay, lazyBatch, lazyExtent, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, matchesLazyDemand, railFocusSlots, searchGridAhead, type LazyFocusDemand, type LazySample } from './lazy-items';
+import { LAZY_STILL_MS, shelfLookahead, extendLazyPrefix, gridDrawn, gridSpacerHeight, homeShelfScrollDelay, lazyBatch, lazyExtent, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, matchesLazyDemand, railFocusSlots, searchGridAhead, type LazyFocusDemand, type LazySample } from './lazy-items';
 import { WebLibraryGrid } from './web-library-grid';
 import { titleGridColumns } from './title-text';
 import { memo, startTransition, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useLayoutEffect, useSyncExternalStore, type ReactElement } from 'react';
@@ -459,8 +459,10 @@ export function GridTrack({ grid, rowGap, items, search, loadNext, intent, lette
   const { fontScale, width: windowWidth, height: windowHeight } = useWindowDimensions();
   const count = titleGridColumns(grid.count ?? Math.max(1, Math.floor((width + gap) / ((grid.min ?? 160) + gap))), fontScale, width, gap);
   const budget = search ? Math.max(count, drawn) : drawn;
-  const wideAndroidTouch = Platform.OS === 'android' && !Platform.isTV && Math.min(windowWidth, windowHeight) >= 600;
-  const { reach, batch } = search ? searchGridAhead(count, wideAndroidTouch)
+  const androidTouch = Platform.OS === 'android' && !Platform.isTV;
+  const wideAndroidTouch = androidTouch && Math.min(windowWidth, windowHeight) >= 600;
+  const narrowAndroidSearch = !!search && androidTouch && !wideAndroidTouch;
+  const { reach, batch } = search ? searchGridAhead(count, wideAndroidTouch, narrowAndroidSearch)
     : { reach: GRID_REACH, batch: GRID_BATCH };
   const [rowHeight, setRowHeight] = useState(0);
   // On Android TV a Down press past the drawn rows waits on its card for the row (grid-focus.ts): the
@@ -657,7 +659,7 @@ export function GridTrack({ grid, rowGap, items, search, loadNext, intent, lette
           onLayout={index === 0 ? firstLayout : undefined} />;
       }) : null}
       {!positioned && width > 0 && rowsLeft > 0 ? <View ref={spacer} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-        style={{ width: '100%', height: Math.max(1, rowsLeft * (rowHeight + gapPoints) - gapPoints) }} /> : null}
+        style={{ width: '100%', height: gridSpacerHeight(rowsLeft, rowHeight, gapPoints, narrowAndroidSearch) }} /> : null}
     </View>
   );
 }

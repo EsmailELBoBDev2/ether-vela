@@ -267,9 +267,6 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const previewAvailable = !!picked && (showGrid || cinematic) && !expanded;
   const phoneFolded = phone && folded;
   const previewReserve = useDerivedValue(() => phone && previewAvailable ? previewHeight * fold.value : 0);
-  const foldStyle = useAnimatedStyle(() => ({
-    height: (previewHeight || PHONE_PREVIEW_HEIGHT) - previewReserve.value,
-  }));
   useLayoutEffect(() => {
     if (nativeFold) return;
     const next = Number(phoneFolded);
@@ -382,6 +379,10 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const headerHeight = phone ? PHONE_PREVIEW_HEIGHT : cinematic
     ? fitCopy ? guideHeaderHeight(band.height, requiredCopy, small ? 12 : 8) : band.height
     : Platform.isTV ? tileHeight + 32 : small ? 196 : 60 + Math.round(clamp(viewport.height * 0.16, 128, 168) * 0.7);
+  const foldStyle = useAnimatedStyle(() => ({
+    height: phone ? (previewHeight || PHONE_PREVIEW_HEIGHT) - previewReserve.value
+      : landscape ? undefined : headerHeight,
+  }));
   const landingId = handOff?.channelId || view.tunedId || rows[0]?.id || '';
   const landing = {
     minute: handOff && handOff.minute >= 0 ? handOff.minute + (handOffOffset ?? 0) : model.nowMinute >= 0 ? model.nowMinute : model.landing,
@@ -461,20 +462,21 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
       ) : null}
     </>
   ) : null;
-  const preview = previewContent && (phone ? (
-    <Animated.View style={[{ flexShrink: 0, overflow: 'hidden' }, foldStyle]} pointerEvents={phoneFolded ? 'none' : 'auto'}
+  // Portrait split screen can switch between the tablet and phone layout
+  // without changing the channel. Keep the playback surface mounted.
+  const preview = previewContent && (
+    <Animated.View collapsable={false} style={[
+      { flexShrink: 0, overflow: 'hidden' },
+      landscape && { width: previewWidth },
+      foldStyle,
+    ]} pointerEvents={phoneFolded ? 'none' : 'auto'}
       aria-hidden={phoneFolded} importantForAccessibility={phoneFolded ? 'no-hide-descendants' : 'auto'} {...{ inert: phoneFolded }}>
-      {/* Measure the copy independently of the animated clip. */}
-      <View style={{ position: 'absolute', top: 0, left: 0, right: 0 }}
-        onLayout={event => setPreviewHeight(event.nativeEvent.layout.height)}>
+      <View collapsable={false} style={phone ? { position: 'absolute', top: 0, left: 0, right: 0 } : { flex: 1 }}
+        onLayout={phone ? event => setPreviewHeight(event.nativeEvent.layout.height) : undefined}>
         {previewContent}
       </View>
     </Animated.View>
-  ) : (
-    <View style={{ ...(landscape ? { width: previewWidth } : { height: headerHeight }), flexShrink: 0, overflow: 'hidden' }}>
-      {previewContent}
-    </View>
-  ));
+  );
 
   return (
     <GuideFocusScope active={visible} enter={() => grid.current?.focusGrid()} leave={() => grid.current?.leaveGrid()}

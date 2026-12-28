@@ -1,9 +1,12 @@
 import CoreText
 import ImageIO
+import os
 import UIKit
 import yoga
 
-struct CollectionPaint {
+let collectionSignposts = OSSignposter(subsystem: "app.ether.vela", category: "Collection")
+
+struct CollectionPaint: Equatable {
     struct Pose {
         var x: CGFloat = 0
         var y: CGFloat = 0
@@ -164,7 +167,8 @@ struct CollectionPaint {
         guard text.length > 0, width > 0 else { return [] }
         let setter = CTTypesetterCreateWithAttributedString(text)
         var lines: [CTLine] = []
-        let limit = max(1, draw.lines ?? Int.max)
+        // A native lane reserves one line for commands without an explicit limit.
+        let limit = max(1, draw.lines ?? 1)
         var start = 0
         while start < text.length, lines.count < limit {
             let count = max(1, CTTypesetterSuggestLineBreak(setter, start, Double(width)))
@@ -283,6 +287,8 @@ struct CollectionPaint {
     }
 
     func bitmap(_ scene: Scene, images: [Artwork: CGImage]) -> CGImage? {
+        let interval = collectionSignposts.beginInterval("Paint card", id: collectionSignposts.makeSignpostID())
+        defer { collectionSignposts.endInterval("Paint card", interval) }
         let bleed = Self.bleed
         guard let context = CGContext(data: nil, width: Int(ceil((size.width + 2 * bleed) * scale)),
                                       height: Int(ceil((size.height + 2 * bleed) * scale)), bitsPerComponent: 8,
