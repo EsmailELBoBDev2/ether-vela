@@ -72,7 +72,8 @@ module.exports = `
       else {
         next.getDrawingRect(hold.bounds)
         scroll.offsetDescendantRectToMyCoords(next, hold.bounds)
-        if (hold.bounds.centerY() <= scroll.scrollY + scroll.height * .75f) {
+        val focusLine = if (scroll.canScrollVertically(1)) .75f else 1f
+        if (hold.bounds.centerY() <= scroll.scrollY + scroll.height * focusLine) {
           velaArmFocusMove(focus, "down")
           if (!next.requestFocus(android.view.View.FOCUS_DOWN)) hold.next = null
         }
