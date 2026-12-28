@@ -41,6 +41,24 @@ public:
         return result;
     }
 
+    /** Consume a top-level array without retaining more than one parsed item. */
+    template <class Visit>
+    bool visitArray(Visit&& visit) {
+        whitespace();
+        if (!take('[')) return false;
+        whitespace();
+        if (!take(']')) {
+            do {
+                visit(value(1));
+                whitespace();
+            } while (take(','));
+            if (!take(']')) invalid();
+        }
+        whitespace();
+        if (!input.empty()) invalid();
+        return true;
+    }
+
 private:
     std::string_view input;
 

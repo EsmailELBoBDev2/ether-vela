@@ -378,6 +378,19 @@ void glidesWaitForListings() {
     std::puts("PASS held Right preserves loaded rows and continues when listings arrive");
 }
 
+void lineupUpdatesAreAtomic() {
+    GuideEngine engine;
+    engine.setSize(490, 172, 1);
+    engine.setData(payload(0, 7, 0, 120));
+    engine.setChannels(R"({"channels":[{"id":"wrapped","name":"Wrapped channel"}]})");
+    CHECK(engine.accessibilityLabel() == "Wrapped channel");
+    engine.setChannels(R"([{"id":"partial","name":"Partial channel"},)");
+    CHECK(engine.accessibilityLabel() == "Wrapped channel");
+    engine.setChannels(R"([{"id":"valid","name":"Valid channel"}])");
+    CHECK(engine.accessibilityLabel() == "Valid channel");
+    std::puts("PASS streamed and wrapped lineups, malformed updates retain the previous lineup");
+}
+
 void bounds() {
     GuideEngine engine;
     engine.setChannels(lineup(6));
@@ -411,5 +424,6 @@ int main(int argc, char** argv) {
     cacheAndNavigation();
     sustainedGlides();
     glidesWaitForListings();
+    lineupUpdatesAreAtomic();
     bounds();
 }

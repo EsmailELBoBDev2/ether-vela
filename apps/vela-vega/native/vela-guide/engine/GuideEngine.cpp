@@ -958,13 +958,17 @@ void GuideEngine::setData(std::string_view json) noexcept {
 void GuideEngine::setChannels(std::string_view json) noexcept {
     if (!state) return;
     try {
-        const Json raw = JsonReader(json).parse();
-        const Json& lineup = raw.kind == Json::Kind::Object ? raw.get("channels") : raw;
-        if (lineup.kind != Json::Kind::Array) return;
         std::vector<Channel> channels;
-        channels.reserve(lineup.array.size());
-        for (const auto& row : lineup.array) {
+        const auto append = [&](const Json& row) {
             if (!row.get("id").string.empty()) channels.push_back(channelFrom(row));
+        };
+        JsonReader reader(json);
+        if (!reader.visitArray(append)) {
+            const auto raw = reader.parse();
+            const auto& lineup = raw.get("channels");
+            if (lineup.kind != Json::Kind::Array) return;
+            channels.reserve(lineup.array.size());
+            for (const auto& row : lineup.array) append(row);
         }
         const auto oldChannel = state->channels.empty() ? std::string() : state->channels[state->selected].id;
         const auto oldMinute = state->minute;
