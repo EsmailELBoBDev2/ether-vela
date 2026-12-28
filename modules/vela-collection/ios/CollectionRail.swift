@@ -6,6 +6,10 @@ final class CollectionRail: UICollectionView, UICollectionViewDataSource, UIColl
     var lane: CollectionLane?
     private var prepared: [Int: CollectionCellPaint] = [:]
     private var prefetched: Set<Int> = []
+    private var generation: Int?
+    private var fontScale: CGFloat?
+    private var still: Bool?
+    private var reloading = false
 
     init(surface: VelaCollectionView) {
         self.surface = surface
@@ -36,9 +40,19 @@ final class CollectionRail: UICollectionView, UICollectionViewDataSource, UIColl
     func configure(lane: CollectionLane, horizontal: Bool, top: CGFloat, bottom: CGFloat, reset: Bool) {
         let previous = self.lane
         let rtl = surface?.model?.rtl ?? false
-        let changed = previous != lane || geometry.rtl != rtl || geometry.top != top || geometry.bottom != bottom
-        guard changed || reset else { return }
-        let replace = reset || lane.id != previous?.id
+        let model = surface?.model
+        let nextGeneration = model?.generation
+        let nextFontScale = model?.fontScale
+        let nextStill = model?.reduceMotion
+        let paintChanged = fontScale != nextFontScale || still != nextStill || geometry.rtl != rtl
+        let replace = reset || lane.id != previous?.id || generation != nextGeneration
+        let changed = previous != lane || geometry.top != top || geometry.bottom != bottom || geometry.rail != horizontal
+        guard changed || replace || paintChanged else { return }
+        generation = nextGeneration
+        fontScale = nextFontScale
+        still = nextStill
+        reloading = true
+        defer { reloading = false }
         self.lane = lane
         geometry.lane = lane
         geometry.rail = horizontal
@@ -47,7 +61,7 @@ final class CollectionRail: UICollectionView, UICollectionViewDataSource, UIColl
         geometry.rtl = rtl
         // Geometry already mirrors physical frames. UIKit should interpret physical offsets as supplied.
         semanticContentAttribute = rtl ? .forceRightToLeft : .forceLeftToRight
-        if replace || lane.cardWidth != previous?.cardWidth || lane.cardHeight != previous?.cardHeight
+        if replace || paintChanged || lane.cardWidth != previous?.cardWidth || lane.cardHeight != previous?.cardHeight
             || lane.tracks != previous?.tracks { prepared.removeAll(); prefetched.removeAll() }
         geometry.invalidateLayout()
         reloadData()
@@ -126,6 +140,7 @@ final class CollectionRail: UICollectionView, UICollectionViewDataSource, UIColl
     }
 
     func collectionView(_ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell, forItemAt path: IndexPath) {
+        (cell as? CollectionCell)?.releaseDrawing()
         if !prefetched.contains(path.item) { prepared[path.item] = nil }
     }
 
@@ -153,7 +168,7 @@ final class CollectionRail: UICollectionView, UICollectionViewDataSource, UIColl
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        if geometry.rail, let lane, bounds.width > 0 {
+        if !reloading, geometry.rail, let lane, bounds.width > 0 {
             let limit = max(0, contentSize.width - bounds.width)
             surface?.offsets[lane.id] = max(0, min(limit, geometry.rtl ? limit - contentOffset.x : contentOffset.x))
         }

@@ -59,8 +59,10 @@ final class CollectionGeometry: UICollectionViewLayout {
             let track = mixed ? lane.tracks?[index] : nil
             let width = track?.width ?? lane.cardWidth
             let x = mixed ? starts[index] : leading + CGFloat(index) * (lane.cardWidth + lane.columnGap)
-            return CGRect(x: rtl ? extent.width - x - width : x, y: top, width: width,
-                          height: track?.height ?? lane.cardHeight)
+            let height = track?.height ?? lane.cardHeight
+            let room = max(0, lane.cardHeight - height)
+            let y = top + (lane.align == "center" ? room / 2 : lane.align == "end" ? room : 0)
+            return CGRect(x: rtl ? extent.width - x - width : x, y: y, width: width, height: height)
         }
         let columns = max(1, lane.columns)
         let x = leading + CGFloat(index % columns) * (lane.cardWidth + lane.columnGap)

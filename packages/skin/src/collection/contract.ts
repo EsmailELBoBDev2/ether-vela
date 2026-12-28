@@ -35,6 +35,9 @@ export interface CollectionLane {
   columnGap: number;
   rowGap: number;
   columns: number;
+  /** Present only on rails with differing authored card extents, in item order. */
+  tracks?: { width: number; height: number }[];
+  align?: 'start' | 'center' | 'end';
   /** The leading and trailing drawing room, in logical order. */
   leading?: number;
   trailing?: number;
@@ -46,6 +49,8 @@ export interface CollectionLayout {
   mode: 'grid' | 'rows';
   /** One horizontal shelf inside a surrounding native React ScrollView. */
   horizontal?: boolean;
+  /** Report horizontal metrics for the skin's pager buttons. */
+  pager?: boolean;
   /** Extra room outside the cards, including authored route and shelf padding. */
   insetTop?: number;
   insetBottom?: number;
@@ -53,6 +58,7 @@ export interface CollectionLayout {
   lanes: CollectionLane[];
   placeholder: DrawingStyle;
   rtl: boolean;
+  fontScale?: number;
   reduceMotion: boolean;
 }
 
@@ -92,6 +98,17 @@ export interface CollectionCommand {
   lane?: string;
   index?: number;
   focus?: boolean;
+  /** Logical horizontal offset in points, for an authored shelf pager. */
+  offset?: number;
+  animated?: boolean;
+}
+
+export interface CollectionScroll {
+  generation: number;
+  offset: number;
+  index: number;
+  width?: number;
+  contentWidth?: number;
 }
 
 type Event<T> = (event: { nativeEvent: T }) => void;
@@ -114,7 +131,7 @@ export interface NativeCollectionProps extends ViewProps {
   onItemPress?: Event<CollectionSelection>;
   onItemLongPress?: Event<CollectionSelection>;
   onReachEdge?: Event<CollectionSelection & { direction: 'up' | 'down' | 'left' | 'right' }>;
-  onCollectionScroll?: Event<{ generation: number; offset: number; index: number }>;
+  onCollectionScroll?: Event<CollectionScroll>;
   onPull?: Event<{ generation: number }>;
 }
 

@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 import { collectionPageBounds } from '../src/collection/contract';
 import type { RNode } from '../src/resolve';
+import type { SkinHost } from '../src/host';
 import type { Card, Ctx, Env } from '../src/vocabulary';
 
 // @ts-expect-error React Native Web does not ship declarations.
@@ -78,7 +79,7 @@ test('range requests align to pages and stop at the real end', () => {
 const { planCollection } = await import('../src/collection/plan');
 const { ROOT_TEXT } = await import('../src/text-inheritance');
 
-test.each(skins)('%s retains the Home route shell and plans a sparse library grid', async id => {
+test.each(skins)('%s preserves the Home shell and plans compatible shelves and a sparse grid', async id => {
   const module = await import(id === 'cinematic' ? '@vela/protocol/fixtures/skins/cinematic' : `@vela/protocol/fixtures/skins/${id}/document`);
   const doc = resolveDocument(module.cinematicDoc ?? module.default, 1920);
   const card = { id: 'one', kind: 'movie', name: 'One', poster: '/poster', contextParts: [], genres: [] } as Partial<Card> as Card;
@@ -101,7 +102,7 @@ test.each(skins)('%s retains the Home route shell and plans a sparse library gri
   const plannedHome = planCollection(home, root, { ...host, env: { ...common, route: 'home' } as unknown as Env }, ROOT_TEXT, 1920, 1, true, false, true);
   const plannedLibrary = planCollection(library, root, { ...host, env: { ...common, route: 'library' } as unknown as Env }, ROOT_TEXT, 1920, 1, true, false, true);
   expect(plannedHome).toBeUndefined();
-  if (id === 'cinematic') {
+  {
     const rails: Extract<RNode, { kind: 'box' }>[] = [];
     const collect = (node: RNode) => {
       if (node.kind === 'box') {
@@ -113,13 +114,46 @@ test.each(skins)('%s retains the Home route shell and plans a sparse library gri
     const homeHost = { ...host, env: { ...common, route: 'home' } as unknown as Env };
     const sampleRow = row as Partial<NonNullable<Ctx['row']>> as NonNullable<Ctx['row']>;
     const ctx = { ...root, row: sampleRow };
-    const plan = rails.map(rail => planCollection(rail, ctx, homeHost, ROOT_TEXT, 1920, 1, false, true, true))
+    const planFor = (row: NonNullable<Ctx['row']>, host: SkinHost = homeHost) => rails
+      .map(rail => planCollection(rail, { ...ctx, row }, host, ROOT_TEXT, 1920, 1, false, true, true))
       .find(candidate => candidate !== undefined);
-    const drawing = plan?.lanes[0]?.bind(0);
-    expect(drawing?.id).toBe('one:0');
-    expect(drawing?.rest.some(op => op.style.aspectRatio === 2 / 3 && op.style.flexShrink === 0)).toBe(true);
-    for (const rail of rails) expect(planCollection(rail, { ...ctx, row: { ...sampleRow, purpose: 'continue' } },
-      homeHost, ROOT_TEXT, 1920, 1, false, true, true)).toBeUndefined();
+    const plan = planFor(sampleRow);
+    if (id === 'cinematic') {
+      expect(plan?.lanes[0]?.bind(0)?.id).toBe('one:0');
+      expect(plan?.lanes[0]?.bind(0)?.rest.some(op => op.style.aspectRatio === 2 / 3 && op.style.flexShrink === 0)).toBe(true);
+    }
+    const sample = (cardShape: 'poster' | 'landscape' | 'square', kind: Card['kind'] = 'movie'): Card =>
+      ({ ...card, id: cardShape, cardShape, kind, backdrop: '/still', durationSeconds: 100, progressSeconds: 20 });
+    const mixed = { ...sampleRow, purpose: 'continue' as const, items: [
+      sample('poster'), sample('landscape', 'episode'), sample('square'),
+    ] };
+    const mixedPlan = planFor(mixed);
+    if (id === 'index') {
+      expect(plan).toBeUndefined(); // The Index catalogue is a vertical list in the Home shell.
+      expect(mixedPlan).toBeUndefined();
+    } else {
+      expect(plan?.lanes[0]?.lane.total).toBe(1);
+      expect(mixedPlan?.lanes[0]?.lane.total).toBe(3);
+    }
+    if (id === 'cinematic') {
+      const lane = mixedPlan?.lanes[0];
+      expect(lane?.lane.total).toBe(3);
+      expect(lane?.lane.tracks?.[0]?.height).toBeGreaterThan(lane?.lane.tracks?.[2]?.height ?? Infinity);
+      expect(lane?.lane.tracks?.[2]?.height).toBeGreaterThan(lane?.lane.tracks?.[1]?.height ?? Infinity);
+      expect(lane?.bind(1)?.rest.some(op => op.style.aspectRatio === 16 / 9)).toBe(true);
+      expect(lane?.bind(2)?.rest.some(op => op.style.aspectRatio === 1)).toBe(true);
+      const reordered = planFor({ ...mixed, items: [mixed.items[2]!, mixed.items[0]!, mixed.items[0]!] })?.lanes[0];
+      expect(reordered?.itemId(0)).toBe(lane?.itemId(2));
+      expect(reordered?.itemId(1)).toBe(lane?.itemId(0));
+      expect(reordered?.itemId(2)).not.toBe(reordered?.itemId(1));
+      const preview = { ...mixed, previewOnFocus: true };
+      expect(planFor(preview)).toBeDefined();
+      expect(planFor(preview, { ...homeHost, env: { ...homeHost.env, trailerPreviews: true } })).toBeUndefined();
+      expect(planFor({ ...sampleRow, items: mixed.items.map(item => ({ ...item, cardShape: 'landscape' })) })
+        ?.lanes[0]?.lane.tracks).toBeUndefined();
+      const enlarged = planFor(sampleRow, { ...homeHost, viewport: { ...homeHost.viewport, pxScale: 1.2 } });
+      expect(enlarged?.lanes[0]?.lane.cardWidth).toBeGreaterThan(plan?.lanes[0]?.lane.cardWidth ?? Infinity);
+    }
   }
   expect(plannedLibrary?.lanes[0]?.lane.total).toBe(20000);
   expect(plannedLibrary?.lanes[0]?.bind(19999)).toBeNull();
@@ -136,6 +170,23 @@ test('unsupported authored paint returns a React fallback reason', async () => {
     base: { ...card.base, style: { ...card.base.style, perspective: '800px' } },
   };
   expect(compileCollectionCard(withUnsupportedPaint)).toEqual({ unsupported: 'style perspective' });
+});
+
+test('a drawing reports active image blur as a shelf fallback reason', async () => {
+  const { cinematicDoc } = await import('@vela/protocol/fixtures/skins/cinematic');
+  const { routes } = resolveDocument(cinematicDoc, 960);
+  const cards: RNode[] = [];
+  visit(routes.library, repeat => { if (repeat.over === 'library.items') cards.push(repeat.item); });
+  const card = cards[0]!;
+  if (card.kind !== 'box') throw Error('expected a card box');
+  const image: RNode = { kind: 'image', src: '/still', when: [], order: 0, states: [], group: false, fade: false,
+    base: { style: { 'object-fit': 'cover', filter: 'blur(18px)' } } };
+  const compiler = compileCollectionCard({ ...card, children: [...card.children, image] });
+  if ('unsupported' in compiler) throw Error(compiler.unsupported);
+  expect(compiler.bind('one', { index: 0 }, { route: 'home', tv: true } as Env, {
+    viewport: { width: 960, height: 540, insets: { top: 0, bottom: 0, left: 0, right: 0 } },
+    image: uri => ({ uri }),
+  }).unsupported).toBe('image blur');
 });
 
 test('the fixed track reserves focus-only captions and ignores absolute artwork', async () => {

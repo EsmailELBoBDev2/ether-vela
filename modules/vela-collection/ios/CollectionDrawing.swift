@@ -1,6 +1,5 @@
 import CoreText
 import ImageIO
-import SDWebImageSVGCoder
 import UIKit
 import yoga
 
@@ -40,7 +39,8 @@ struct CollectionPaint {
 
         var url: URL? {
             if uri.hasPrefix("/") { return URL(fileURLWithPath: uri) }
-            return URL(string: uri)
+            guard let url = URL(string: uri) else { return nil }
+            return url.scheme == nil ? Bundle.main.url(forResource: uri, withExtension: nil) : url
         }
     }
 
@@ -57,7 +57,7 @@ struct CollectionPaint {
     }
 
     struct Layer {
-        let draw: CollectionDraw
+        var draw: CollectionDraw
         let frame: CGRect
         let children: [Int]
         let source: Artwork?
@@ -105,7 +105,9 @@ struct CollectionPaint {
     func text(_ draw: CollectionDraw) -> NSAttributedString {
         let style = draw.style
         let size = max(1, style.number("fontSize", 16) * fontScale)
-        let face = style.string("fontFamily")
+        let faces = style.string("fontFamily").split(separator: ",").map {
+            $0.trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: #""'"#)))
+        }
         let weight = style.string("fontWeight")
         let heavy = weight == "bold" ? 700 : Int(weight) ?? 400
         let systemWeight: UIFont.Weight
@@ -119,10 +121,19 @@ struct CollectionPaint {
         case ..<850: systemWeight = .heavy
         default: systemWeight = .black
         }
-        var font = UIFont(name: face, size: size) ?? UIFont.systemFont(ofSize: size, weight: systemWeight)
-        if style.string("fontStyle") == "italic",
-           let descriptor = font.fontDescriptor.withSymbolicTraits(font.fontDescriptor.symbolicTraits.union(.traitItalic)) {
+        var font = faces.lazy.compactMap { UIFont(name: $0, size: size) }.first
+            ?? UIFont.systemFont(ofSize: size, weight: systemWeight)
+        var traits = font.fontDescriptor.symbolicTraits
+        if style.string("fontStyle") == "italic" { traits.insert(.traitItalic) }
+        if font.familyName != UIFont.systemFont(ofSize: size).familyName, heavy >= 650 { traits.insert(.traitBold) }
+        if traits != font.fontDescriptor.symbolicTraits, let descriptor = font.fontDescriptor.withSymbolicTraits(traits) {
             font = UIFont(descriptor: descriptor, size: size)
+        }
+        if style["fontVariant"]?.array.contains(.string("tabular-nums")) == true {
+            font = UIFont(descriptor: font.fontDescriptor.addingAttributes([
+                .featureSettings: [[UIFontDescriptor.FeatureKey.type: kNumberSpacingType,
+                                    UIFontDescriptor.FeatureKey.selector: kMonospacedNumbersSelector]],
+            ]), size: size)
         }
         var value = draw.text ?? ""
         switch style.string("textTransform") {
@@ -199,15 +210,15 @@ struct CollectionPaint {
                 YGNodeSetMeasureFunc(node) { node, width, mode, _, _ in
                     guard let pointer = YGNodeGetContext(node) else { return YGSize(width: 0, height: 0) }
                     let measure = Unmanaged<Measure>.fromOpaque(pointer).takeUnretainedValue()
-                    let bound = mode == YGMeasureModeUndefined || !width.isFinite ? CGFloat(16_384) : CGFloat(width)
+                    let bound = mode == YGMeasureMode.undefined || !width.isFinite ? CGFloat(16_384) : CGFloat(width)
                     let lines = measure.paint.typeset(measure.draw, measure.text, width: bound)
                     let measured = lines.map { CGFloat(CTLineGetTypographicBounds($0, nil, nil, nil)) }.max() ?? 0
                     let height = lines.reduce(CGFloat(0)) { $0 + measure.paint.lineHeight(measure.draw, line: $1) }
-                    return YGSize(width: mode == YGMeasureModeExactly ? width : Float(min(bound, ceil(measured))), height: Float(height))
+                    return YGSize(width: mode == YGMeasureMode.exactly ? width : Float(min(bound, ceil(measured))), height: Float(height))
                 }
             }
         }
-        YGNodeCalculateLayout(root, Float(size.width), Float(size.height), rtl ? YGDirectionRTL : YGDirectionLTR)
+        YGNodeCalculateLayout(root, Float(size.width), Float(size.height), rtl ? YGDirection.RTL : YGDirection.LTR)
         for index in children.indices {
             children[index].sort {
                 let a = list[$0].style.number("zIndex"), b = list[$1].style.number("zIndex")
@@ -243,26 +254,26 @@ struct CollectionPaint {
         length("minHeight", { YGNodeStyleSetMinHeight(node, $0) }, { YGNodeStyleSetMinHeightPercent(node, $0) })
         length("maxHeight", { YGNodeStyleSetMaxHeight(node, $0) }, { YGNodeStyleSetMaxHeightPercent(node, $0) })
         length("flexBasis", { YGNodeStyleSetFlexBasis(node, $0) }, { YGNodeStyleSetFlexBasisPercent(node, $0) })
-        length("rowGap", { YGNodeStyleSetGap(node, YGGutterRow, $0) }, { YGNodeStyleSetGapPercent(node, YGGutterRow, $0) })
-        length("columnGap", { YGNodeStyleSetGap(node, YGGutterColumn, $0) }, { YGNodeStyleSetGapPercent(node, YGGutterColumn, $0) })
-        let directions = ["row": YGFlexDirectionRow, "row-reverse": YGFlexDirectionRowReverse,
-                          "column-reverse": YGFlexDirectionColumnReverse]
-        let justify = ["center": YGJustifyCenter, "flex-end": YGJustifyFlexEnd, "space-between": YGJustifySpaceBetween,
-                       "space-around": YGJustifySpaceAround, "space-evenly": YGJustifySpaceEvenly]
-        let align = ["center": YGAlignCenter, "flex-start": YGAlignFlexStart, "flex-end": YGAlignFlexEnd,
-                     "stretch": YGAlignStretch, "baseline": YGAlignBaseline, "space-between": YGAlignSpaceBetween,
-                     "space-around": YGAlignSpaceAround, "space-evenly": YGAlignSpaceEvenly]
-        YGNodeStyleSetFlexDirection(node, directions[style.string("flexDirection")] ?? YGFlexDirectionColumn)
-        YGNodeStyleSetJustifyContent(node, justify[style.string("justifyContent")] ?? YGJustifyFlexStart)
-        YGNodeStyleSetAlignItems(node, align[style.string("alignItems")] ?? YGAlignStretch)
-        YGNodeStyleSetAlignSelf(node, align[style.string("alignSelf")] ?? YGAlignAuto)
-        YGNodeStyleSetAlignContent(node, align[style.string("alignContent")] ?? YGAlignFlexStart)
-        if let wrap = ["wrap": YGWrapWrap, "wrap-reverse": YGWrapWrapReverse][style.string("flexWrap")] { YGNodeStyleSetFlexWrap(node, wrap) }
-        if style.string("position") == "absolute" { YGNodeStyleSetPositionType(node, YGPositionTypeAbsolute) }
+        length("rowGap", { YGNodeStyleSetGap(node, YGGutter.row, $0) }, { YGNodeStyleSetGapPercent(node, YGGutter.row, $0) })
+        length("columnGap", { YGNodeStyleSetGap(node, YGGutter.column, $0) }, { YGNodeStyleSetGapPercent(node, YGGutter.column, $0) })
+        let directions = ["row": YGFlexDirection.row, "row-reverse": YGFlexDirection.rowReverse,
+                          "column-reverse": YGFlexDirection.columnReverse]
+        let justify = ["center": YGJustify.center, "flex-end": YGJustify.flexEnd, "space-between": YGJustify.spaceBetween,
+                       "space-around": YGJustify.spaceAround, "space-evenly": YGJustify.spaceEvenly]
+        let align = ["center": YGAlign.center, "flex-start": YGAlign.flexStart, "flex-end": YGAlign.flexEnd,
+                     "stretch": YGAlign.stretch, "baseline": YGAlign.baseline, "space-between": YGAlign.spaceBetween,
+                     "space-around": YGAlign.spaceAround, "space-evenly": YGAlign.spaceEvenly]
+        YGNodeStyleSetFlexDirection(node, directions[style.string("flexDirection")] ?? YGFlexDirection.column)
+        YGNodeStyleSetJustifyContent(node, justify[style.string("justifyContent")] ?? YGJustify.flexStart)
+        YGNodeStyleSetAlignItems(node, align[style.string("alignItems")] ?? YGAlign.stretch)
+        YGNodeStyleSetAlignSelf(node, align[style.string("alignSelf")] ?? YGAlign.auto)
+        YGNodeStyleSetAlignContent(node, align[style.string("alignContent")] ?? YGAlign.flexStart)
+        if let wrap = ["wrap": YGWrap.wrap, "wrap-reverse": YGWrap.wrapReverse][style.string("flexWrap")] { YGNodeStyleSetFlexWrap(node, wrap) }
+        if style.string("position") == "absolute" { YGNodeStyleSetPositionType(node, YGPositionType.absolute) }
         YGNodeStyleSetFlexGrow(node, Float(style.number("flexGrow")))
         YGNodeStyleSetFlexShrink(node, Float(style.number("flexShrink")))
         if let ratio = style["aspectRatio"]?.number { YGNodeStyleSetAspectRatio(node, Float(ratio)) }
-        for (side, edge) in [("Top", YGEdgeTop), ("Left", YGEdgeLeft), ("Bottom", YGEdgeBottom), ("Right", YGEdgeRight)] {
+        for (side, edge) in [("Top", YGEdge.top), ("Left", YGEdge.left), ("Bottom", YGEdge.bottom), ("Right", YGEdge.right)] {
             length(side.lowercased(), { YGNodeStyleSetPosition(node, edge, $0) }, { YGNodeStyleSetPositionPercent(node, edge, $0) })
             length("padding" + side, { YGNodeStyleSetPadding(node, edge, $0) }, { YGNodeStyleSetPaddingPercent(node, edge, $0) })
             if style.string("margin" + side) == "auto" { YGNodeStyleSetMarginAuto(node, edge) }
@@ -288,20 +299,36 @@ struct CollectionPaint {
             let item = scene.layers[index]
             let draw = item.draw, style = draw.style
             let box = CGRect(origin: .zero, size: item.frame.size)
-            let radius = radius(style["borderRadius"], box)
-            let shape = CGPath(roundedRect: box, cornerWidth: radius, cornerHeight: radius, transform: nil)
+            let shape = CollectionEffects.rounded(box, style)
+            let shadows = CollectionEffects.shadows(style.string("boxShadow"))
+            let filters = CollectionEffects.split(style.string("filter"), separator: " ")
+            func filter(_ name: String) -> CGFloat {
+                guard let value = filters.first(where: { $0.hasPrefix(name + "(") }) else { return 1 }
+                let number = value.dropFirst(name.count + 1).dropLast()
+                if number.hasSuffix("%") { return (Double(number.dropLast()) ?? 100) / 100 }
+                return Double(number) ?? 1
+            }
             context.saveGState()
             context.translateBy(x: item.frame.minX + box.midX, y: item.frame.minY + box.midY)
             context.concatenate(item.pose.transform)
             context.translateBy(x: -box.midX, y: -box.midY)
-            let alpha = min(1, max(0, style.number("opacity", 1)))
+            let alpha = min(1, max(0, style.number("opacity", 1) * filter("opacity")))
             if alpha < 1 {
                 context.setAlpha(alpha)
                 context.beginTransparencyLayer(auxiliaryInfo: nil)
             }
+            for shadow in shadows.reversed() where !shadow.inset {
+                CollectionEffects.drawShadow(shadow, shape: shape, box: box, style: style, context: context)
+            }
+            context.saveGState()
             context.addPath(shape)
-            context.setFillColor(Self.color(style.string("backgroundColor")))
-            context.fillPath()
+            context.clip()
+            let fill = style.string("backgroundColor")
+            let gradient = style.string("backgroundImage")
+            context.setFillColor(Self.color(fill))
+            context.fill(box)
+            for layer in CollectionEffects.split(gradient).reversed() { CollectionEffects.gradient(layer, in: box, context) }
+            context.restoreGState()
             if style.string("overflow") == "hidden" {
                 context.saveGState()
                 context.addPath(shape)
@@ -316,6 +343,17 @@ struct CollectionPaint {
                     context.clip()
                     drawImage(image, in: bound, fit: source.fit, context)
                     context.restoreGState()
+                    let brightness = filter("brightness")
+                    if brightness != 1 {
+                        context.saveGState()
+                        context.addPath(shape)
+                        context.clip()
+                        context.setBlendMode(brightness < 1 ? .multiply : .screen)
+                        let value = brightness < 1 ? max(0, brightness) : min(1, brightness - 1)
+                        context.setFillColor(CGColor(gray: value, alpha: 1))
+                        context.fill(bound)
+                        context.restoreGState()
+                    }
                 } else if let fallback = item.fallback { paint(fallback, context, images) }
             case "text": drawText(draw, box, context)
             case "icon": drawIcon(draw, box, context)
@@ -323,18 +361,37 @@ struct CollectionPaint {
             }
             item.children.forEach(layer)
             if style.string("overflow") == "hidden" { context.restoreGState() }
+            for shadow in shadows.reversed() where shadow.inset {
+                CollectionEffects.drawShadow(shadow, shape: shape, box: box, style: style, context: context)
+            }
             for (prefix, fallback) in [("border", CGFloat(0)), ("outline", -style.number("outlineOffset"))] {
                 let width = style.number(prefix + "Width")
                 if width > 0 {
                     let inset = prefix == "border" ? width / 2 : fallback - width / 2
                     let rect = box.insetBy(dx: inset, dy: inset)
-                    context.addPath(CGPath(roundedRect: rect, cornerWidth: max(0, radius - inset),
-                                           cornerHeight: max(0, radius - inset), transform: nil))
+                    context.addPath(CollectionEffects.rounded(rect, style, offset: -inset))
                     context.setStrokeColor(Self.color(style.string(prefix + "Color")))
                     context.setLineWidth(width)
                     context.strokePath()
                 }
             }
+            context.saveGState()
+            context.addPath(shape)
+            context.clip()
+            for side in ["Top", "Right", "Bottom", "Left"] {
+                let width = style.number("border" + side + "Width")
+                guard width > 0 else { continue }
+                let edge: CGRect
+                switch side {
+                case "Top": edge = CGRect(x: 0, y: 0, width: box.width, height: width)
+                case "Right": edge = CGRect(x: box.maxX - width, y: 0, width: width, height: box.height)
+                case "Bottom": edge = CGRect(x: 0, y: box.maxY - width, width: box.width, height: width)
+                default: edge = CGRect(x: 0, y: 0, width: width, height: box.height)
+                }
+                context.setFillColor(Self.color(style.string("border" + side + "Color", style.string("borderColor"))))
+                context.fill(edge)
+            }
+            context.restoreGState()
             if alpha < 1 { context.endTransparencyLayer() }
             context.restoreGState()
         }
@@ -343,13 +400,6 @@ struct CollectionPaint {
             return a == b ? $0 < $1 : a < b
         }
         roots.forEach(layer)
-    }
-
-    private func radius(_ value: DrawingValue?, _ box: CGRect) -> CGFloat {
-        let limit = min(box.width, box.height) / 2
-        if let number = value?.number { return max(0, min(limit, number)) }
-        if let percent = value?.string, let fraction = Double(percent.dropLast()) { return max(0, min(limit, fraction * limit / 50)) }
-        return 0
     }
 
     private func drawText(_ draw: CollectionDraw, _ box: CGRect, _ context: CGContext) {

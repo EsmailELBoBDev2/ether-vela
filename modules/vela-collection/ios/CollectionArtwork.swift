@@ -13,28 +13,62 @@ final class CollectionArtwork {
     }
     private let cache = NSCache<Key, CGImage>()
     private let decode = DispatchQueue(label: "app.ether.vela.collection.artwork", qos: .userInitiated)
-    private var inFlight: [CollectionPaint.Artwork: [(CGImage?) -> Void]] = [:]
+    private final class Flight {
+        let id = UUID()
+        var task: URLSessionDataTask?
+        var completions: [UUID: (CGImage?) -> Void] = [:]
+    }
+
+    final class Request {
+        private let cancel: () -> Void
+        init(cancel: @escaping () -> Void) { self.cancel = cancel }
+        deinit { cancel() }
+    }
+
+    private var inFlight: [CollectionPaint.Artwork: Flight] = [:]
 
     private init() { cache.totalCostLimit = 64 * 1024 * 1024 }
 
     func cached(_ artwork: CollectionPaint.Artwork) -> CGImage? { cache.object(forKey: Key(artwork)) }
 
-    // The flight table and subscriber delivery are main-thread only.
-    func load(_ artwork: CollectionPaint.Artwork, completion: @escaping (CGImage?) -> Void) {
-        if let image = cached(artwork) { completion(image); return }
-        guard let url = artwork.url else { completion(nil); return }
-        if inFlight[artwork] != nil {
-            inFlight[artwork]?.append(completion)
-            return
+    // Each visible or prefetched cell owns its subscription. A recycled cell releases
+    // its requests, and the last subscriber cancels network work for that artwork.
+    func load(_ artwork: CollectionPaint.Artwork, completion: @escaping (CGImage?) -> Void) -> Request? {
+        if let image = cached(artwork) { completion(image); return nil }
+        guard let url = artwork.url else { completion(nil); return nil }
+        let subscriber = UUID()
+        let flight: Flight
+        if let existing = inFlight[artwork] {
+            flight = existing
+        } else {
+            flight = Flight()
+            inFlight[artwork] = flight
+            start(flight, artwork: artwork, url: url)
         }
-        inFlight[artwork] = [completion]
+        flight.completions[subscriber] = completion
+        let id = flight.id
+        return Request { [weak self] in
+            DispatchQueue.main.async {
+                guard let self, let active = self.inFlight[artwork], active.id == id else { return }
+                active.completions[subscriber] = nil
+                if active.completions.isEmpty {
+                    self.inFlight[artwork] = nil
+                    active.task?.cancel()
+                }
+            }
+        }
+    }
+
+    private func start(_ flight: Flight, artwork: CollectionPaint.Artwork, url: URL) {
+        let id = flight.id
         let finish: (Data?) -> Void = { data in
             self.decode.async {
                 let image = data.flatMap { Self.decode($0, artwork) }
                 if let image { self.cache.setObject(image, forKey: Key(artwork), cost: image.bytesPerRow * image.height) }
                 DispatchQueue.main.async {
-                    let callbacks = self.inFlight.removeValue(forKey: artwork) ?? []
-                    callbacks.forEach { $0(image) }
+                    guard let active = self.inFlight[artwork], active.id == id else { return }
+                    self.inFlight[artwork] = nil
+                    active.completions.values.forEach { $0(image) }
                 }
             }
         }
@@ -43,10 +77,12 @@ final class CollectionArtwork {
         } else if url.scheme == "http" || url.scheme == "https" {
             var request = URLRequest(url: url)
             artwork.headers.forEach { request.setValue($0.value, forHTTPHeaderField: $0.key) }
-            URLSession.shared.dataTask(with: request) { data, response, _ in
+            let task = URLSession.shared.dataTask(with: request) { data, response, _ in
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                 finish((200..<300).contains(status) ? data : nil)
-            }.resume()
+            }
+            flight.task = task
+            task.resume()
         } else {
             finish(nil)
         }

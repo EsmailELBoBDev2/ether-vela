@@ -1,21 +1,29 @@
 import UIKit
 
 final class CollectionCellPaint {
+    struct LiftShadow {
+        let path: CGPath
+        let look: CollectionEffects.Shadow
+    }
+
     struct Picture {
         let rest: CGImage?
         let selected: CGImage?
         let lift: CollectionPaint.Pose
+        let shadow: LiftShadow?
     }
 
     struct Prepared {
         let rest: CollectionPaint.Scene
         let selected: CollectionPaint.Scene?
         let lift: CollectionPaint.Pose
+        let shadow: LiftShadow?
 
         init(_ card: CollectionCard, _ paint: CollectionPaint) {
             rest = paint.scene(card.rest, in: paint.size)
             var focusScene = card.focused.map { paint.scene($0, in: paint.size) }
             var pose = CollectionPaint.Pose()
+            var shadow: LiftShadow?
             if let scene = focusScene {
                 for (index, item) in scene.layers.enumerated() where item.draw.kind == "box" {
                     guard rest.layers.indices.contains(index) else { continue }
@@ -31,13 +39,38 @@ final class CollectionCellPaint {
                     break
                 }
             }
+            if let scene = focusScene {
+                for (index, item) in scene.layers.enumerated() where item.draw.kind == "box" {
+                    let value = item.draw.style.string("boxShadow")
+                    let base = rest.layers.indices.contains(index) ? rest.layers[index].draw.style.string("boxShadow") : ""
+                    guard value != base else { continue }
+                    var entries = CollectionEffects.split(value)
+                    guard let selected = entries.firstIndex(where: { entry in
+                        let candidate = CollectionEffects.shadows(entry).first
+                        return candidate.map { !$0.inset && $0.blur > 0 } ?? false
+                    }), let look = CollectionEffects.shadows(entries.remove(at: selected)).first else { continue }
+                    var box = item.frame
+                    var parent = item.draw.parent
+                    while parent >= 0, parent < index {
+                        let ancestor = scene.layers[parent]
+                        box = box.offsetBy(dx: ancestor.frame.minX, dy: ancestor.frame.minY)
+                        parent = ancestor.draw.parent < parent ? ancestor.draw.parent : -1
+                    }
+                    let shape = CollectionEffects.rounded(box.insetBy(dx: -look.spread, dy: -look.spread),
+                                                          item.draw.style, offset: look.spread)
+                    shadow = LiftShadow(path: shape, look: look)
+                    focusScene?.layers[index].draw.style["boxShadow"] = .string(entries.joined(separator: ", "))
+                    break
+                }
+            }
             selected = focusScene
             lift = pose
+            self.shadow = shadow
         }
 
         func draw(_ paint: CollectionPaint, _ images: [CollectionPaint.Artwork: CGImage]) -> Picture {
             Picture(rest: paint.bitmap(rest, images: images),
-                    selected: selected.flatMap { paint.bitmap($0, images: images) }, lift: lift)
+                    selected: selected.flatMap { paint.bitmap($0, images: images) }, lift: lift, shadow: shadow)
         }
     }
 
@@ -52,6 +85,7 @@ final class CollectionCellPaint {
     private(set) var picture: Picture?
     var onPicture: ((Picture) -> Void)?
     private var operation: Operation?
+    private var requests: [CollectionArtwork.Request] = []
 
     init(card: CollectionCard, paint: CollectionPaint, priority: Operation.QueuePriority) {
         let work = BlockOperation()
@@ -70,11 +104,13 @@ final class CollectionCellPaint {
                 let missing = sources.subtracting(cached.keys)
                 var pending = missing.count
                 for source in missing {
-                    loader.load(source) { [weak self] image in
+                    let request = loader.load(source) { [weak self] image in
                         guard let self else { return }
                         images[source] = image
                         pending -= 1
-                        guard pending == 0, images.count > cached.count else { return }
+                        guard pending == 0 else { return }
+                        self.requests.removeAll()
+                        guard images.count > cached.count else { return }
                         let assets = images
                         let repaint = BlockOperation { [weak self] in
                             guard self != nil else { return }
@@ -85,6 +121,7 @@ final class CollectionCellPaint {
                         self.operation = repaint
                         Self.queue.addOperation(repaint)
                     }
+                    if let request { self.requests.append(request) }
                 }
             }
         }
@@ -120,9 +157,6 @@ final class CollectionCell: UICollectionViewCell {
         contentView.clipsToBounds = false
         display.contentsGravity = .resize
         contentView.layer.addSublayer(display)
-        #if os(tvOS)
-        focusEffect = nil
-        #endif
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -180,13 +214,29 @@ final class CollectionCell: UICollectionViewCell {
 
     override func accessibilityActivate() -> Bool { activate?() ?? false }
 
+    func releaseDrawing() {
+        preparation?.onPicture = nil
+        preparation = nil
+    }
+
     func pose(_ active: Bool) {
         activeCard = active
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let pose = active && !still && !UIAccessibility.isReduceMotionEnabled ? picture?.lift.transform : nil
         display.contents = active ? picture?.selected ?? picture?.rest : picture?.rest
-        contentView.layer.setAffineTransform(pose ?? .identity)
+        let host = contentView.layer
+        host.setAffineTransform(pose ?? .identity)
+        if active, let shadow = picture?.shadow {
+            host.shadowColor = shadow.look.color
+            host.shadowOffset = CGSize(width: shadow.look.x, height: shadow.look.y)
+            host.shadowRadius = shadow.look.blur / 2
+            host.shadowPath = shadow.path
+            host.shadowOpacity = 1
+        } else {
+            host.shadowOpacity = 0
+            host.shadowPath = nil
+        }
         layer.zPosition = active ? 1 : 0
         CATransaction.commit()
     }

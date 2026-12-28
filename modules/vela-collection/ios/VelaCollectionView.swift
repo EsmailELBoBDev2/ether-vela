@@ -15,6 +15,9 @@ private final class ShelfCell: UICollectionViewCell {
         if rail.superview == nil {
             contentView.addSubview(rail)
             contentView.addSubview(heading)
+            #if os(iOS)
+            heading.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapHeading)))
+            #endif
         }
         headingHeight = lane.heading?.height ?? 0
         cardHeight = lane.cardHeight
@@ -55,10 +58,7 @@ private final class ShelfCell: UICollectionViewCell {
     #endif
 
     #if os(iOS)
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        if let point = touches.first?.location(in: heading), heading.bounds.contains(point), heading.activate?() == true { return }
-        super.touchesEnded(touches, with: event)
-    }
+    @objc private func tapHeading() { _ = heading.activate?() }
     #endif
 }
 
@@ -94,7 +94,13 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
     private var lastFocusTime: CFTimeInterval = 0
     private var focusReport: DispatchWorkItem?
     private var pending: CollectionMove?
-    private var lastScroll: CGPoint?
+    private struct ScrollPosition: Equatable {
+        let index: Int
+        let offset: CGFloat
+        var width: CGFloat? = nil
+        var contentWidth: CGFloat? = nil
+    }
+    private var lastScroll: ScrollPosition?
     private var header: UIView?
     private var headerHeight: CGFloat = 0
     private var layered = false
@@ -129,7 +135,11 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
         addSubview(outer)
         addSubview(single)
         outer.isHidden = true
+        NotificationCenter.default.addObserver(self, selector: #selector(motionChanged),
+                                               name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
     }
+
+    @objc private func motionChanged() { currentCard?.pose(true) }
 
     override func mountChildComponentView(_ childComponentView: UIView, index: Int) {
         guard index == 0 else { return }
@@ -166,6 +176,10 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
         else {
             focusReport?.cancel()
             focusReport = nil
+            reportedFocus = nil
+            reportedID = nil
+            currentCard = nil
+            ranges.removeAll()
         }
     }
 
@@ -287,7 +301,13 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
     private func applyPending() {
         guard let move = pending, let model, !bounds.isEmpty, window != nil else { return }
         pending = nil
-        if let index = move.index, index >= 0, let lane = move.lane ?? model.lanes.first?.id {
+        if let offset = move.offset, model.horizontal == true {
+            single.layoutIfNeeded()
+            let limit = max(0, single.contentSize.width - single.bounds.width)
+            let x = min(limit, max(0, offset))
+            single.setContentOffset(CGPoint(x: model.rtl ? limit - x : x, y: 0),
+                                    animated: move.animated == true && !model.reduceMotion && !UIAccessibility.isReduceMotionEnabled)
+        } else if let index = move.index, index >= 0, let lane = move.lane ?? model.lanes.first?.id {
             reveal(CollectionPosition(lane: lane, index: index), takeFocus: move.focus == true, align: move.focus != true)
         } else {
             scroller.setContentOffset(.zero, animated: false)
@@ -312,7 +332,8 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
             let path = IndexPath(item: ordinal, section: 0)
             if let attributes = outerGeometry.layoutAttributesForItem(at: path),
                align || !outer.bounds.contains(attributes.frame) {
-                let target = align ? attributes.frame.minY : attributes.frame.midY - outer.bounds.height / 2
+                let frame = attributes.frame
+                let target = align ? frame.minY : min(max(outer.contentOffset.y, frame.maxY - outer.bounds.height), frame.minY)
                 scroll(outer, y: target)
                 outer.layoutIfNeeded()
             }
@@ -329,7 +350,8 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
                 scroll(rail, x: target)
             } else {
                 let frame = attributes.frame
-                scroll(rail, y: align ? frame.minY : frame.midY - rail.bounds.height / 2)
+                let y = min(max(rail.contentOffset.y, frame.maxY - rail.bounds.height), frame.minY)
+                scroll(rail, y: align ? frame.minY : y)
             }
             rail.layoutIfNeeded()
         }
@@ -393,6 +415,7 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
         rangeQueued = false
         guard let model, window != nil else { return }
         for rail in visibleRails() {
+            rail.trimPreparation()
             guard let lane = rail.lane else { continue }
             let items = rail.indexPathsForVisibleItems.map(\.item)
             guard let first = items.min(), let last = items.max(), lane.total > 0 else { continue }
@@ -401,12 +424,21 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
             if let old = ranges[lane.id], (old == next || (first >= old.lowerBound + 3 && last < old.upperBound - 3)) { continue }
             ranges[lane.id] = next
             onRange(["generation": model.generation, "lane": lane.id, "start": start, "end": end])
-            rail.trimPreparation()
         }
-        if model.horizontal != true {
+        if model.horizontal == true, model.pager == true, let lane = single.lane {
+            let offset = offsets[lane.id] ?? 0
+            let index = single.indexPathsForVisibleItems.map(\.item).min() ?? 0
+            let width = single.bounds.width, contentWidth = single.contentSize.width
+            let current = ScrollPosition(index: index, offset: offset, width: width, contentWidth: contentWidth)
+            if current != lastScroll {
+                lastScroll = current
+                onCollectionScroll(["generation": model.generation, "offset": offset, "index": index,
+                                    "width": width, "contentWidth": contentWidth])
+            }
+        } else if model.horizontal != true {
             let index = scroller.indexPathsForVisibleItems.map(\.item).min() ?? 0
             let offset = max(0, scroller.contentOffset.y)
-            let current = CGPoint(x: CGFloat(index), y: offset)
+            let current = ScrollPosition(index: index, offset: offset)
             if current != lastScroll {
                 lastScroll = current
                 onCollectionScroll(["generation": model.generation, "offset": offset, "index": index])
@@ -436,7 +468,7 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
     override var preferredFocusEnvironments: [UIFocusEnvironment] { [scroller] }
 
     private func requestFocus(_ view: UIView) {
-        guard let system = UIFocusSystem(for: view) else { return }
+        guard let system = UIFocusSystem.focusSystem(for: view) else { return }
         focusRedirect = true
         defer { focusRedirect = false }
         var ancestor = view.superview
@@ -455,10 +487,19 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
     }
 
     func shouldMoveFocus(in rail: CollectionRail, context: UICollectionViewFocusUpdateContext) -> Bool {
-        guard !focusRedirect, let model, let cell = context.previouslyFocusedView as? CollectionCell,
-              let position = cell.position, let ordinal = laneIndices[position.lane],
-              let lane = rail.lane else { return true }
+        guard !focusRedirect, let model, let lane = rail.lane else { return true }
         let heading = context.focusHeading
+        // Entering a rail vertically restores its own cursor even if UIKit's geometric
+        // candidate is aligned with the outgoing rail's column.
+        if rail.geometry.rail, heading.contains(.up) || heading.contains(.down),
+           let next = context.nextFocusedView as? CollectionCell, let to = next.position, to.lane == lane.id,
+           (context.previouslyFocusedView as? CollectionCell)?.position?.lane != lane.id,
+           let index = remembered[lane.id], index != to.index, index < lane.total {
+            redirect(CollectionPosition(lane: lane.id, index: index), generation: model.generation)
+            return false
+        }
+        guard let cell = context.previouslyFocusedView as? CollectionCell, let position = cell.position,
+              position.lane == lane.id, let ordinal = laneIndices[position.lane] else { return true }
         let physical = heading.contains(.left) ? -1 : heading.contains(.right) ? 1 : 0
         let vertical = heading.contains(.up) ? -1 : heading.contains(.down) ? 1 : 0
         guard physical != 0 || vertical != 0 else { return true }
@@ -488,10 +529,7 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
             edge = nil
             if diagnostics { keyTimes.append(CACurrentMediaTime()) }
             if (context.nextFocusedView as? CollectionCell)?.position == target { return true }
-            DispatchQueue.main.async { [weak self, weak cell] in
-                guard let self, cell?.isFocused == true, self.model?.generation == model.generation else { return }
-                self.reveal(target, takeFocus: true)
-            }
+            redirect(target, generation: model.generation)
             return false
         }
         let direction = physical < 0 ? "left" : physical > 0 ? "right" : vertical < 0 ? "up" : "down"
@@ -509,6 +547,14 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
             return false
         }
         return !(rail.geometry.rail && physical != 0 || !rail.geometry.rail && model.letterExit == true && across > 0)
+    }
+
+    private func redirect(_ position: CollectionPosition, generation: Int) {
+        let previous = UIFocusSystem.focusSystem(for: self)?.focusedItem as? UIView
+        DispatchQueue.main.async { [weak self, weak previous] in
+            guard let self, self.model?.generation == generation, previous?.isFocused != false else { return }
+            self.reveal(position, takeFocus: true)
+        }
     }
 
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {

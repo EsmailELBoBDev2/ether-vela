@@ -888,8 +888,22 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
       if (pager) { pager.width = element.clientWidth; pager.contentWidth = element.scrollWidth; }
       reportPager(rowId, pagerEnds(element.scrollLeft, element.clientWidth, element.scrollWidth));
     }) : 0;
-    return () => { if (frame) cancelAnimationFrame(frame); pagers.delete(rowId); };
+    return () => { if (frame) cancelAnimationFrame(frame); if (pagers.get(rowId)?.view === view) pagers.delete(rowId); };
   }, [node.pager, fx.scrollX, rowId, pagerWidth]);
+
+  const connectNativePager = useCallback((view: Scroller) => {
+    if (!rowId) return () => {};
+    pagers.set(rowId, { view, ...pagerMetrics.current });
+    return () => { if (pagers.get(rowId)?.view === view) pagers.delete(rowId); };
+  }, [rowId]);
+  const nativePagerScroll = useCallback(({ offset: x, width, contentWidth }: { offset: number; width?: number; contentWidth?: number }) => {
+    if (!rowId || !width || contentWidth === undefined) return;
+    const metrics = { x, width, contentWidth };
+    pagerMetrics.current = metrics;
+    const pager = pagers.get(rowId);
+    if (pager) Object.assign(pager, metrics);
+    reportPager(rowId, pagerEnds(x, width, contentWidth));
+  }, [rowId]);
 
   const homeOwner = host.nativeFocusPaint && node.press ? use(HomeFocusOwner) : null;
   const homeNav = isTvFocus() && env.route === 'home' && node.press?.action === 'home'
@@ -1151,7 +1165,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
     // window: only while its grip is on screen, so the indicator never goes with nothing in its place.
     const letterHandle = route && handleOn;
     const scroller = nativePlan ? (
-      <CollectionView key={nativePlan.key} plan={nativePlan} style={horizontal
+      <CollectionView key={nativePlan.key} plan={nativePlan} allowPull={!!route}
+        connectPager={connectNativePager} onPagerScroll={nativePagerScroll} style={horizontal
         ? [outerStyle as ViewStyle, { width: '100%', height: nativePlan.height }]
         : [ROUTE_SCROLL, outerStyle as ViewStyle]}>
         {horizontal ? undefined : <View style={contentStyle as ViewStyle}>{content}</View>}

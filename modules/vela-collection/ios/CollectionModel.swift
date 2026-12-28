@@ -88,12 +88,14 @@ struct CollectionLane: Decodable, Equatable, Sendable {
     let trailing: CGFloat?
     let heading: Heading?
     let tracks: [Track]?
+    let align: String?
 }
 
 struct CollectionLayoutModel: Decodable, Equatable, Sendable {
     let generation: Int
     let mode: String
     let horizontal: Bool?
+    let pager: Bool?
     let insetTop: CGFloat?
     let insetBottom: CGFloat?
     let letterExit: Bool?
@@ -121,6 +123,8 @@ struct CollectionMove: Decodable, Sendable {
     let lane: String?
     let index: Int?
     let focus: Bool?
+    let offset: CGFloat?
+    let animated: Bool?
 }
 
 struct CollectionPosition: Hashable {
