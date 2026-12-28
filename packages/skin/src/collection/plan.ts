@@ -26,6 +26,7 @@ export interface LanePlan {
   itemId(index: number): string | undefined;
   indexOf?(id: string): number | undefined;
   loadNext?(): void;
+  pageFailed?: boolean;
 }
 
 export interface CollectionPlan {
@@ -269,7 +270,8 @@ function laneFor(box: Box, repeat: Repeat, ctx: Ctx, host: SkinHost, inherited: 
       return true;
     } : undefined,
     openHeading: open,
-    loadNext: model?.more && !env.library?.moreLoading && !env.collection?.moreLoading && env.library?.viewLoad !== 'failed'
+    pageFailed: scope === 'library' ? env.library?.viewLoad === 'failed' : env.collection?.moreFailed,
+    loadNext: model?.more && !env.library?.moreLoading && !env.collection?.moreLoading
       ? () => host.loadMore(scope, '') : undefined,
   };
 }

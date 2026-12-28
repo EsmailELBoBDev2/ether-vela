@@ -245,9 +245,10 @@ function TilePicture({ tile, rect, look, still, fullscreen, hidden, focused, cap
             ) : null)}
           </Animated.View>
         ) : null}
-        {tile.liveEvent && playing ? (
+        {tile.plan && tile.liveEvent && playing ? (
           <View style={{ position: 'absolute', left: overlayInset, top: overlayInset }}>
-            <TileOverlays key={`${tile.channelId}:${tile.liveEvent.id}`} channelId={tile.channelId} eventId={tile.liveEvent.id}
+            <TileOverlays key={JSON.stringify([tile.plan.sessionId, tile.channelId, tile.liveEvent.id, tile.liveEvent.feed])}
+              channelId={tile.channelId} eventId={tile.liveEvent.id}
               feed={tile.liveEvent.feed} width={fullscreen ? overlayWidth : Math.min(overlayWidth, 600)} height={overlayHeight} />
           </View>
         ) : null}

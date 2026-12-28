@@ -88,6 +88,8 @@ export interface CollectionRange {
   sequence?: number;
   /** Forward movement through the lane, in items per second. */
   speed?: number;
+  /** A directional input tried to cross into cards that have not arrived. */
+  edge?: boolean;
 }
 
 export interface CollectionSelection {
