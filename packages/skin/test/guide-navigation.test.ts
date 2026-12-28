@@ -7,6 +7,7 @@ test('the TV warms its first twelve hours once and tops up a six-hour block near
   const hour = 3_600_000;
   const end = guideRunwayHorizon(0, undefined, 'rest');
   expect(end).toBe(12 * hour);
+  expect(guideRunwayHorizon(0, undefined, 'right')).toBe(end);
   expect(guideRunwayHorizon(hour, end, 'rest')).toBeUndefined();
   expect(guideRunwayHorizon(9 * hour - 1, end, 'right')).toBeUndefined();
   expect(guideRunwayHorizon(9 * hour, end, 'right')).toBe(18 * hour);
