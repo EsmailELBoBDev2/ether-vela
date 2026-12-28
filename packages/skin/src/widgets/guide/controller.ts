@@ -283,6 +283,7 @@ export class LiveController {
 
   /** The remembered guide view for this controller's server and viewer. */
   get guideView(): GuideView { return this.guideViewState; }
+  get budgetedGuide(): boolean { return this.options.rowBudgetMs !== undefined; }
 
   /** Remember a guide view change (zoom, filter or named Guide) for this viewer; saved when made. */
   setGuideView(change: GuideViewChoice): void {
