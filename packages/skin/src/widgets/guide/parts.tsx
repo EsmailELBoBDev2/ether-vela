@@ -297,6 +297,7 @@ export function LogoTile({
   channelId,
   radius = 8,
   size = 13,
+  padding = 6,
 }: {
   look: GuideLook;
   logo: string;
@@ -306,6 +307,7 @@ export function LogoTile({
   channelId?: string;
   radius?: number;
   size?: number;
+  padding?: number;
 }) {
   return (
     <View
@@ -315,7 +317,7 @@ export function LogoTile({
         flexShrink: 0,
         borderRadius: radius,
         overflow: 'hidden',
-        padding: 6,
+        padding,
         alignItems: 'center',
         justifyContent: 'center',
         backgroundColor: look.logoTile,

@@ -14,7 +14,7 @@ import {
   type ReactNode,
 } from 'react';
 import { AccessibilityInfo, AppState, Platform } from 'react-native';
-import type { LiveController, LiveView, Surface } from './controller';
+import { sameGuideChrome, type LiveController, type LiveView, type Surface } from './controller';
 import type { NativeGuideSurface } from './native-grid';
 import type { GuideRowDrawingProps } from './drawing';
 
@@ -111,35 +111,43 @@ const IDLE: LiveView = {
 const none = () => () => {};
 
 /** The live view, re-rendering on every change; idle where there is no controller. */
-export function useLiveView(active = true): LiveView {
+export function useLiveView(active = true, chromeOnly = false): LiveView {
   const live = useContext(LiveContext);
   const controller = live?.controller;
   const retained = useRef({ controller, view: controller?.view() ?? IDLE });
   // Never keep another connection's data, even while the screen is covered.
   if (retained.current.controller !== controller) retained.current = { controller, view: controller?.view() ?? IDLE };
   const read = useCallback(() => {
-    if (active) retained.current.view = controller?.view() ?? IDLE;
+    if (active) {
+      const next = controller?.view() ?? IDLE;
+      if (!chromeOnly || controller?.guideView.filter === 'listed' || !sameGuideChrome(retained.current.view, next)) {
+        retained.current.view = next;
+      }
+    }
     return retained.current.view;
-  }, [active, controller]);
+  }, [active, chromeOnly, controller]);
   return useSyncExternalStore(active ? controller?.subscribe ?? none : none, read, read);
 }
 
 /** Skin bindings read the monitor's visible state and the guide, without subscribing to playback plans. */
-export function useLiveBindings(): LiveEnv['live'] {
+export function useLiveBindings(active = true): LiveEnv['live'] {
   const controller = useLiveContext()?.controller;
+  const retained = useRef<{ controller: typeof controller; value: LiveEnv['live'] }>({ controller, value: undefined });
+  if (retained.current.controller !== controller) retained.current = { controller, value: undefined };
   const read = useMemo(() => {
-    let previous: LiveEnv['live'];
     return () => {
       if (!controller) return undefined;
+      const previous = retained.current.value;
+      if (!active) return previous;
       const { load, guide, tunedId, zapping, clock, tile: { state, muted } } = controller.view();
       if (!previous || load !== previous.load || guide !== previous.guide || tunedId !== previous.tunedId
         || zapping !== previous.zapping || clock !== previous.clock || state !== previous.tile.state || muted !== previous.tile.muted) {
-        previous = { load, guide, tunedId, zapping, clock, tile: { state, muted } };
+        retained.current.value = { load, guide, tunedId, zapping, clock, tile: { state, muted } };
       }
-      return previous;
+      return retained.current.value;
     };
-  }, [controller]);
-  return useSyncExternalStore(controller?.subscribe ?? none, read, read);
+  }, [controller, active]);
+  return useSyncExternalStore(active ? controller?.subscribe ?? none : none, read, read);
 }
 
 /** Guide cache/clock changes cannot cause native player prop commits. */

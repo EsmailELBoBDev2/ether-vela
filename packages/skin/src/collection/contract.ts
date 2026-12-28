@@ -146,6 +146,8 @@ export interface NativeCollections {
   NativeGrid: ComponentType<NativeCollectionProps>;
   HomeScroll?: ComponentType<ViewProps>;
   clampHomeScroll?: true;
+  /** Draw Home shelf frames only near the vertical viewport. */
+  windowHomeShelves?: true;
 }
 
 export function collectionPageBounds(total: number, first: number, end: number, size = 24) {
