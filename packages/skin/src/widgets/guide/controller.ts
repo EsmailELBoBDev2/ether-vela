@@ -817,11 +817,10 @@ export class LiveController {
     void refreshGuideLineup(this.options.source, this.options.scope, () => this.timing.now(), this.scheduleRequest).then(changed => {
       if (!changed || this.disposed) return;
       this.invalidateReads();
+      // Keep the painted guide mounted until the new lineup has a listings
+      // model. Old read completions are already fenced by the new epoch.
       this.blocks.clear();
-      this.guide = null;
-      this.load = 'loading';
       this.fetch();
-      this.emit();
     }, () => { if (!this.disposed) this.armRetry(); });
   }
 
