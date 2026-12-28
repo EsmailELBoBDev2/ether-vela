@@ -39,8 +39,22 @@ export function guideVisibleMinutes(zoom: Zoom, width = 640): number {
   return width < 640 ? Math.max(30, (width - railWidth(true)) / minuteWidth(true, zoom, width)) : ZOOM_MINUTES[zoom];
 }
 
+export type GuideDrive = 'rest' | 'up' | 'down' | 'left' | 'right';
+
 /** Only channels near the viewport are drawn; reads lead movement by a full queued round trip. */
-export function guideReadRows(first: number, count: number, visible: number, speed: number, latency: number) {
+export function guideReadRows(first: number, count: number, visible: number, speed: number, latency: number, drive?: GuideDrive) {
+  if (drive) {
+    // A remote hold starts moving before a request can complete. Keep a runway
+    // while at rest, then spend the same bounded batch in the direction of motion.
+    const anchor = Math.floor(first / 10) * 10;
+    const time = drive === 'left' || drive === 'right';
+    const behind = time ? 4 : drive === 'up' ? 70 : drive === 'rest' ? 20 : 12;
+    const ahead = time ? 4 : drive === 'up' ? 12 : drive === 'rest' ? 64 : 72;
+    return {
+      start: Math.max(0, anchor - behind),
+      end: Math.min(count, anchor + visible + ahead + 9),
+    };
+  }
   const lead = Math.min(Math.max(12, 79 - visible), Math.max(12, Math.ceil(Math.abs(speed) * (2 * latency + 200) / 1000)));
   const anchor = (speed < 0 ? Math.ceil(first / 10) : Math.floor(first / 10)) * 10;
   return {

@@ -12,7 +12,7 @@ import { memo, startTransition, useCallback, useContext, useDeferredValue, useEf
 import { FlatList, Platform, Text, TVFocusGuideView, View, type LayoutChangeEvent, type PanResponderInstance, type ViewStyle } from 'react-native';
 import Animated, { runOnJS, scrollTo as scrollNative, useAnimatedReaction, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withSpring, type SharedValue } from 'react-native-reanimated';
 import { guideRowById, guideRowIndex, msg, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
-import { cellId, guideColumn, guideColumnMinute, guidePaints, guideScrollCommandReady, guideScrollLayoutReady, rebasedGuideLeft, leftFor, liveGuideLeft, openingGuideTop, openingLeft, minuteWidth, programmeOverlapping, programmeGap, gapId, railWidth, rowHeight, RULER, type GuidePaintWindow, type Zoom } from './geometry';
+import { cellId, guideColumn, guideColumnMinute, guidePaints, guideScrollCommandReady, guideScrollLayoutReady, rebasedGuideLeft, leftFor, liveGuideLeft, openingGuideTop, openingLeft, minuteWidth, programmeOverlapping, programmeGap, gapId, railWidth, rowHeight, RULER, type GuideDrive, type GuidePaintWindow, type Zoom } from './geometry';
 import type { GuideLook } from './look';
 import { guideTailPending, prependOffset } from './timeline';
 import { Press } from './parts';
@@ -82,7 +82,7 @@ export interface GridProps {
   onPress(channel: GuideChannel, programme: GuideProgramme): void;
   onWatch(channelId: string): void;
   onVisible(ids: string[]): void;
-  onViewport(rows: readonly GuideChannel[], first: number, visible: number): void;
+  onViewport(rows: readonly GuideChannel[], first: number, visible: number, drive?: GuideDrive): void;
   onTop?(): void;
   onGroups?(): void;
   nativeGroups?: { data: NativeGuideGroups; onPick(id: string): void };
