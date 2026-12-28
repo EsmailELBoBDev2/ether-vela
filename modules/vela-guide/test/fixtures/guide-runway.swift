@@ -29,8 +29,36 @@ struct GuideRunwayProbe {
         precondition(!waiting.mayPass(edge: nil, now: 2))
         precondition(waiting.mayPass(edge: nil, now: 2.61))
         televisionTravel()
+        televisionSelection()
         rowDeliveries()
         listingClock()
+    }
+
+    static func televisionSelection() {
+        let cursor = GuideLineupCursor(channel: "b", row: 1)
+        precondition(cursor.restoredRow(in: ["b": 2, "a": 1, "c": 0], count: 3) == 2)
+        precondition(cursor.restoredRow(in: ["a": 0, "c": 1], count: 2) == 1)
+        precondition(cursor.restoredRow(in: ["c": 0], count: 1) == 0)
+        precondition(cursor.restoredRow(in: [:], count: 0) == nil)
+        precondition(cursor.restoredRow(in: ["b": 0], count: 1) == 0)
+        let previous = ["a", "b", "c", "d"]
+        precondition(cursor.restoredRow(in: ["a": 2, "c": 0, "d": 1], count: 3, previousCount: previous.count) { previous[$0] } == 0)
+        precondition(cursor.restoredRow(in: ["d": 0, "x": 1], count: 2, previousCount: previous.count) { previous[$0] } == 0)
+
+        let announced = GuideItem(id: "episode-a", minute: 59.5, span: 0.5)
+        let adjacent = GuideItem(id: "episode-b", minute: 60, span: 30)
+        let items = GuideItems([announced, adjacent], minutes: 180)
+        precondition(items.accessibilityItem(announced: announced)?.id == announced.id,
+                     "A fractional programme at the visible edge activates its own ID")
+        let moved = GuideItem(id: announced.id, minute: 120, span: 30)
+        precondition(GuideItems([adjacent, moved], minutes: 180).accessibilityItem(announced: announced)?.minute == 120)
+        let replacement = GuideItem(id: "episode-c", minute: announced.minute, span: announced.span)
+        precondition(GuideItems([replacement, adjacent], minutes: 180).accessibilityItem(announced: announced) == nil,
+                     "A replacement at the old minute never receives the announcement's activation")
+        let gap = items[0]
+        precondition(gap.id.isEmpty && items.accessibilityItem(announced: gap)?.minute == 0)
+        let filled = GuideItem(id: "new", minute: 0, span: 59.5)
+        precondition(GuideItems([filled, announced], minutes: 180).accessibilityItem(announced: gap) == nil)
     }
 
     static func televisionTravel() {
@@ -95,6 +123,6 @@ struct GuideRunwayProbe {
         precondition(result?["detail"] as? String == "15 min left · Episode 1")
         precondition(result?["title"] as? String == "○ Programme")
         precondition(clock.touchFacts(["name": "Test", "loaded": true, "listed": true, "cells": [["at": 0, "span": 30]]])["watch"] as? String == "Watch Test")
-        precondition(GuideListingClock.accessibilityLabel(channel: "Test", name: "Programme", start: "6:00", legacy: "") == "Test. Programme. 6:00")
+        precondition(GuideListingClock.accessibilityLabel(channel: "Test", name: "Programme", start: "6:00", end: "7:00", legacy: "") == "Test. Programme. 6:00. 7:00")
     }
 }

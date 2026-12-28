@@ -100,9 +100,9 @@ private struct Cell {
 
 final class ProgrammeElement: UIAccessibilityElement {
     var focus: (() -> Void)?
-    var press: (() -> Void)?
+    var press: (() -> Bool)?
     override func accessibilityElementDidBecomeFocused() { super.accessibilityElementDidBecomeFocused(); focus?() }
-    override func accessibilityActivate() -> Bool { press?(); return true }
+    override func accessibilityActivate() -> Bool { press?() ?? false }
 }
 
 /** One passive view per recycled row. Bitmaps are prepared away from the UI thread. */
@@ -110,7 +110,9 @@ final class VelaGuideRowView: ExpoView {
     let onFocusProgramme = EventDispatcher()
     let onPressProgramme = EventDispatcher()
     private let picture = CALayer(), ring = CALayer()
-    private let lifted = CALayer(), liftedText = CALayer()
+    private let lifted = CALayer(), liftedFill = CALayer(), liftedText = CALayer()
+    private let focusShadow = CALayer()
+    var focusFill = UIColor.white.withAlphaComponent(0.055).cgColor
     private var labels: [(cell: Cell, clip: CALayer, text: CALayer)] = []
     private var labelPool: [(clip: CALayer, text: CALayer)] = []
     private var cells: [Cell] = []
@@ -134,7 +136,13 @@ final class VelaGuideRowView: ExpoView {
         layer.addSublayer(picture)
         ring.backgroundColor = UIColor.clear.cgColor
         ring.borderWidth = 2
+        layer.addSublayer(focusShadow)
+        focusShadow.shadowColor = UIColor.black.cgColor
+        focusShadow.shadowOpacity = 0.3
+        focusShadow.shadowRadius = 2
+        focusShadow.shadowOffset = .zero
         layer.addSublayer(lifted)
+        lifted.addSublayer(liftedFill)
         lifted.addSublayer(liftedText)
         lifted.masksToBounds = true
         layer.addSublayer(ring)
@@ -177,7 +185,7 @@ final class VelaGuideRowView: ExpoView {
             let safe = viewport.insetBy(dx: min(6, viewport.width / 4), dy: 3)
             let rect = cell.rect.intersection(safe)
             guard !rect.isNull, rect.width > 0, rect.height > 0 else {
-                ring.isHidden = true; lifted.isHidden = true; CATransaction.commit(); return
+                ring.isHidden = true; lifted.isHidden = true; focusShadow.isHidden = true; CATransaction.commit(); return
             }
             let scale: CGFloat = UIAccessibility.isReduceMotionEnabled ? 1 : 1.045
             let sx = min(scale, safe.width / rect.width), sy = min(scale, safe.height / rect.height)
@@ -191,11 +199,14 @@ final class VelaGuideRowView: ExpoView {
             let position = CGPoint(x: rect.minX + anchor.x * rect.width, y: rect.minY + anchor.y * rect.height)
             ring.anchorPoint = anchor; lifted.anchorPoint = anchor
             ring.bounds = CGRect(origin: .zero, size: rect.size); ring.position = position; ring.cornerRadius = radius; ring.isHidden = false
-            ring.backgroundColor = UIColor.white.withAlphaComponent(0.055).cgColor
-            ring.shadowColor = UIColor.black.cgColor; ring.shadowOpacity = 0.3
-            ring.shadowRadius = 2; ring.shadowOffset = .zero
-            ring.shadowPath = UIBezierPath(roundedRect: ring.bounds, cornerRadius: radius).cgPath
+            focusShadow.anchorPoint = anchor
+            focusShadow.bounds = ring.bounds
+            focusShadow.position = position
+            focusShadow.shadowPath = UIBezierPath(roundedRect: ring.bounds, cornerRadius: radius).cgPath
+            focusShadow.isHidden = false
             lifted.bounds = CGRect(origin: .zero, size: rect.size); lifted.position = position; lifted.cornerRadius = radius
+            liftedFill.frame = lifted.bounds
+            liftedFill.backgroundColor = focusFill
             lifted.contents = picture.contents
             lifted.contentsRect = CGRect(x: rect.minX / max(1, picture.bounds.width), y: rect.minY / max(1, picture.bounds.height), width: rect.width / max(1, picture.bounds.width), height: rect.height / max(1, picture.bounds.height))
             lifted.isHidden = picture.contents == nil
@@ -204,7 +215,7 @@ final class VelaGuideRowView: ExpoView {
                 liftedText.frame = CGRect(x: 12, y: cell.rect.minY - rect.minY, width: entry.text.bounds.width, height: entry.text.bounds.height)
                 liftedText.contentsScale = entry.text.contentsScale
             } else { liftedText.contents = nil }
-            for surface in [ring, lifted] {
+            for surface in [ring, lifted, focusShadow] {
                 let transform = CATransform3DMakeScale(sx, sy, 1)
                 if !changed && !CATransform3DEqualToTransform(surface.transform, transform) {
                     surface.removeAnimation(forKey: "focusLift")
@@ -216,7 +227,7 @@ final class VelaGuideRowView: ExpoView {
                     spring.duration = spring.settlingDuration; surface.add(spring, forKey: "focusLift")
                 }
             }
-        } else { ring.isHidden = true; lifted.isHidden = true; liftedText.contents = nil }
+        } else { ring.isHidden = true; lifted.isHidden = true; focusShadow.isHidden = true; liftedText.contents = nil }
         CATransaction.commit()
         guard !accessibilityElementsHidden else { return }
         for case let element as ProgrammeElement in accessibilityElements ?? [] {
@@ -231,7 +242,11 @@ final class VelaGuideRowView: ExpoView {
             element.accessibilityIdentifier = cell.id; element.accessibilityLabel = cell.label
             element.accessibilityFrameInContainerSpace = cell.rect; element.accessibilityTraits = cell.id == selected ? [.button, .selected] : .button
             element.focus = { [weak self] in self?.onFocusProgramme(["id": cell.id]) }
-            element.press = { [weak self] in self?.onPressProgramme(["id": cell.id]) }
+            element.press = { [weak self] in
+                guard let self else { return false }
+                self.onPressProgramme(["id": cell.id])
+                return true
+            }
             return element
         }
     }
@@ -333,7 +348,7 @@ final class VelaGuideRowView: ExpoView {
                     let (cell, texture, size) = entry
                     if index == self.labelPool.count {
                         let clip = CALayer(), text = CALayer()
-                        clip.addSublayer(text); self.layer.insertSublayer(clip, below: self.lifted)
+                        clip.addSublayer(text); self.layer.insertSublayer(clip, below: self.focusShadow)
                         self.labelPool.append((clip, text))
                     }
                     let (clip, text) = self.labelPool[index]
