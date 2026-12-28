@@ -273,7 +273,8 @@ class OpeningLineup {
   }
 }
 
-type LineupEntry = { at: number; value: Promise<Channel[]>; last?: Channel[]; opening?: OpeningLineup; read?: object; dirty?: boolean };
+type LineupEntry = { at: number; value: Promise<Channel[]>; last?: Channel[]; opening?: OpeningLineup; read?: object;
+  dirty?: boolean; refreshing?: boolean };
 
 /** Keep only a small screenful of channel metadata around a previously focused row. */
 export function guideOpeningRows(scope: string, anchor: string, group?: string): Channel[] | undefined {
@@ -287,19 +288,23 @@ export function guideOpeningRows(scope: string, anchor: string, group?: string):
   const start = Math.max(0, Math.min(position - 8, rows.length - 30));
   return rows.length ? rows.slice(start, start + 30) : undefined;
 }
-function channelMetadata(api: GuideApi, scope: GuideScope, now: number, read?: object): Promise<Channel[]> {
+function channelMetadata(api: GuideApi, scope: GuideScope, now: number, read?: object, refreshing = false): Promise<Channel[]> {
   const hit = scope.lineup;
+  // The visible window can use the last verified ordering while the background
+  // refresh reads every page. Explicit revalidation still waits for its own read.
+  if (!read && hit?.refreshing && hit.last) return Promise.resolve(hit.last);
   if (hit && !hit.dirty && (!read || hit.read === read)) return hit.value;
   // Ether revalidates each page with If-None-Match. An unchanged list keeps its
   // identity, and a transient revalidation failure cannot erase a usable lineup.
   const opening = hit?.last ? undefined : new OpeningLineup();
-  const entry: LineupEntry = { at: now, last: hit?.last, read, value: Promise.resolve([]), opening };
+  const entry: LineupEntry = { at: now, last: hit?.last, read, value: Promise.resolve([]), opening, refreshing };
   entry.value = readLineup(api, channels => {
     guideModelTrace('first lineup page', channels.length);
     opening?.update(channels);
   }, opening ? channels => opening.update(channels) : undefined).then(channels => {
     guideModelTrace('whole lineup', channels.length);
     entry.opening = undefined;
+    entry.refreshing = undefined;
     const previous = hit?.last;
     entry.last = previous?.length === channels.length && channels.every((channel, index) => channel === previous[index]) ? previous : channels;
     return entry.last;
@@ -322,7 +327,7 @@ export async function refreshGuideLineup(api: GuideApi, scope: string, clock: ()
   const previous = retained.lineup?.last;
   if (!previous) return false;
   const current = await guideRetry(scope).run(api, clock,
-    guarded => channelMetadata(guarded, retained, clock(), {}), schedule);
+    guarded => channelMetadata(guarded, retained, clock(), {}, true), schedule);
   return current !== previous && guideScopes.get(scope) === retained && retained.lineup?.last === current;
 }
 
