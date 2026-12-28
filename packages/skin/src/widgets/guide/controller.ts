@@ -24,6 +24,8 @@ export interface LiveView {
   load: 'idle' | 'loading' | 'failed' | 'ready';
   guide: GuideModel | null;
   day: number;
+  /** The selected day couldn't be read, so the guide still shows other days. */
+  dayFailed?: boolean;
   /** The minute clock, locale-formatted (env.clock). */
   clock: string;
   tile: TileView;
@@ -42,7 +44,7 @@ export interface LiveView {
 export function sameGuideChrome(before: LiveView, after: LiveView, nativeClock = false): boolean {
   const old = before.guide, next = after.guide;
   const a = before.tile, b = after.tile;
-  return before.load === after.load && before.day === after.day && (nativeClock || before.clock === after.clock)
+  return before.load === after.load && before.day === after.day && before.dayFailed === after.dayFailed && (nativeClock || before.clock === after.clock)
     && before.tunedId === after.tunedId && before.rememberedId === after.rememberedId && before.zapping === after.zapping
     && a.state === b.state && a.channelId === b.channelId && a.presented === b.presented
     && a.fullscreen === b.fullscreen && a.muted === b.muted && a.viewerMuted === b.viewerMuted
@@ -175,6 +177,7 @@ export class LiveController {
   private transportReads = 0;
   private readonly transportQueue: (() => void)[] = [];
   private readonly refusedDays = new Set<number>();
+  private failedDay: number | undefined;
   private readonly completed = new Map<number, { key: string; read?: object }>();
   private rowMotion: { first: number; at: number; speed: number } | undefined;
   private rowRestTimer: ReturnType<typeof setTimeout> | undefined;
@@ -389,7 +392,10 @@ export class LiveController {
       this.guideLookahead = undefined;
       this.firstDay = this.lastDay = next;
     }
-    if (next !== this.day) this.refusedDays.delete(next);
+    if (next !== this.day) {
+      this.refusedDays.delete(next);
+      this.failedDay = undefined;
+    }
     this.day = next;
     this.firstDay = Math.min(this.firstDay, next);
     this.lastDay = Math.max(this.lastDay, next);
@@ -736,7 +742,8 @@ export class LiveController {
   retry(): void {
     if (this.backoff.remaining(this.timing.now())) { this.armRetry(); return; }
     this.refusedDays.delete(this.day);
-    this.load = 'loading';
+    this.failedDay = undefined;
+    if (!this.guide) this.load = 'loading';
     this.fetch();
     this.emit();
   }
@@ -1471,7 +1478,7 @@ export class LiveController {
         this.openingTuneOrder = undefined;
         this.updateTile();
       }
-    }
+    } else if (readingGuide && !retryDelay && !this.blocks.has(this.day)) this.failedDay = this.day;
     this.emit();
   }
 
@@ -1520,6 +1527,7 @@ export class LiveController {
       load: this.load,
       guide: this.guide,
       day: this.day,
+      dayFailed: this.failedDay === this.day && !this.blocks.has(this.day),
       clock: this.now ? time(this.now) : '',
       tile,
       tunedId: dialled || tile.channelId,

@@ -30,6 +30,7 @@ import { useGuideLook, type GuideLook } from './look';
 import { NowList } from './now-list';
 import { GuideStatus } from './status';
 import { tenFootUnit, tvInterfaceMultiplier } from '../../tv-pixel-scale';
+import { guideDayStart } from './timeline';
 import { focusShellNavigation, useGuideTopRequest } from './top';
 import { notePress } from '../../escape';
 import { phonePreviewHeight } from './phone-layout';
@@ -218,7 +219,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const tabOn = model.guides.some(g => g.id === tab) ? tab : '';
   // A hand-off shows its channel whatever the filter, on its own day.
   const handOff = focus && focus.channelId ? focus : undefined;
-  const handOffOffset = handOff && handOff.minute >= 0 ? model.dayStarts?.[view.day] ?? (model.day === view.day ? 0 : undefined) : 0;
+  const handOffOffset = handOff && handOff.minute >= 0 ? guideDayStart(model, view.day) : 0;
   const gridKey = useRef('');
   if (handOff) gridKey.current = `${handOff.channelId}|${handOff.minute}`;
   // A remembered filter that matches nothing (no favourites left, a named Guide that is gone)
@@ -423,6 +424,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   // Keep the selection and return place in GuidePage, while freeing the native
   // lineup, artwork and drawable layers for the full-screen decoder.
   if (Surface?.releaseDuringPlayback && tile.fullscreen) return null;
+  if (handOffOffset === undefined && view.dayFailed) return <GuideStatus look={look} sectionEntry={active}
+    text={msg('ui.theGuideCouldnTBeLoadedCheckYourConnection')} onRetry={() => controller.retry()} />;
   if (handOffOffset === undefined) return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} sectionEntry={active} busy />;
 
   const tileVisible = !landscape && tile.state !== 'off' && guideRowIndex(rows, tile.channelId) >= 0;

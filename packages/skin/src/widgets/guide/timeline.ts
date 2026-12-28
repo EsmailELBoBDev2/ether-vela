@@ -45,6 +45,14 @@ function timelineCell(programme: GuideProgramme, offset: number): GuideProgramme
   return value;
 }
 
+/**
+ * Where a day starts on the timeline, or undefined until it's part of it. The selected day can still be loading
+ * while another day's listings are shown, so the selection alone doesn't make minute 0 its start.
+ */
+export function guideDayStart(model: Pick<GuideModel, 'day' | 'dayStarts'>, day: number): number | undefined {
+  return model.dayStarts ? model.dayStarts[day] : model.day === day ? 0 : undefined;
+}
+
 /** Local-day blocks can land independently. Position each one by its absolute origin. */
 export function timeline(blocks: ReadonlyMap<number, GuideModel>, selected: number, pending?: PendingGuideDay,
   previous?: PendingGuideDay): GuideModel & { dayStarts: Record<number, number> } {
