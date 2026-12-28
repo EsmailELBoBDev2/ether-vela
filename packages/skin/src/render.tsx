@@ -440,7 +440,7 @@ function SkinNodeView({ node, ctx: given, route, hero, changed, artwork }: { nod
   if (__DEV__) (globalThis as { __velaRenderProbe?: (node: RNode, ctx: Ctx) => void }).__velaRenderProbe?.(node, ctx);
   // A row's arrows read its pager: they, and nothing else, redraw when the row reports its ends.
   usePager(readsPager(node) ? ctx.row?.id : undefined);
-  const { env, doc, nativeGridIntent } = useHost();
+  const { env, doc, nativeGridIntent, nativeCollections } = useHost();
   const loadingLibraryNav = useContext(LoadingLibraryNav);
   const hiddenLibraryNav = useContext(HiddenLibraryNav);
   const surfaceSlots = useContext(SurfaceSlots);
@@ -491,8 +491,8 @@ function SkinNodeView({ node, ctx: given, route, hero, changed, artwork }: { nod
     const seasonEpisodes = node.over === 'detail.episodes' && env.detail?.title[0]?.kind === 'season';
     const repeat = !node.items && (seasonEpisodes || lazyRepeats()) ? LAZY_REPEATS[node.over] : undefined;
     const homeShelf = env.route === 'home' && (node.over === 'home.rows' || node.over === 'row.items');
-    // Kepler can scroll its native view while a key is held without waiting for a focus target.
-    const clampToDrawnShelves = homeShelf && (Platform.OS as string) === 'kepler';
+    // Some native scrollers move during a held key before the next focus target mounts.
+    const clampToDrawnShelves = homeShelf && nativeCollections?.clampHomeScroll === true;
     const lazy = repeat && {
       ...repeat,
       viewportOnly: homeShelf && liteRender() && !clampToDrawnShelves,

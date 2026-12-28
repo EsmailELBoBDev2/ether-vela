@@ -140,6 +140,7 @@ export interface NativeCollectionProps extends ViewProps {
 export interface NativeCollections {
   NativeRows: ComponentType<NativeCollectionProps>;
   NativeGrid: ComponentType<NativeCollectionProps>;
+  clampHomeScroll?: true;
 }
 
 export function collectionPageBounds(total: number, first: number, end: number, size = 24) {
