@@ -525,6 +525,43 @@ test('held time navigation publishes nearby listings before requesting the dista
   }
 });
 
+test('Android TV can load Right runway while the opening lineup still has pages outstanding', async () => {
+  const time = clock();
+  const channels = Array.from({ length: 100 }, (_, i) => ({
+    id: String(i), name: `Channel ${i}`, number: String(i + 1), kind: 'tv' as const, artwork: [], favorite: false,
+  }));
+  let finish!: () => void;
+  const remaining = new Promise<void>(resolve => { finish = resolve; });
+  const controller = new LiveController({
+    nativeTvGuide: true, timing: time.timing, scope: 'native-tv-pending-lineup',
+    memory: { get: () => null, set: () => {} }, openWatch: () => {},
+    source: {
+      channels: async () => { throw new Error('Expected bulk lineup'); },
+      guideLineup: async first => {
+        first?.(channels.slice(0, 40));
+        await remaining;
+        return channels;
+      },
+      guide: async q => ({ from: q.from, until: q.until, items: [], continuation: 'exhausted' }),
+      tune: async () => { throw new Error('Unexpected preview'); }, stop: async () => {},
+    },
+  });
+  const close = controller.open('guide', false);
+  try {
+    await time.advance(200);
+    const initial = controller.view().guide!;
+    expect(initial.partialLineup).toBe(true);
+    expect(coversRange(initial.loadedRanges!, 1080, 1260)).toBe(false);
+    const runway = controller.tvGuideRunways().at(-1)!;
+    expect(runway.channels).toHaveLength(9);
+    expect(coversRange(runway.loadedRanges!, 1080, 1260)).toBe(true);
+    finish();
+    await time.settle();
+    await time.advance(500);
+    expect(controller.view().guide!.channels).toHaveLength(100);
+  } finally { finish(); close(); controller.dispose(); }
+});
+
 function listingsHarness(at: string, count: number, delay: (from: string) => number, emptyAfter = Infinity, lineupPage = count) {
   const time = clock(Date.parse(at));
   const channels = Array.from({ length: count }, (_, i) => ({
@@ -900,4 +937,73 @@ test('returning to the guide refreshes changed lineup metadata without polling o
     await time.advance(1000);
     expect(lineupReads).toBe(2);
   } finally { close(); controller.dispose(); }
+});
+
+test('Android TV sends its opening runway before requesting a second lineup page', async () => {
+  const timing = clock();
+  const calls: string[] = [];
+  const early = Array.from({ length: 60 }, (_, at) => ({
+    id: String(at), name: String(at), number: String(at), kind: 'tv' as const, favorite: false, artwork: [],
+  }));
+  const windows: import('@vela/protocol/types').GuideWindowRequest[] = [];
+  let release!: () => void;
+  const firstAnswer = new Promise<void>(resolve => { release = resolve; });
+  const controller = new LiveController({
+    timing: timing.timing, nativeTvGuide: true, scope: `guide-tv-first-${++sequence}`,
+    memory: { get: () => '12', set: () => {} }, openWatch: () => {},
+    source: {
+      channels: async cursor => {
+        calls.push(cursor ? 'second page' : 'first page');
+        if (cursor) return { items: [], continuation: 'exhausted' };
+        return { items: early, nextCursor: 'next', continuation: 'more' };
+      },
+      guideWindowCapacity: () => ({ maxChannels: 64, maxWindowMinutes: 1560 }),
+      guideWindow: async query => {
+        calls.push('window');
+        windows.push(query);
+        if (windows.length === 1) await firstAnswer;
+        return { ...query, revision: 'runway', validUntil: new Date(timing.timing.now() + MINUTE).toISOString(),
+          channels: query.channelIds.map(channelId => ({ channelId, state: 'ready', programmes: [] })) };
+      },
+      guide: async query => ({ ...query, items: [], continuation: 'exhausted' }),
+      tune: async () => { throw new Error('Unexpected tune'); }, stop: async () => {},
+    },
+  });
+  const close = controller.open('guide', false);
+  try {
+    await timing.settle();
+    expect(calls).toEqual(['first page', 'window']);
+    const opening = controller.view().guide!;
+    expect(opening.partialLineup).toBe(true);
+    expect(opening.channels.some(row => row.id === '12')).toBe(true);
+    expect(opening.loadedRanges).toEqual([]);
+    release();
+    await timing.settle();
+    expect(calls).toContain('second page');
+    const [firstWindow] = windows;
+    const now = timing.timing.now();
+    expect(firstWindow?.channelIds).toEqual(early.slice(7, 20).map(row => row.id));
+    expect(Date.parse(firstWindow!.from)).toBe(now - 120 * MINUTE);
+    expect(Date.parse(firstWindow!.until)).toBe(now + 1440 * MINUTE);
+
+    const rows = guideClockRows(controller.view().guide!);
+    const count = windows.length;
+    controller.setTvGuideViewport(rows, 11, 16, now + 719 * MINUTE, 'right');
+    await timing.settle();
+    expect(windows).toHaveLength(count);
+    controller.setTvGuideViewport(rows, 11, 16, now + 720 * MINUTE, 'right');
+    await timing.settle();
+    expect(Date.parse(windows.at(-1)!.until)).toBe(now + 2160 * MINUTE);
+    controller.setTvGuideViewport(rows, 11, 16, now, 'left');
+    await timing.settle();
+    expect(Date.parse(windows.at(-1)!.from)).toBe(now - 1440 * MINUTE);
+    const beforeDown = windows.length;
+    controller.setTvGuideViewport(rows, 31, 36, now, 'down');
+    await timing.settle();
+    expect(windows).toHaveLength(beforeDown);
+    controller.setTvGuideViewport(rows, 35, 40, now, 'down', true);
+    await timing.settle();
+    expect(windows).toHaveLength(beforeDown + 1);
+    expect(windows.at(-1)?.channelIds).toEqual(early.slice(31, 44).map(row => row.id));
+  } finally { release(); close(); controller.dispose(); }
 });

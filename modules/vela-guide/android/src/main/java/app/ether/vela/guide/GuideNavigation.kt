@@ -81,6 +81,21 @@ internal fun guideTimeStep(intervals: GuideIntervals<*>?, minute: Double, direct
 
 internal data class GuideTimeRange(val from: Double, val to: Double)
 
+/** Union confirmed windows in the coordinates of the incoming row. */
+internal fun mergeGuideCoverage(previous: List<GuideTimeRange>, current: List<GuideTimeRange>, offset: Double): List<GuideTimeRange> {
+  if (previous.isEmpty()) return current
+  if (offset == 0.0 && current.isEmpty()) return previous
+  val merged = mutableListOf<GuideTimeRange>()
+  val ranges = (previous.map { GuideTimeRange(it.from + offset, it.to + offset) } + current).sortedBy { it.from }
+  for (range in ranges) {
+    val last = merged.lastOrNull()
+    if (last != null && range.from <= last.to + 0.01) {
+      if (range.to > last.to) merged[merged.lastIndex] = last.copy(to = range.to)
+    } else merged.add(range)
+  }
+  return merged
+}
+
 internal fun guideTimeAvailable(minute: Double, total: Double, ranges: List<GuideTimeRange>?): Boolean =
   minute >= 0 && minute < total && (ranges == null || ranges.any { minute >= it.from && minute < it.to })
 
@@ -164,11 +179,19 @@ internal class GuideRunwayGate {
   }
 }
 
-internal fun guideRunwayStep(speed: Double, runway: Double, seconds: Double, waiting: Boolean): Double {
-  // Brake at a constant rate as the viewport approaches the remaining coverage.
-  val approachSpeed = sqrt(2 * 480.0 * runway)
-  return if (waiting) minOf(speed * seconds, approachSpeed * seconds, runway)
-    else minOf(speed, maxOf(30.0, approachSpeed)) * seconds
+/** Ease into a continuous crawl when the server runs out of confirmed time. */
+internal class GuideHorizontalTravel {
+  private var speed: Double? = null
+
+  fun reset() { speed = null }
+
+  fun step(requested: Double, runway: Double, seconds: Double): Double {
+    val target = minOf(requested, maxOf(30.0, sqrt(2 * 480.0 * runway)))
+    val previous = speed ?: requested
+    val next = target + (previous - target) * exp(-12 * seconds)
+    speed = next
+    return next * seconds
+  }
 }
 
 internal fun bandOffset(position: Double, size: Double, offset: Double, viewport: Double, total: Double): Double {

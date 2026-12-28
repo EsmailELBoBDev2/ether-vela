@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from 'bun:test';
-import { dropGuideScopes, guideOpeningRows, loadGuide, refreshGuideLineup } from '../src/live/guide';
+import { dropGuideScopes, guideOpeningRows, loadGuide, loadGuideRunway, refreshGuideLineup, type GuideRunwayModel } from '../src/live/guide';
 import { Auth, initialAuth } from '../src/store/auth';
 import { Session } from '../src/store/session';
 import { StateBox } from '../src/store/state';
@@ -303,4 +303,50 @@ test('a dropped scope is not restored by a pending 15,000-channel reply', async 
   complete(makeChannels(15_000));
   expect(guideClockRows(await pending)).toHaveLength(15_000);
   expect(guideOpeningRows(scope, 'c1')).toBeUndefined();
+});
+
+
+test('TV paints the near bulk window while a limited server completes the rest of its runway', async () => {
+  const rows = makeChannels(2);
+  const source = api(rows);
+  const hour = 3_600_000;
+  const from = NOW - hour, until = NOW + 5 * hour;
+  const requested: GuideWindowRequest[] = [];
+  let release!: () => void, publish!: (model: GuideRunwayModel) => void;
+  const tail = new Promise<void>(resolve => { release = resolve; });
+  const visible = new Promise<GuideRunwayModel>(resolve => { publish = resolve; });
+  const whole = loadGuideRunway({
+    ...source, guideWindowCapacity: () => ({ maxChannels: 2, maxWindowMinutes: 180 }),
+    guideWindow: async query => {
+      requested.push(query);
+      if (Date.parse(query.from) !== from) await tail;
+      return source.guideWindow(query);
+    },
+  }, 'tv-limited-runway', NOW, 0, { channels: rows, from, until }, { clock: () => NOW, onVisible: publish });
+  try {
+    const early = await visible;
+    expect(early.channels.map(row => row.listingsLoaded)).toEqual([true, true]);
+    expect(early.loadedRanges!.map(range => [early.startsAt! + range.from * 60000, early.startsAt! + range.to * 60000]))
+      .toEqual([[from, from + 3 * hour]]);
+    expect(requested.map(query => Date.parse(query.from))).toEqual([from, from + 3 * hour]);
+    release();
+    const model = await whole;
+    expect(model.loadedRanges!.map(range => [model.startsAt! + range.from * 60000, model.startsAt! + range.to * 60000]))
+      .toEqual([[from, until]]);
+  } finally { release(); }
+});
+
+test('a saved TV opening frame still follows the complete lineup without viewport input', async () => {
+  const rows = makeChannels(80);
+  let complete!: (lineup: Channel[]) => void;
+  const whole = new Promise<Channel[]>(resolve => { complete = resolve; });
+  let notified = 0;
+  const opening = await loadGuide({ ...api(rows), guideLineup: async () => whole },
+    0, NOW, 'tv-cached-opening-completion', undefined, undefined, ['c12'], { from: 600, to: 780 },
+    { opening: ['c12'], openingRows: rows.slice(0, 30), clock: () => NOW, onLineupReady: () => { notified++; } });
+  expect(opening.partialLineup).toBe(true);
+  expect(notified).toBe(0);
+  complete(rows);
+  await Bun.sleep(0);
+  expect(notified).toBe(1);
 });

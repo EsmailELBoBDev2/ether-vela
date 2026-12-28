@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { guideRowIndex, keepGuideRows, setGuideRowsBasis, type GuideChannel } from '@vela/core';
-import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, guideRowDelivery, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, tvGuideDrawingWindow } from '../src/widgets/guide/native-data';
+import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, compatibleNativeGuideListings, guideRowDelivery, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, tvGuideDrawingWindow } from '../src/widgets/guide/native-data';
 import type { GuideLook } from '../src/widgets/guide/look';
 import { logoIdentity } from '../src/widgets/guide/logo';
 import { guideReadRows } from '../src/widgets/guide/geometry';
@@ -318,6 +318,16 @@ test('TV paints three-hour buckets with a six-hour runway and one-hour reversal 
   expect(androidTVGuideDrawingWindow({ ...window, drive: 'left' }, 1440)).toEqual({ from: 0, to: 720 });
   expect(androidTVGuideDrawingWindow({ from: 1300, to: 1430, drive: 'right' }, 1440)).toEqual({ from: 1080, to: 1440 });
   expect(androidTVGuideDrawingWindow({ ...window, drive: 'rest' }, 1440)).toEqual({ from: 360, to: 720 });
+});
+
+test('Android TV can paint an extended day before the guide chrome updates', () => {
+  const rendered = { startsAt: 100, minutes: 1440, day: 0 };
+  const extended = { ...rendered, minutes: 2880 };
+  expect(compatibleNativeGuideListings(rendered, extended, true)).toBe(extended);
+  expect(compatibleNativeGuideListings(rendered, extended, false)).toBeNull();
+  expect(compatibleNativeGuideListings(extended, rendered, true)).toBeNull();
+  expect(compatibleNativeGuideListings(rendered, { ...extended, startsAt: 0 }, true)).toBeNull();
+  expect(compatibleNativeGuideListings(rendered, { ...extended, day: 1 }, true)).toBeNull();
 });
 
 test('Android touch paints both directions from a standing or moved viewport', () => {

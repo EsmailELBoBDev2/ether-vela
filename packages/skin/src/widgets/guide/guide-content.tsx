@@ -323,11 +323,14 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     select(channel, programme);
     const guide = controller.view().guide;
     const listed = guide && guideRowById(guideClockRows(guide), channel.id)?.programmes.find(p => p.id === programme.id);
-    const current = listed && guideClockProgramme(listed, guideClockEpoch(guide));
+    const epoch = guideClockEpoch(guide);
+    const fromTvRunway = Surface?.selfDrawn && !Surface.touch && !Surface.web;
+    const current = listed ? guideClockProgramme(listed, epoch)
+      : fromTvRunway ? guideClockProgramme(programme, epoch ?? Date.now()) : undefined;
     const action = programmeSelection(current?.airing ?? false, current?.replay ?? programme.replay);
     if (action === 'watch') watch(channel.id, programme.id);
     else if (action === 'replay') replay(channel.id, programme.id, 'catchUp');
-  }, [controller, select, watch, replay]);
+  }, [controller, select, watch, replay, Surface]);
   const archive = controller.catchUpOffer.archive;
   useEffect(() => {
     controller.setRetainedChannels([selected.channel, handOff?.channelId ?? "", view.tunedId]);
@@ -383,7 +386,9 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     height: phone ? (previewHeight || PHONE_PREVIEW_HEIGHT) - previewReserve.value
       : landscape ? undefined : headerHeight,
   }));
-  const landingId = handOff?.channelId || view.tunedId || rows[0]?.id || '';
+  const rememberedOpening = Surface?.selfDrawn && !Surface.touch && !Surface.web && model.partialLineup
+    ? guideRowById(rows, view.rememberedId)?.id : undefined;
+  const landingId = handOff?.channelId || view.tunedId || rememberedOpening || rows[0]?.id || '';
   const landing = {
     minute: handOff && handOff.minute >= 0 ? handOff.minute + (handOffOffset ?? 0) : model.nowMinute >= 0 ? model.nowMinute : model.landing,
     channelId: landingId,
