@@ -375,25 +375,30 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     }
     if (e.action === 'groups') { p.onGroups?.(); return; }
     if (e.action === 'top') { topRef.current(); return; }
-    const gridChannel = p.rows[rowIndex.current.get(e.channel) ?? -1];
-    const guide = directListings ? p.liveView().guide : null;
-    const channel = guide && guide.startsAt === p.model.startsAt && (!touch || guide.minutes === p.model.minutes)
+    const webActivation = web && (e.press || e.action === 'watch' || e.action === 'details');
+    const guide = directListings || webActivation ? p.liveView().guide : null;
+    const gridChannel = webActivation ? undefined : p.rows[rowIndex.current.get(e.channel) ?? -1];
+    const channel = guide && (webActivation || guide.startsAt === p.model.startsAt && (!touch || guide.minutes === p.model.minutes))
       ? guideRowById(guideClockRows(guide), e.channel) ?? gridChannel : gridChannel;
     if (!channel) return;
-    if (e.action === 'watch') { p.onWatch(channel.id, e.id); return; }
+    if (e.action === 'watch' && (!web || !e.id)) { p.onWatch(channel.id, e.id); return; }
+    // A stale web hit must have no effects, including changing the preview selection.
+    const exactProgramme = webActivation && e.id ? channel.programmes.find(p => p.id === e.id) : undefined;
+    if (webActivation && e.id && !exactProgramme) return;
     const delta = e.startsAt !== undefined && p.model.startsAt !== undefined ? (e.startsAt - p.model.startsAt) / 60000 : 0;
     time.current = e.minute + delta;
     if (e.startsAt !== undefined) origin.current = p.model.startsAt;
     nativeChannel.current = channel.id;
     p.onPreviewFocus(channel.id);
-    const programme = (e.id ? channel.programmes.find(p => p.id === e.id) : programmeOverlapping(channel, time.current)) ?? null;
+    const programme = (webActivation ? exactProgramme
+      : e.id ? channel.programmes.find(p => p.id === e.id) : programmeOverlapping(channel, time.current)) ?? null;
     if (e.id && !programme) return;
     if (!touch && e.focused !== false) navigation?.focused('guide-native-grid');
     pendingSelection.current = { channel, programme };
     if (e.press || e.action === 'details') flushSelection();
     else { clearTimeout(selectionTimer.current); selectionTimer.current = setTimeout(flushSelection, 250); }
-    if (e.press) { if (programme) p.onPress(channel, programme); else if (!touch) p.onWatch(channel.id); }
-  }, [navigation, flushSelection, directListings, touch]);
+    if (e.press) { if (programme) p.onPress(channel, programme); else if (!touch && !web) p.onWatch(channel.id); }
+  }, [navigation, flushSelection, directListings, touch, web]);
   const onExit = useCallback(({ nativeEvent: e }: Parameters<NativeGuideProps['onExit']>[0]) => {
     flushSelection();
     if (e.escape) { navigation?.escape(); return; }

@@ -244,6 +244,7 @@ export class Session {
     }
     this.signingIn = undefined;
     this.negotiation = undefined;
+    this.clearCapabilities();
     for (const listener of [...this.resetListeners]) listener('session');
   }
 
@@ -268,12 +269,17 @@ export class Session {
     this.signingIn = undefined;
     this.validation = undefined;
     this.negotiation = undefined;
+    this.clearCapabilities();
+    for (const listener of [...this.resetListeners]) listener('server', refused);
+  }
+
+  private clearCapabilities(): void {
     this.features = undefined;
+    this.featuresRead = undefined;
     this.ownerRevision = undefined;
     this.ownerRead = undefined;
     this.publishOwnerFeatures?.(ownerFeatures());
     this.searchCapabilities = undefined;
-    for (const listener of [...this.resetListeners]) listener('server', refused);
   }
 
   /** The connection for one record. A record whose address changed gets a new connection. */

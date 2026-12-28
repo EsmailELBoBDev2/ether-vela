@@ -133,3 +133,55 @@ test('a declaration waiting on media capabilities stops when the viewer changes'
   await expect(pending).rejects.toThrow('Session changed during negotiation');
   expect(declared).toBe(0);
 });
+
+test('late Live TV features cannot declare the outgoing server under the new session epoch', async () => {
+  let finish!: (value: { liveTV: { available: boolean } }) => void;
+  let readStarted!: () => void;
+  const started = new Promise<void>(resolve => { readStarted = resolve; });
+  const features = new Promise<{ liveTV: { available: boolean } }>(resolve => { finish = resolve; });
+  const adapter = {
+    channels() {}, guide() {}, declareClient() {},
+    viewerLiveFeatures() { readStarted(); return features; },
+  };
+  const connection = { record: { id: 'old-server' }, adapter, images: async () => ({}) };
+  let declarations = 0;
+  const session = new Session({
+    secrets: new MemoryStore(), device: { name: 'Desktop', platform: 'windows' }, appVersion: '1', artWidth: 1920,
+    media: { containers: ['mp4'], videoCodecs: ['h264'], audioCodecs: ['aac'], subtitleFormats: ['webvtt'], hls: false, mse: true },
+  });
+  session.ready = async () => connection as never;
+  session.tokens = async () => null;
+  session.negotiate = async () => { declarations++; };
+  const state = new StateBox({ live: initialLive } as VelaState);
+  const live = new Live(state, session, {} as Playback);
+  const access = live.access();
+  await started;
+  session.epoch++;
+  finish({ liveTV: { available: true } });
+  expect(await access).toBeNull();
+  expect(declarations).toBe(0);
+});
+
+test('switching viewers rereads guide permissions before the next Home response', async () => {
+  const session = new Session({
+    secrets: new MemoryStore(), device: { name: 'Desktop', platform: 'windows' }, appVersion: '1', artWidth: 1920,
+    media: { containers: ['mp4'], videoCodecs: ['h264'], audioCodecs: ['aac'], subtitleFormats: ['webvtt'], hls: false, mse: true },
+  });
+  const adapter = {
+    channels() {}, guide() {},
+    viewerLiveFeatures: async () => ({ liveTV: { available: true }, livePreview: { available: false } }),
+  };
+  const off = { available: false };
+  session.features = {
+    passwordSignIn: off, deviceGrant: off, quickConnect: off, descriptiveSearch: off, aiSearch: off,
+    proactiveFallback: off, extras: off, liveTV: { available: true },
+    liveCatchUp: { available: true, maxDays: 7, timeshift: off },
+  };
+  session.ready = async () => ({ record: { id: 'server' }, adapter, images: async () => ({}) }) as never;
+  session.tokens = async () => null;
+  const live = new Live(new StateBox({ live: initialLive } as VelaState), session, {} as Playback);
+  expect((await live.access())?.catchUp.archive).toBe(true);
+  session.resetSession();
+  expect((await live.access())?.catchUp.archive).toBe(false);
+  expect((await live.access())?.previewMode).toBe('off');
+});
