@@ -701,7 +701,11 @@ interface GuideRunwayWindow extends GuideRunwayRead {
   parts: readonly { from: number; until: number }[];
   partReady?(index: number): void;
 }
-export type GuideRunwayModel = GuideModel & { travelStartAt: number; travelEndAt: number; runwayValidUntil: number };
+interface GuideRunwayFacts {
+  runwayValidUntil: number;
+  runwayRowCoverage: ReadonlyMap<string, NonNullable<GuideModel['loadedRanges']>>;
+}
+export type GuideRunwayModel = GuideModel & GuideRunwayFacts & { travelStartAt: number; travelEndAt: number };
 
 /** Project a small group of known rows across midnight without waiting for the lineup or day reads. */
 export async function loadGuideRunway(api: GuideApi, scope: string, now: number, day: number, read: GuideRunwayRead & { backward?: boolean },
@@ -716,8 +720,9 @@ export async function loadGuideRunway(api: GuideApi, scope: string, now: number,
   const parts = Array.from({ length: Math.ceil((until - from) / limit) }, (_, i) => read.backward
     ? { from: Math.max(from, until - (i + 1) * limit), until: until - i * limit }
     : { from: from + i * limit, until: Math.min(until, from + (i + 1) * limit) });
-  const atBounds = (model: GuideModel & { runwayValidUntil?: number }): GuideRunwayModel => ({
+  const atBounds = (model: GuideModel & Partial<GuideRunwayFacts>): GuideRunwayModel => ({
     ...guideClockSource(model), travelStartAt, travelEndAt, runwayValidUntil: model.runwayValidUntil ?? from,
+    runwayRowCoverage: model.runwayRowCoverage ?? new Map(),
   });
   const runwayApi = api.guideWindow ? {
     ...api,
@@ -944,7 +949,7 @@ function attachBudgetedGuideClock(model: GuideModel, range: {
   return snapshot;
 }
 
-async function projectGuide(api: GuideApi, day: number, now: number, scope: GuideScope, images?: Images, localeJSON?: string, channelIds?: string[], range?: { from: number; to: number }, options?: GuideReadOptions, runway?: GuideRunwayWindow): Promise<GuideModel & { runwayValidUntil?: number }> {
+async function projectGuide(api: GuideApi, day: number, now: number, scope: GuideScope, images?: Images, localeJSON?: string, channelIds?: string[], range?: { from: number; to: number }, options?: GuideReadOptions, runway?: GuideRunwayWindow): Promise<GuideModel & Partial<GuideRunwayFacts>> {
   const checkCancelled = () => {
     if (options?.cancelled?.()) throw new VelaError({
       class: 'transient', code: 'guide_closed', message: 'Guide view no longer needs these listings', retry: { allowed: false },
@@ -1036,11 +1041,28 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
     }
     return result;
   };
+  const runwayRowCoverage = runway && new Map<string, NonNullable<GuideModel['loadedRanges']>>();
+  if (runway && runwayRowCoverage) {
+    const slices = runway.parts.map((part, index) => ({ part, answer: windows[index]! }))
+      .sort((a, b) => a.part.from - b.part.from);
+    for (const { part, answer } of slices) {
+      const range = { from: (part.from - start) / MINUTE, to: (part.until - start) / MINUTE };
+      for (const id of answer.loaded) {
+        const coverage = runwayRowCoverage.get(id);
+        if (coverage) coverage.push(range);
+        else runwayRowCoverage.set(id, [range]);
+      }
+    }
+  }
+  const listingsWindows = runway ? windows.map(answer => answer.unavailable.size
+    ? { ...answer, programmes: answer.programmes.filter(programme => answer.loaded.has(programme.channelId)) }
+    : answer) : windows;
   const window = { channels: windows[0]?.channels ?? await channelMetadata(api, scope, now, options?.revalidate),
     archiveDays: new Map(windows.flatMap(w => [...w.archiveDays])),
-    programmes: budget === undefined ? collect(windows) : await unique(windows),
-    loaded: new Set([...windows[0]?.loaded ?? []].filter(id => (!requested || requested.has(id)) && windows.every(w => w.loaded.has(id)))),
-    unavailable: new Set(windows.flatMap(w => [...w.unavailable])),
+    programmes: budget === undefined ? collect(listingsWindows) : await unique(listingsWindows),
+    loaded: new Set(runwayRowCoverage?.keys() ??
+      [...windows[0]?.loaded ?? []].filter(id => (!requested || requested.has(id)) && windows.every(w => w.loaded.has(id)))),
+    unavailable: new Set(windows.flatMap(w => [...w.unavailable].filter(id => !runwayRowCoverage?.has(id)))),
     retryAt: Math.min(...windows.map(w => w.retryAt ?? Infinity)),
     validUntil: Math.min(...windows.map(w => w.validUntil)) };
   if (opening) guideModelTrace('opening listings', window.loaded.size, window.programmes.length);
@@ -1153,7 +1175,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
     const frame = {
       retryAt: Number.isFinite(retryAt) ? retryAt : undefined, currentUntil: coverageEnd, startsAt: start,
       loadedRanges,
-      ...(runway && { runwayValidUntil: window.validUntil }),
+      ...(runwayRowCoverage && { runwayValidUntil: window.validUntil, runwayRowCoverage }),
       ...(partialLineup ? { partialLineup } : {}),
       day, dayLabel: day === 0 ? msg('live.today') : long.format(start), fromLabel: time(start), untilLabel: time(end), minutes, nowMinute, nowLabel: time(now),
       // The time of day to land on: now today, the same clock time on a later day. The skin places it.

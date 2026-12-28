@@ -1,5 +1,5 @@
 import * as core from '@vela/core';
-import type { GuideChannel, GuideModel, RecordingMark } from '@vela/core';
+import type { GuideChannel, GuideModel, GuideRunwayModel, RecordingMark } from '@vela/core';
 import { androidGuideDrawing } from './drawing';
 import type { GuideLook } from './look';
 import { logoIdentity } from './logo';
@@ -16,18 +16,21 @@ export function nativeGuideChannels(rows: GuideChannel[], from: number, to: numb
 }
 
 /** Move a small priority answer into the mounted canvas's coordinate system. */
-function nativeTvRunway(model: GuideModel, origin: number) {
+function nativeTvRunway(model: GuideRunwayModel, origin: number) {
   const offset = ((model.startsAt ?? origin) - origin) / 60000;
-  const coverage = (model.loadedRanges ?? []).map(range => ({ from: range.from + offset, to: range.to + offset }));
+  const shifted = (ranges: NonNullable<GuideModel['loadedRanges']>) =>
+    offset ? ranges.map(range => ({ from: range.from + offset, to: range.to + offset })) : ranges;
+  const coverage = shifted(model.loadedRanges ?? []);
+  const rowCoverage = new Map([...model.runwayRowCoverage].map(([id, ranges]) => [id, shifted(ranges)]));
   const rows = new Map(core.guideClockRows(model).map(row => [row.id, offset
     ? core.placeGuideChannel(row, row.listed, row.programmes.map(p => core.placeGuideProgramme(p, offset))) : row]));
-  return { rows, coverage, from: coverage[0]?.from ?? 0, to: coverage.at(-1)?.to ?? 0,
+  return { rows, coverage, rowCoverage,
     minutes: model.minutes + offset,
     ticks: model.ticks.map(tick => ({ ...tick, minute: tick.minute + offset })) };
 }
 
 const nativeTvRunways = new WeakMap<GuideModel, { origin: number; value: ReturnType<typeof nativeTvRunway> }>();
-export function nativeTvRunwayAt(model: GuideModel, origin: number) {
+export function nativeTvRunwayAt(model: GuideRunwayModel, origin: number) {
   const saved = nativeTvRunways.get(model);
   if (saved?.origin === origin) return saved.value;
   const value = nativeTvRunway(model, origin);

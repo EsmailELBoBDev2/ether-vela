@@ -383,3 +383,24 @@ test('TV advances through each confirmed slice without waiting for a farther sli
     await whole;
   }
 });
+
+test('TV retains per-channel ready ranges when another slice is unavailable', async () => {
+  const rows = makeChannels(2);
+  const source = api(rows);
+  const hour = 3_600_000;
+  const from = NOW - hour, until = NOW + 5 * hour;
+  const model = await loadGuideRunway({
+    ...source, guideWindowCapacity: () => ({ maxChannels: 2, maxWindowMinutes: 180 }),
+    guideWindow: async query => {
+      const result = await source.guideWindow(query);
+      return Date.parse(query.from) === from ? result : { ...result, channels: result.channels.map((row, index) =>
+        index ? row : { ...row, state: 'unavailable', programmes: [] }) };
+    },
+  }, 'tv-mixed-coverage', NOW, 0, { channels: rows, from, until }, { clock: () => NOW });
+  expect(model.channels.map(row => row.listingsLoaded)).toEqual([true, true]);
+  const intervals = (id: string) => model.runwayRowCoverage.get(id)?.map(range => [
+    model.startsAt! + range.from * 60000, model.startsAt! + range.to * 60000,
+  ]);
+  expect(intervals(rows[0]!.id)).toEqual([[from, from + 3 * hour]]);
+  expect(intervals(rows[1]!.id)).toEqual([[from, from + 3 * hour], [from + 3 * hour, until]]);
+});

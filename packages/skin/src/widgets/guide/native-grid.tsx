@@ -335,8 +335,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     const payload = frameOnly ? [] : held ? paintRows(listingModel).filter(nearby) : paintRows(listingModel);
     const runwayModel = androidTV && controller?.tvGuideRunways().at(-1);
     const runway = runwayModel ? nativeTvRunwayAt(runwayModel, startsAt) : undefined;
-    const priorityRows = runway ? [...runway.rows.values()].filter(nearby) : [];
-    const priorityIds = runway && new Set(priorityRows.filter(channel => channel.listingsLoaded).map(channel => channel.id));
+    const priorityRows = runway ? [...runway.rows.values()].filter(channel => channel.listingsLoaded && nearby(channel)) : [];
+    const priorityIds = runway && new Set(priorityRows.map(channel => channel.id));
     const ordinaryRows = runway && new Map(payload.map(channel => [channel.id, channel]));
     const ticks = runway ? [...new Map([...runway.ticks, ...baseTicks].map(tick => [tick.minute, tick])).values()]
       .sort((a, b) => a.minute - b.minute) : baseTicks;
@@ -358,13 +358,15 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     const cached = prepared && [
       ...(priorityIds ? payload.filter(channel => !priorityIds.has(channel.id)) : payload)
         .map(channel => prepared(channel, window.from, window.to, pendingTail, marks)),
-      ...priorityRows.filter(channel => channel.listingsLoaded)
-        .map(channel => {
-          const ordinary = ordinaryRows?.get(channel.id);
-          const row = mergeNativeTvGuideRow(ordinary, channel, runway!.coverage);
-          return prepared(row, ordinary ? Math.min(window.from, runway!.from) : runway!.from,
-            ordinary ? Math.max(window.to, runway!.to) : runway!.to, false, marks, runway!.coverage);
-        }),
+      ...priorityRows.flatMap(channel => {
+        const coverage = runway?.rowCoverage.get(channel.id);
+        if (!coverage?.length) return [];
+        const ordinary = ordinaryRows?.get(channel.id);
+        const row = mergeNativeTvGuideRow(ordinary, channel, coverage);
+        const from = coverage[0]!.from, to = coverage.at(-1)!.to;
+        return [prepared(row, ordinary ? Math.min(window.from, from) : from,
+          ordinary ? Math.max(window.to, to) : to, false, marks, coverage)];
+      }),
     ];
     const touchStyle = touch ? nativeTouchData(prepared ? [] : visible, epoch, look, small, compact, nowList, phone, reserve,
       fontScale, still, groups, insets, androidTouch) : undefined;
