@@ -68,6 +68,7 @@ struct Probe : DrawSink {
     size_t rowCount = 0;
     std::string_view airingTitle;
     std::string_view lastImage;
+    std::string_view minutesLeft;
 
     void rect(float x, float, float w, float h, RGBA colour) override {
         ++calls;
@@ -100,6 +101,7 @@ struct Probe : DrawSink {
         if (value == "10:20 AM") ++nowLabels;
         if (value == "No listings") emptyLabel = true;
         if (value == "Scale 00001 · 10:00") airingTitle = value;
+        if (value.find(" min left") != std::string_view::npos) minutesLeft = value;
         if (value == "Channel") {
             firstRail = std::min(firstRail, y);
             ++rails;
@@ -252,6 +254,40 @@ void logosFollowThePaintRows() {
     replace(removed, R"("id":"0","loaded")", R"("id":"0","logo":"","loaded")");
     engine.setData(removed);
     CHECK(draw(engine).lastImage.empty());
+}
+
+void rowDeltasKeepConfirmedRowsAndTickNatively() {
+    GuideEngine engine;
+    engine.setChannels(lineup(2));
+    engine.setSize(690, 200, 1);
+    const auto deliver = [&](std::string json, int delivery, int base, std::string_view keep, int clock) {
+        const auto fields = "\"delivery\":" + std::to_string(delivery) + ",\"rowDelta\":{\"base\":" +
+            std::to_string(base) + ",\"keep\":" + std::string(keep) + "},\"clockAt\":" + std::to_string(clock) +
+            R"(,"androidClock":{"minutesLeft":"{minutes} min left"},"startsAt":)";
+        replace(json, "\"startsAt\":", fields);
+        auto packet = GuideEngine::decodeData(json);
+        CHECK(packet);
+        return engine.applyData(*packet);
+    };
+    auto full = payload(0, 2, 0, 180);
+    replace(full, R"("android":{"title":"Listing","label":"0-0"})",
+        R"("clock":{"name":"Night market","startLabel":"6:00 AM","details":true},"android":{"title":"Listing","label":""})");
+    const auto initial = deliver(full, 1, 0, "{}", 600000);
+    CHECK(initial && initial->serial == 1 && !initial->needsFull);
+    CHECK(draw(engine).minutesLeft == "20 min left");
+    CHECK(engine.accessibilityDescription() == "Channel, Night market, 6:00 AM");
+
+    const auto tick = deliver(payload(0, 0, 0, 180), 3, 1, R"({"0":1,"1":1})", 1200000);
+    CHECK(tick && tick->serial == 3 && !tick->needsFull);
+    CHECK(draw(engine).minutesLeft == "10 min left");
+    CHECK(!deliver(payload(0, 0, 0, 180), 2, 1, R"({"0":1,"1":1})", 900000));
+
+    const auto stale = deliver(payload(0, 0, 0, 180), 4, 1, R"({"0":2,"1":1})", 1500000);
+    CHECK(stale && stale->needsFull);
+    CHECK(draw(engine).minutesLeft == "10 min left");
+    const auto recovery = deliver(full, 5, 0, "{}", 1500000);
+    CHECK(recovery && !recovery->needsFull);
+    CHECK(draw(engine).minutesLeft == "5 min left");
 }
 
 void cacheAndNavigation() {
@@ -488,6 +524,7 @@ int main(int argc, char** argv) {
     CHECK(argc == 2);
     capturedPayload(argv[1]);
     logosFollowThePaintRows();
+    rowDeltasKeepConfirmedRowsAndTickNatively();
     cacheAndNavigation();
     sustainedGlides();
     glidesWaitForListings();

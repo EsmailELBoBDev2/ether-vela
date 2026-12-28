@@ -40,6 +40,10 @@
 #include <apmf/process.h>
 
 #include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <thread>
 #include <utility>
 
 APMF_DEFINE_LOGGER(VelaGuideLogger, "org.vela.vega.guide");
@@ -125,6 +129,97 @@ private:
     Event event_;
 };
 
+struct GuideDeliveryPayload : ApmfBase<GuideDeliveryPayload, IPayloadDelegate> {
+    explicit GuideDeliveryPayload(GuideEngine::Delivery delivery) : delivery_(delivery) {}
+
+    Ptr<IJsObject> getPayload(View<IJsObjectBuilder> out) {
+        out->setDouble("delivery", delivery_.serial);
+        if (delivery_.needsFull) out->setBool("needsFull", true);
+        return out->build();
+    }
+
+private:
+    GuideEngine::Delivery delivery_;
+};
+
+// Keep a single pending input per surface. The sender only omits acknowledged
+// rows, so a superseded packet can be skipped without breaking later deltas.
+class GuideDecoder {
+public:
+    struct Mailbox {
+        std::string input;
+        bool queued = false;
+        bool decoding = false;
+        std::shared_ptr<GuideEngine::DataPacket> ready;
+        int64_t decodeNs = 0;
+    };
+
+    static GuideDecoder& instance() {
+        static GuideDecoder decoder;
+        return decoder;
+    }
+
+    void submit(const std::shared_ptr<Mailbox>& box, std::string input) {
+        {
+            std::lock_guard lock(mutex_);
+            box->input = std::move(input);
+            if (!box->queued) {
+                queue_.push_back(box);
+                box->queued = true;
+            }
+        }
+        changed_.notify_one();
+    }
+
+    std::shared_ptr<GuideEngine::DataPacket> take(Mailbox& box, bool& pending, int64_t& decodeNs) {
+        std::lock_guard lock(mutex_);
+        pending = box.queued || box.decoding;
+        decodeNs = box.decodeNs;
+        return std::exchange(box.ready, {});
+    }
+
+private:
+    GuideDecoder() : worker_([this] { decode(); }) {}
+    ~GuideDecoder() {
+        {
+            std::lock_guard lock(mutex_);
+            stopping_ = true;
+        }
+        changed_.notify_one();
+        worker_.join();
+    }
+
+    void decode() {
+        std::unique_lock lock(mutex_);
+        while (true) {
+            changed_.wait(lock, [this] { return stopping_ || !queue_.empty(); });
+            if (stopping_) return;
+            auto box = queue_.front().lock();
+            queue_.pop_front();
+            if (!box) continue;
+            std::string input = std::move(box->input);
+            box->queued = false;
+            box->decoding = true;
+            lock.unlock();
+            const auto started = monotonicNow();
+            auto decoded = GuideEngine::decodeData(input);
+            const auto duration = monotonicNow() - started;
+            lock.lock();
+            if (decoded) {
+                box->ready = std::move(decoded);
+                box->decodeNs = duration;
+            }
+            box->decoding = false;
+        }
+    }
+
+    std::mutex mutex_;
+    std::condition_variable changed_;
+    std::deque<std::weak_ptr<Mailbox>> queue_;
+    bool stopping_ = false;
+    std::thread worker_;
+};
+
 struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
                            IFocusChangeListener, IFrameEventListener, IEventDelegate,
                            IAccessibilityDelegate> {
@@ -174,7 +269,7 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
                 drawing_->engine.setChannels(asStd(value));
             } else if (key == "dataJSON") {
                 const auto value = props->getString(key);
-                drawing_->engine.setData(asStd(value));
+                if (!asStd(value).empty()) GuideDecoder::instance().submit(decode_, std::string(asStd(value)));
             } else if (key == "commandJSON") {
                 hasCommand = true;
             } else if (key == "focusRequest") {
@@ -187,10 +282,10 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
                 diagnostics_ = props->getBool(key);
             }
         }
-        // Apply commands after the data and active state regardless of prop order.
+        // Apply commands after any in-flight data regardless of prop order.
         if (hasCommand) {
             const auto value = props->getString("commandJSON");
-            drawing_->engine.setCommand(asStd(value));
+            command_ = asStd(value);
         }
         requestFocus();
         invalidate();
@@ -206,6 +301,21 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
     bool onFrameEvent(View<IFrameEvent> event) {
         frameRequested_ = false;
         if (!mounted_) return true;
+        bool decoding = false;
+        int64_t decodeNs = 0;
+        if (auto packet = GuideDecoder::instance().take(*decode_, decoding, decodeNs)) {
+            const auto started = monotonicNow();
+            if (auto delivery = drawing_->engine.applyData(*packet)) {
+                if (diagnostics_) APMF_LOG(VelaGuideLogger, INFO) << "dataDelivery=" << delivery->serial
+                    << " decodeUs=" << decodeNs / 1000 << " applyUs=" << (monotonicNow() - started) / 1000
+                    << " needsFull=" << delivery->needsFull;
+                if (emitter_) emitter_->emitWithPayload(view_, "guideDataApplied", Ptr<GuideDeliveryPayload>::Make(*delivery));
+            }
+        }
+        if (!decoding && !command_.empty()) {
+            drawing_->engine.setCommand(command_);
+            command_.clear();
+        }
         // Fire TV Stick 4K Select delivers its display callbacks with a zero SDK timestamp.
         // Use the monotonic clock shared with the key handler to measure elapsed motion.
         const auto now = monotonicNow();
@@ -227,7 +337,7 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
             const auto payload = Ptr<GuidePayload>::Make(std::move(event));
             emitter_->emitWithPayload(view_, payload->name(), payload);
         }
-        if (changed || held_) requestFrame();
+        if (changed || held_ || decoding) requestFrame();
         return true;
     }
 
@@ -241,7 +351,7 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
 
     void build(View<IAccessibilityContext> context, View<IAccessibilityDelegate> fallback) {
         fallback->build(context, fallback);
-        const auto label = drawing_->engine.accessibilityLabel();
+        const auto label = drawing_->engine.accessibilityDescription();
         if (!label.empty()) context->setDescription(asApmf(label));
     }
 
@@ -317,6 +427,8 @@ private:
     Ptr<IEventEmitter> emitter_;
     View<IView> view_;
     View<IViewContext> context_;
+    std::shared_ptr<GuideDecoder::Mailbox> decode_ = std::make_shared<GuideDecoder::Mailbox>();
+    std::string command_;
     std::optional<Key> held_;
     bool active_ = false;
     bool mounted_ = false;

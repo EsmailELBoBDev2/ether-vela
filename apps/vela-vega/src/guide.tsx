@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, type ComponentType, type RefAttributes } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, type ComponentType, type RefAttributes } from 'react';
+import { guideModelTrace } from '@vela/core';
 import type { NativeSyntheticEvent, View } from 'react-native';
+import { guideRowDelivery } from '@vela/skin/src/widgets/guide/native-data';
 import type { NativeGuideProps, NativeGuideSurface } from '@vela/skin/src/widgets/guide/native-grid';
 import register from '@amazon-devices/react-native-kepler/Libraries/Utilities/registerGeneratedViewConfig';
 import { config } from './config';
@@ -9,6 +11,7 @@ import { hasVegaSurface } from './surface-availability';
 
 type NativeProps = Pick<NativeGuideProps, 'style' | 'onLayout' | 'onWindow' | 'onProgramme' | 'onExit'> & {
   onVelaArtwork: (event: NativeSyntheticEvent<ArtworkRequest>) => void;
+  onDataApplied: (event: NativeSyntheticEvent<{ delivery: number; needsFull?: boolean }>) => void;
   guideActive: boolean;
   guideDiagnostics: boolean;
   focusRequest: number;
@@ -22,6 +25,7 @@ const events = Object.fromEntries([
   ['guideWindow', 'onWindow'],
   ['guideProgramme', 'onProgramme'],
   ['guideExit', 'onExit'],
+  ['guideDataApplied', 'onDataApplied'],
   ['velaArtwork', 'onVelaArtwork'],
 ].flatMap(([event, prop]) => {
   const registration = { phasedRegistrationNames: { bubbled: prop, captured: prop + 'Capture' } };
@@ -47,7 +51,27 @@ const VegaGuideSurface: NativeGuideSurface = ({ active, channels, data, command,
     }
   }, [data.drawings]);
   const channelsJSON = useMemo(() => JSON.stringify(channels), [channels]);
-  const dataJSON = useMemo(() => JSON.stringify(data), [data]);
+  const sender = useMemo(() => guideRowDelivery<NativeGuideProps['data']['rows'][number]>(), []);
+  const previous = useRef<readonly unknown[]>([]);
+  const [recovery, recover] = useReducer((serial: number) => serial + 1, 0);
+  const dataJSON = useMemo(() => {
+    const started = props.diagnostics ? performance.now() : undefined;
+    const { rows, drawings, ...frame } = data;
+    const identity = [channels, active, data.startsAt, data.scale, data.row, recovery];
+    const full = identity.some((value, i) => value !== previous.current[i]);
+    previous.current = identity;
+    const packet = sender.send(rows, full);
+    const changed = new Set(packet.rows.map(row => row.id));
+    const sample = drawings[0];
+    const json = JSON.stringify({ ...frame, delivery: packet.delivery, rowDelta: { base: packet.base, keep: packet.keep },
+      rows: packet.rows, drawings: drawings.filter(row => changed.has(row.channelId)),
+      drawingStyle: sample && { colours: sample.colours, font: sample.font, titleSize: sample.titleSize, detailSize: sample.detailSize } });
+    if (started !== undefined) guideModelTrace('native row encoding', Math.round((performance.now() - started) * 10) / 10, packet.rows.length, rows.length, packet.base);
+    return json;
+  }, [active, channels, data, props.diagnostics, recovery, sender]);
+  const onDataApplied: NativeProps['onDataApplied'] = useCallback(({ nativeEvent }) => {
+    if (sender.acknowledge(nativeEvent.delivery, Boolean(nativeEvent.needsFull))) recover();
+  }, [sender]);
   const commandJSON = useMemo(() => JSON.stringify(command), [command]);
   const readWindow: NativeGuideProps['onWindow'] = useCallback(({ nativeEvent }) => {
     onWindow({ nativeEvent: vegaGuideReadWindow(nativeEvent, channels.length, data.minutes) });
@@ -55,6 +79,7 @@ const VegaGuideSurface: NativeGuideSurface = ({ active, channels, data, command,
   return <NativeGuide
     ref={ref}
     onVelaArtwork={onArtwork}
+    onDataApplied={onDataApplied}
     style={props.style}
     onLayout={props.onLayout}
     onWindow={readWindow}
@@ -71,6 +96,7 @@ const VegaGuideSurface: NativeGuideSurface = ({ active, channels, data, command,
 VegaGuideSurface.selfDrawn = true;
 VegaGuideSurface.windowLogos = true;
 VegaGuideSurface.timePaintGutter = 120;
+VegaGuideSurface.rowDeltas = true;
 VegaGuideSurface.releaseDuringPlayback = true;
 export const GuideSurface = available ? VegaGuideSurface : undefined;
 

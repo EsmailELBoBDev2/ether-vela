@@ -113,6 +113,10 @@ struct Cell {
     RGBA tone = 0;
     bool airing = false;
     bool replay = false;
+    struct Clock { std::string name, startLabel; double replayUntil; bool details; };
+    std::optional<Clock> clock;
+    mutable int remaining = -1;
+    mutable std::string remainingLabel;
 };
 
 struct Row {
@@ -124,6 +128,7 @@ struct Row {
     std::optional<std::string> logo;
     std::optional<float> progress;
     std::optional<bool> favourite;
+    int revision = 0;
 
     size_t firstEndingAfter(double absoluteMinute) const {
         return std::upper_bound(ends.begin(), ends.end(), absoluteMinute) - ends.begin();
@@ -168,11 +173,12 @@ struct Data {
     double origin = 0; // Absolute minutes keep cached cells stable across prepends and day changes.
     double minutes = 1;
     double now = -1;
+    std::optional<double> clockMinute;
     float scale = 4, row = 96, rail = 320, ruler = 44;
     std::vector<Tick> ticks;
     std::vector<Range> loaded;
     bool hasLoadedRanges = false;
-    std::string dayLabel, nowLabel, emptyLabel, watch;
+    std::string dayLabel, nowLabel, emptyLabel, watch, minutesLeft;
     Style look;
 };
 
@@ -186,6 +192,11 @@ Data dataFrom(const Json& raw) {
     data.origin = data.startsAt / millisecondsPerMinute;
     data.minutes = std::clamp(raw.get("minutes").numeric(1), 1.0, 1e7);
     data.now = raw.get("now").numeric(-1);
+    const auto& clock = raw.get("androidClock");
+    if (clock.kind == Json::Kind::Object) {
+        data.clockMinute = raw.get("clockAt").numeric(data.startsAt + data.now * millisecondsPerMinute) / millisecondsPerMinute;
+        data.minutesLeft = clock.get("minutesLeft").string;
+    }
     data.row = dimension(raw.get("row"), 96, 1);
     data.rail = dimension(raw.get("rail"), 320);
     data.scale = dimension(raw.get("scale"), 4, 0.01);
@@ -200,7 +211,8 @@ Data dataFrom(const Json& raw) {
     const Json& extra = options.get("colours");
     const auto& drawings = raw.get("drawings").array;
     static const Json missing;
-    const Json& sample = drawings.empty() ? missing : drawings.front();
+    const Json& drawingStyle = raw.get("drawingStyle");
+    const Json& sample = drawingStyle.kind == Json::Kind::Object ? drawingStyle : drawings.empty() ? missing : drawings.front();
     const Json& drawing = sample.get("colours");
 
     auto& s = data.look;
@@ -284,7 +296,12 @@ void updateRow(Row& row, const Json& raw, const Json& drawing, const Data& data)
         incoming.push_back({start, end, id, (android ? flags : label).get("title").string,
             label.get("detail").string, (android ? flags : label).get("label").string,
             (android ? flags : label).get("recording").string, tone, label.get("airing").flag(),
-            (android ? flags : label).get("replay").flag()});
+            (android ? flags : label).get("replay").flag(), {}, -1, {}});
+        const auto& clock = label.get("clock");
+        if (clock.kind == Json::Kind::Object) {
+            incoming.back().clock = Cell::Clock{clock.get("name").string, clock.get("startLabel").string,
+                clock.get("replayUntil").numeric() / millisecondsPerMinute, clock.get("details").flag()};
+        }
         ids.insert(id);
     }
 
@@ -405,10 +422,17 @@ struct Canvas {
 
 } // namespace
 
+struct GuideEngine::DataPacket {
+    Json raw;
+    Data data;
+    std::unordered_map<std::string_view, const Json*> drawings;
+};
+
 struct GuideEngine::State {
     std::vector<Channel> channels;
     std::unordered_map<std::string, size_t> index;
     std::unordered_map<std::string, Row> rows;
+    int latestDelivery = 0;
     Data data;
     bool hasData = false;
     bool hasChannels = false;
@@ -452,7 +476,10 @@ struct GuideEngine::State {
         return row ? row->at(data.origin + minute) : nullptr;
     }
     std::string_view label() const {
-        if (const auto* cell = selectedCell(); cell && !cell->label.empty()) return cell->label;
+        if (const auto* cell = selectedCell()) {
+            if (!cell->label.empty()) return cell->label;
+            if (cell->clock) return cell->clock->name;
+        }
         return channels.empty() ? std::string_view{} : std::string_view(channels[selected].name);
     }
 
@@ -752,11 +779,13 @@ struct GuideEngine::State {
         const float w = right - left;
         const float h = bottom - top;
         if (w <= 0 || h <= 0) return;
-        const double now = data.now + data.origin;
-        const bool airing = cell.airing && now >= cell.start && now < cell.end;
+        const double now = data.clockMinute.value_or(data.now + data.origin);
+        const bool clocked = cell.clock && data.clockMinute;
+        const bool airing = (clocked || cell.airing) && now >= cell.start && now < cell.end;
+        const bool replay = clocked ? cell.end <= now && now < cell.clock->replayUntil : cell.replay;
         canvas.round(left, top, w, h, s.radius, selection ? s.selected : airing ? s.live : s.cell);
         if (airing) {
-            const float elapsed = std::clamp(timeX(data.now), left, right) - left;
+            const float elapsed = std::clamp(timeX(now - data.origin), left, right) - left;
             if (elapsed > 0) {
                 canvas.clip(left, top, elapsed, h);
                 canvas.round(left, top, w, h, s.radius, s.fill);
@@ -764,17 +793,31 @@ struct GuideEngine::State {
                 canvas.pop();
             }
         }
-        if (cell.tone & 255) canvas.round(left, top + 10, 3, h - 20, 2, cell.tone);
+        auto tone = cell.tone;
+        if (clocked && now >= cell.end && !replay) tone = (tone & 0xffffff00) | ((tone & 255) * 5 / 9);
+        if (tone & 255) canvas.round(left, top + 10, 3, h - 20, 2, tone);
         const float middle = (top + bottom) / 2;
-        const bool detail = !cell.detail.empty() && w > 44;
+        const std::string* detailText = &cell.detail;
+        if (clocked && airing && cell.clock->details) {
+            const int minutes = static_cast<int>(std::ceil(std::min(cell.end - now, 1440.0)));
+            if (minutes != cell.remaining) {
+                cell.remaining = minutes;
+                cell.remainingLabel = data.minutesLeft;
+                if (const auto position = cell.remainingLabel.find("{minutes}"); position != std::string::npos) {
+                    cell.remainingLabel.replace(position, 9, std::to_string(minutes));
+                }
+            }
+            if (!cell.remainingLabel.empty()) detailText = &cell.remainingLabel;
+        }
+        const bool detail = !detailText->empty() && w > 44;
         const float titleY = middle - (detail ? 12 : 0);
         canvas.clip(left, top, w, h);
         float labelX = left + 12;
-        if (!cell.title.empty() && cell.replay && w > 29) {
+        if (!cell.title.empty() && replay && w > 29) {
             drawReplay(canvas, labelX + 5, titleY);
             labelX += 17;
         }
-        if (!cell.title.empty() && !cell.recording.empty() && right - labelX > 10) {
+        if (!cell.title.empty() && !cell.recording.empty() && (!clocked || now < cell.end) && right - labelX > 10) {
             const bool conflict = cell.recording == "conflict";
             const float radius = s.small ? 3.5f : 4.f;
             canvas.round(labelX, titleY - radius, radius * 2, radius * 2, radius,
@@ -786,7 +829,7 @@ struct GuideEngine::State {
         const float labelRight = movingEdge ? left + 8 * std::floor(w / 8) : right;
         canvas.text(labelX, titleY, labelRight - labelX - 10, s.titleSize,
                     airing ? s.liveInk : s.programmeInk, s.titleFont, cell.title, 600);
-        if (detail) canvas.text(left + 12, middle + 12, labelRight - left - 22, s.detailSize, s.detailInk, s.font, cell.detail);
+        if (detail) canvas.text(left + 12, middle + 12, labelRight - left - 22, s.detailSize, s.detailInk, s.font, *detailText);
         canvas.pop();
         if (selection) canvas.round(left, top, w, h, s.radius, s.accent, 2);
     }
@@ -888,10 +931,16 @@ struct GuideEngine::State {
         canvas.text(16, mid, 42, 18, s.secondary, s.medium, channel.number, 620, TextAlign::Right);
         const float nameWidth = rail() - 154 - (favourite ? 16 : 0);
         canvas.text(140, mid - 12, nameWidth, 18, s.ink, s.bold, channel.name, 680);
-        if (row && row->progress) {
+        auto progress = row ? row->progress : std::optional<float>{};
+        if (row && data.clockMinute) {
+            if (const auto* airing = row->at(*data.clockMinute)) {
+                progress = static_cast<float>((*data.clockMinute - airing->start) / (airing->end - airing->start));
+            }
+        }
+        if (progress) {
             const float barWidth = rail() - 154;
             canvas.round(140, mid + 7, barWidth, 2, 1, s.track);
-            canvas.round(140, mid + 7, barWidth * *row->progress, 2, 1, s.accent);
+            canvas.round(140, mid + 7, barWidth * *progress, 2, 1, s.accent);
         } else {
             const std::string_view group = row && !row->group.empty() ? row->group : channel.group;
             canvas.text(140, mid + 13, rail() - 154, 15, s.secondary, s.font, group);
@@ -971,12 +1020,47 @@ GuideEngine::GuideEngine() noexcept : state(new (std::nothrow) State) {}
 GuideEngine::~GuideEngine() = default;
 
 void GuideEngine::setData(std::string_view json) noexcept {
-    if (!state) return;
+    if (auto packet = decodeData(json)) applyData(*packet);
+}
+
+std::shared_ptr<GuideEngine::DataPacket> GuideEngine::decodeData(std::string_view json) noexcept {
     try {
-        const Json raw = JsonReader(json).parse();
-        if (raw.kind != Json::Kind::Object || raw.get("minutes").kind != Json::Kind::Number) return;
-        auto next = dataFrom(raw);
-        auto& s = *state;
+        auto raw = JsonReader(json).parse();
+        if (raw.kind != Json::Kind::Object || raw.get("minutes").kind != Json::Kind::Number) return {};
+        auto packet = std::make_shared<DataPacket>();
+        packet->data = dataFrom(raw);
+        packet->raw = std::move(raw);
+        for (const auto& drawing : packet->raw.get("drawings").array) {
+            packet->drawings.emplace(drawing.get("channelId").string, &drawing);
+        }
+        return packet;
+    } catch (...) { return {}; }
+}
+
+std::optional<GuideEngine::Delivery> GuideEngine::applyData(DataPacket& packet) noexcept {
+    if (!state) return {};
+    const auto readSerial = [](const Json& value) {
+        const double number = value.numeric(-1);
+        return number >= 0 && number <= std::numeric_limits<int>::max() && std::trunc(number) == number
+            ? static_cast<int>(number) : -1;
+    };
+    const auto& raw = packet.raw;
+    const int delivery = std::max(0, readSerial(raw.get("delivery")));
+    const auto& delta = raw.get("rowDelta");
+    const auto& keep = delta.get("keep");
+    const int base = delta.kind == Json::Kind::Null ? 0 : readSerial(delta.get("base"));
+    auto& s = *state;
+    if (delivery > 0 && delivery <= s.latestDelivery) return {};
+    if (delta.kind != Json::Kind::Null && (delivery == 0 || base < 0 || base > s.latestDelivery ||
+        keep.kind != Json::Kind::Object || (base == 0 && !keep.object.empty()))) return Delivery{delivery, true};
+    for (const auto& [id, revision] : keep.object) {
+        const auto stored = s.rows.find(id);
+        if (stored == s.rows.end() || stored->second.revision <= 0 || stored->second.revision != readSerial(revision)) {
+            return Delivery{delivery, true};
+        }
+    }
+    try {
+        auto next = std::move(packet.data);
         const std::string oldLabel(s.label());
         const bool wasPositioned = s.positioned;
         bool edgeArrived = false;
@@ -992,21 +1076,35 @@ void GuideEngine::setData(std::string_view json) noexcept {
         }
         s.data = std::move(next);
         s.hasData = true;
-        std::unordered_map<std::string, const Json*> drawings;
-        for (const auto& drawing : raw.get("drawings").array) {
-            drawings.emplace(drawing.get("channelId").string, &drawing);
-        }
+        if (base == 0) for (auto& entry : s.rows) entry.second.revision = 0;
         static const Json missing;
         std::vector<Channel> fallback;
         for (const auto& row : raw.get("rows").array) {
             const auto& id = row.get("id").string;
             if (id.empty()) continue;
-            const auto drawing = drawings.find(id);
-            updateRow(s.rows[id], row, drawing == drawings.end() ? missing : *drawing->second, s.data);
+            const auto drawing = packet.drawings.find(id);
+            auto& stored = s.rows[id];
+            updateRow(stored, row, drawing == packet.drawings.end() ? missing : *drawing->second, s.data);
+            stored.revision = delivery;
             if (!s.hasChannels) fallback.push_back(channelFrom(row));
         }
         if (!s.hasChannels && !fallback.empty()) s.setLineup(std::move(fallback));
         else s.layout();
+        if (delivery > 0 && s.rows.size() > 256) {
+            auto removeOutsideWindow = [&](bool keepNearby) {
+                for (auto it = s.rows.begin(); it != s.rows.end() && s.rows.size() > 256;) {
+                    if (it->second.revision == delivery || keep.object.count(it->first)) { ++it; continue; }
+                    const auto row = s.index.find(it->first);
+                    if (keepNearby && row != s.index.end() && row->second + 96 >= s.selected && row->second <= s.selected + 96) {
+                        ++it;
+                        continue;
+                    }
+                    it = s.rows.erase(it);
+                }
+            };
+            removeOutsideWindow(true);
+            removeOutsideWindow(false);
+        }
         if (s.requestedMinute && s.available(*s.requestedMinute) && s.ready()) {
             if (!s.held) {
                 s.minute = s.boundedMinute(*s.requestedMinute);
@@ -1017,9 +1115,13 @@ void GuideEngine::setData(std::string_view json) noexcept {
             s.requestedMinute.reset();
         }
         if (edgeArrived || (!wasPositioned && s.positioned) || (s.focused && oldLabel != s.label())) s.programme(false);
+        s.latestDelivery = delivery;
+        if (delivery > 0) return Delivery{delivery, false};
     } catch (...) {
         // Invalid bridge payloads must never propagate into a host callback.
+        if (delivery > 0) return Delivery{delivery, true};
     }
+    return {};
 }
 
 void GuideEngine::setChannels(std::string_view json) noexcept {
@@ -1168,6 +1270,17 @@ std::vector<Event> GuideEngine::takeEvents() noexcept {
 
 std::string_view GuideEngine::accessibilityLabel() const noexcept {
     return state ? state->label() : std::string_view{};
+}
+
+std::string GuideEngine::accessibilityDescription() const {
+    if (!state) return {};
+    const auto* cell = state->selectedCell();
+    if (!cell || !cell->clock) return std::string(state->label());
+    std::string label = state->channels[state->selected].name;
+    label += ", " + cell->clock->name;
+    const auto& time = cell->detail.empty() ? cell->clock->startLabel : cell->detail;
+    if (!time.empty()) label += ", " + time;
+    return label;
 }
 
 } // namespace vela::guide
