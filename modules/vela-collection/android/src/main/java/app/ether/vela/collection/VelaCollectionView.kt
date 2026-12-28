@@ -11,7 +11,6 @@ import android.view.ViewConfiguration
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import androidx.core.view.doOnNextLayout
 import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -390,6 +389,15 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
               val destination = pendingGridReveal
               if (destination != null && (child as? CollectionCardView)?.position == destination) return true
               return super.onRequestChildFocus(parent, state, child, focused)
+            }
+
+            override fun onLayoutCompleted(state: RecyclerView.State) {
+              super.onLayoutCompleted(state)
+              val destination = pendingGridReveal ?: return
+              // The child can already be attached when the row is re-anchored.
+              outer.post {
+                if (pendingGridReveal == destination) tryPending(outer, 1)
+              }
             }
 
             override fun calculateExtraLayoutSpace(state: RecyclerView.State, extraLayoutSpace: IntArray) {
@@ -797,7 +805,6 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
       val space = recycler.height - recycler.paddingTop - recycler.paddingBottom
       val offset = ((space - pixels(lane.cardHeight + lane.rowGap)) / 2).coerceAtLeast(0)
       manager.scrollToPositionWithOffset(position, offset)
-      recycler.doOnNextLayout { tryPending(recycler, prefix) }
       return
     }
     if (focus && card != null && card.requestFocus()) return
@@ -956,7 +963,11 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
 
     override fun onViewAttachedToWindow(holder: RecyclerView.ViewHolder) {
       val view = holder.itemView as CollectionCardView
-      view.post { if (view.isAttachedToWindow && pendingFocus != null && view.position == pendingFocus) view.requestFocus() }
+      view.post {
+        if (view.isAttachedToWindow && pendingGridReveal == null && pendingFocus != null && view.position == pendingFocus) {
+          view.requestFocus()
+        }
+      }
     }
 
     override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
