@@ -39,6 +39,7 @@
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IUIPointerEvent.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IView.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IView11.h>
+#include <apmf/iface/com/amazon/kepler/uitoolkit/view/IView2.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IViewContext.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IViewDelegate.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IViewLifecycleListener.h>
@@ -209,6 +210,11 @@ struct ControlsView : ApmfBase<ControlsView, IViewDelegate, IViewLifecycleListen
 
     void onMount(View<IView>) {
         mounted_ = true;
+        // The timeline draws its scrub preview above the focus rect, and the
+        // volume knob straddles the ends of its track.
+        if (const auto clipping = view_.TryQueryInterface<IView2>()) {
+            clipping->setContentClipping(false);
+        }
         if (part_ == Part::Layer) paintShown();
         else {
             focus_->getFocusState()->setFocusable(view_, enabled_);
@@ -408,7 +414,8 @@ private:
     bool layOutDrawing(int64_t time) {
         const bool tooltip = drawing_->engine.wantsTooltip(time);
         const float above = part_ == Part::Timeline && drawing_->engine.previewing() ? 310 : tooltip ? 48 : 6;
-        const float padding = tooltip ? 134 : part_ == Part::Button ? 6 : 0;
+        const float padding = tooltip ? 134
+            : part_ == Part::Button ? 6 : part_ == Part::Volume ? size_.height / 2 : 0;
         const Size target{size_.width + 2 * padding, size_.height + above + 6};
         const auto old = layer_->getSize();
         if (old.width == target.width && old.height == target.height) return false;
