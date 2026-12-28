@@ -103,6 +103,8 @@ export interface LiveOptions {
   guideView?: GuideViewChoice;
   /** A guide view change made on screen, to be remembered for this viewer on this server. */
   onGuideView?(change: GuideViewChoice): void;
+  /** The viewer moved or pressed in a native guide, whose input never reaches JavaScript's own handlers. */
+  onActivity?(): void;
   /** Open full-screen live watch; `replace` swaps the watched channel in place. */
   openWatch(channelId: string, replace: boolean): void;
   /** Open a programme from the channel's archive full screen (features.liveCatchUp): an ended one, or
@@ -913,6 +915,9 @@ export class LiveController {
 
   /** Remote movement takes precedence over rebasing the retained timeline at local midnight. */
   guideInput(): void { this.clockWork.input(); }
+
+  /** A native guide moved its cursor: the viewer is here, so the preview keeps playing. */
+  viewerActive(): void { this.options.onActivity?.(); }
 
   dispose(): void {
     this.releaseTvTimeHold();

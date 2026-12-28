@@ -86,7 +86,11 @@ setPlayerFocusHost(appleTv
     }
   : { requestFocus: preferFocus, onBackground: androidTv ? onBackground : undefined });
 if (androidTv) DeviceEventEmitter.addListener('velaAndroidTVFocusMove', reportFocusMove);
-else if (playerFocusMoves) onPlayerFocusMove(reportFocusMove);
+else if (playerFocusMoves) onPlayerFocusMove(move => {
+  // Native lists keep the remote's presses to themselves; their focus moves say the viewer is here.
+  notePreviewActivity();
+  reportFocusMove(move);
+});
 noteInput(Platform.isTV ? 'remote' : 'touch');
 if (Platform.isTV) {
   const noteRemote = ({ eventType }: { eventType: string }) => {

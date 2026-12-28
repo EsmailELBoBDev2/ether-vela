@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { guideRowIndex, keepGuideRows, setGuideRowsBasis, type GuideChannel, type GuideRunwayModel } from '@vela/core';
-import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, compatibleNativeGuideListings, guideRowDelivery, mergeNativeTvGuideRow, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, nativeTvConfirmedRow, tvGuideDrawingWindow } from '../src/widgets/guide/native-data';
+import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, compatibleNativeGuideListings, guideRowDelivery, mergeNativeTvGuideRow, nativeCursorMoved, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, nativeTvConfirmedRow, tvGuideDrawingWindow } from '../src/widgets/guide/native-data';
 import type { GuideLook } from '../src/widgets/guide/look';
 import { logoIdentity } from '../src/widgets/guide/logo';
 import { guideReadRows } from '../src/widgets/guide/geometry';
@@ -107,6 +107,15 @@ test('Apple TV paints the visible rows when motion reaches either end of the lin
     expect(range.end).toBeGreaterThanOrEqual(669);
     expect(range.end - range.start).toBe(64);
   }
+});
+
+test('moving in a native guide counts as the viewer being there, a refresh of the same place does not', () => {
+  const at = { channel: 'ch-301', minute: 1050 };
+  expect(nativeCursorMoved({ channel: 'ch-302', minute: 1050 }, at)).toBe(true);
+  expect(nativeCursorMoved({ channel: 'ch-301', minute: 1080 }, at)).toBe(true);
+  expect(nativeCursorMoved({ ...at, press: true }, at)).toBe(true);
+  expect(nativeCursorMoved({ ...at, press: false }, at)).toBe(false);
+  expect(nativeCursorMoved({ channel: 'ch-301', minute: 1050.4 }, at)).toBe(false);
 });
 
 test('holding Left has the next programmes ready before the view reaches the ones it keeps in reserve', () => {

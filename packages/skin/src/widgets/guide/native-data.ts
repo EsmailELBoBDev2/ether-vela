@@ -230,6 +230,12 @@ export function androidTVGuideDrawingWindow(
   };
 }
 
+/** A report that says the viewer pressed or moved. New listings report the resting programme again. */
+export function nativeCursorMoved(next: { channel: string; minute: number; press?: boolean },
+  previous: { channel: string; minute: number }): boolean {
+  return next.press === true || next.channel !== previous.channel || Math.abs(next.minute - previous.minute) >= 1;
+}
+
 type GuideTimeline = Pick<GuideModel, 'startsAt' | 'minutes' | 'day'>;
 
 /** TV listings can extend the mounted canvas without waiting for the chrome to render another day. */
