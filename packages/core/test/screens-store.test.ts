@@ -405,7 +405,7 @@ test('frames: records move the pages reading them, a source replaces its page\'s
   const h = harness();
   h.api.auto = () => ({ rev: 10, sources: { hero: { events: [{ $record: 'event:a' }] }, live: { events: [] } }, records: { ...event('a', 5), ...event('b', 5) }, live: { topic: 't' } });
   const { key } = open(h);
-  const surface = h.screens.open({ target: { kind: 'surface', id: 'sports.ticker' }, href: '/vela/v0/surfaces/sports.ticker/document?v=1', context: { channel: 'channel:1', chrome: true } });
+  const surface = h.screens.open({ target: { kind: 'surface', id: 'sports.ticker' }, href: '/vela/v0/surfaces/sports.ticker/document?v=1', context: { chrome: true } });
   opened.push(surface);
   await flush(); await flush();
   let heard = 0;
@@ -430,6 +430,34 @@ test('frames: records move the pages reading them, a source replaces its page\'s
   expect(h.box.get().screens.alerts.map(alert => alert.id)).toEqual(['al2', 'al3', 'al4', 'al5', 'al6']);
   h.screens.dismissAlert('al4');
   expect(h.box.get().screens.alerts.map(alert => alert.id)).toEqual(['al2', 'al3', 'al5', 'al6']);
+});
+
+test('a replayed score source cannot replace another channel’s contextual score', async () => {
+  const h = harness();
+  const target = { kind: 'surface', id: 'sports.scorebug' } as const;
+  const href = '/vela/v0/surfaces/sports.scorebug/document';
+  const game = (channel: string) => ({ event: { $record: `event:${channel}` } });
+  h.api.auto = read => {
+    const channel = read.context?.channel?.slice('channel:'.length);
+    if (!channel) throw new Error('The score read omitted its channel context');
+    return { rev: channel === 'football' ? 10 : 20, sources: { game: game(channel) }, records: event(channel, 1), live: { topic: channel } };
+  };
+  const hockey = h.screens.open({ target, href, context: { channel: 'channel:hockey', event: 'event:hockey' } });
+  const football = h.screens.open({ target, href, context: { channel: 'channel:football', event: 'event:football' } });
+  opened.push(hockey, football);
+  await flush();
+  const replay = JSON.stringify({ surface: target.id, source: 'game', rev: 20, value: game('hockey') });
+  h.screens.receive('source', replay);
+  expect(h.page(football.key).sources.game).toEqual(game('football'));
+  expect(h.page(hockey.key).sources.game).toEqual(game('hockey'));
+  await flush();
+  expect(h.api.calls.at(-1)!.read).toMatchObject({ sources: ['game'], context: { channel: 'channel:football', event: 'event:football' } });
+  hockey.release();
+  h.screens.receive('source', replay);
+  await flush();
+  expect(h.page(football.key).sources.game).toEqual(game('football'));
+  h.screens.receive('records', JSON.stringify({ records: event('football', 30, { score: '7' }) }));
+  expect(h.screens.records.get('event:football')?.value).toMatchObject({ score: '7' });
 });
 
 test('after a drop the stream reconnects since the pages\' revs then', async () => {
