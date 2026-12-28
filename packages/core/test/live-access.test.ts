@@ -161,3 +161,27 @@ test('late Live TV features cannot declare the outgoing server under the new ses
   expect(await access).toBeNull();
   expect(declarations).toBe(0);
 });
+
+test('switching viewers rereads guide permissions before the next Home response', async () => {
+  const session = new Session({
+    secrets: new MemoryStore(), device: { name: 'Desktop', platform: 'windows' }, appVersion: '1', artWidth: 1920,
+    media: { containers: ['mp4'], videoCodecs: ['h264'], audioCodecs: ['aac'], subtitleFormats: ['webvtt'], hls: false, mse: true },
+  });
+  const adapter = {
+    channels() {}, guide() {},
+    viewerLiveFeatures: async () => ({ liveTV: { available: true }, livePreview: { available: false } }),
+  };
+  const off = { available: false };
+  session.features = {
+    passwordSignIn: off, deviceGrant: off, quickConnect: off, descriptiveSearch: off, aiSearch: off,
+    proactiveFallback: off, extras: off, liveTV: { available: true },
+    liveCatchUp: { available: true, maxDays: 7, timeshift: off },
+  };
+  session.ready = async () => ({ record: { id: 'server' }, adapter, images: async () => ({}) }) as never;
+  session.tokens = async () => null;
+  const live = new Live(new StateBox({ live: initialLive } as VelaState), session, {} as Playback);
+  expect((await live.access())?.catchUp.archive).toBe(true);
+  session.resetSession();
+  expect((await live.access())?.catchUp.archive).toBe(false);
+  expect((await live.access())?.previewMode).toBe('off');
+});
