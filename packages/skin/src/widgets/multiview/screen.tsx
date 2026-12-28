@@ -24,12 +24,10 @@ import { PlayerIcon } from '../player/icons';
 import { TileOverlays } from '../../surfaces/player';
 import { refusalTitle } from './refusal';
 import type { LiveEventRef, MultiviewController, MultiviewTile, MultiviewView } from './controller';
-import { featureBand, slotRects, type MultiviewLayout, type Rect, type Size } from './layout';
+import { captionMetrics, captionRects, slotRects, type MultiviewLayout, type Rect, type Size } from './layout';
 
 const TV = Platform.isTV;
 const FADE = { duration: 320, easing: Easing.out(Easing.cubic) };
-/** The caption row's height under side-by-side and one-big tiles. */
-const CAPTION = TV ? 112 : Platform.OS === 'web' ? 84 : 64;
 const useTVEvents = typeof useTVEventHandler === 'function' ? useTVEventHandler : (_handler: (event: { eventType?: string }) => void) => undefined;
 
 export interface MultiviewScreenProps {
@@ -72,10 +70,11 @@ export function MultiviewScreen({ controller, Player, channels, onLeave }: Multi
   const byId = useMemo(() => new Map(channels.map(channel => [channel.id, channel])), [channels]);
   const gap = look.px(TV ? 14 : Platform.OS === 'web' ? 10 : 6);
   const count = view.tiles.length;
-  // Side by side and one big + three small say what is on each tile under the tiles.
-  const captioned = count > 1 && size.width >= size.height && (view.layout === 'feature' || view.layout === 'split');
-  const caption = captioned ? look.px(CAPTION) : 0;
+  const captioned = count > 1 && size.width >= size.height && view.layout !== 'single';
+  const captionLook = captionMetrics(view.layout, TV, scale, screen.fontScale, Platform.OS === 'web' && !TV ? 84 : undefined);
+  const caption = captioned ? captionLook.height : 0;
   const rects = useMemo(() => slotRects(view.layout, count, size, gap, caption), [view.layout, count, size, gap, caption]);
+  const captions = useMemo(() => captionRects(view.layout, rects, size, gap, caption), [view.layout, rects, size, gap, caption]);
   const full: Rect = { x: 0, y: 0, width: size.width, height: size.height };
   // Each tile asks for the stream height it is drawn at, in device pixels.
   const heights = view.tiles.map((tile, index) => `${tile.slot}:${Math.round((view.fullscreen === tile.slot ? size.height : rects[index]?.height ?? 0) * PixelRatio.get())}`).join(',');
@@ -148,7 +147,7 @@ export function MultiviewScreen({ controller, Player, channels, onLeave }: Multi
     if (width > 0 && height > 0 && (width !== size.width || height !== size.height)) setSize({ width, height });
   };
 
-  const hint = useHint(look, still, count > 0 && view.phase === 'open' && view.fullscreen < 0);
+  const hint = useHint(look, still, count > 0 && view.phase === 'open' && view.fullscreen < 0, captioned);
   const name = (id: string) => byId.get(id)?.name ?? '';
 
   return (
@@ -157,7 +156,7 @@ export function MultiviewScreen({ controller, Player, channels, onLeave }: Multi
         <TilePicture key={tile.slot} tile={tile} look={look} still={still} Player={Player} controller={controller}
           rect={view.fullscreen === tile.slot ? full : rects[index] ?? full}
           fullscreen={view.fullscreen === tile.slot} hidden={view.fullscreen >= 0 && view.fullscreen !== tile.slot}
-          focused={view.focused === tile.slot} channel={byId.get(tile.channelId)} />
+          focused={view.focused === tile.slot} captioned={captioned} channel={byId.get(tile.channelId)} />
       ))}
       {view.tiles.map((tile, index) => {
         const fullscreen = view.fullscreen === tile.slot;
@@ -182,7 +181,7 @@ export function MultiviewScreen({ controller, Player, channels, onLeave }: Multi
           onOptions={() => setPanel({ slot: tile.slot, mode: 'actions' })} />;
       })}
       {view.fullscreen < 0 && captioned ? (
-        <Captions key={view.layout} look={look} still={still} view={view} rects={rects} size={size} gap={gap} byId={byId} />
+        <Captions key={view.layout} look={look} still={still} view={view} rects={captions} metrics={captionLook} byId={byId} />
       ) : null}
       {count === 0 ? <Empty look={look} onAdd={() => setPanel({ slot: -1, mode: 'add' })} onLeave={onLeave} preferred={!panelOpen} /> : null}
       {view.phase === 'failed' ? <Notice look={look} text={view.failure ?? msg('multiview.failed')} /> : null}
@@ -203,9 +202,9 @@ export function MultiviewScreen({ controller, Player, channels, onLeave }: Multi
 }
 
 /** A slot-sized host gives the native surface the same bounds as the surrounding chrome. */
-function TilePicture({ tile, rect, look, still, fullscreen, hidden, focused, channel, Player, controller }: {
+function TilePicture({ tile, rect, look, still, fullscreen, hidden, focused, captioned, channel, Player, controller }: {
   tile: MultiviewTile; rect: Rect; look: MultiviewLook; still: boolean; fullscreen: boolean; hidden: boolean;
-  focused: boolean; channel: GuideChannel | undefined; Player: ComponentType<VelaPlayerViewProps>;
+  focused: boolean; captioned: boolean; channel: GuideChannel | undefined; Player: ComponentType<VelaPlayerViewProps>;
   controller: MultiviewController;
 }) {
   const v = useRef({ opacity: new Animated.Value(0), picture: new Animated.Value(0), ring: new Animated.Value(0) }).current;
@@ -223,6 +222,8 @@ function TilePicture({ tile, rect, look, still, fullscreen, hidden, focused, cha
   }, [focused, fullscreen, still, v]);
 
   const radius = fullscreen ? 0 : look.radiusTile;
+  const overlayInset = look.px(TV ? 18 : 10);
+  const overlayWidth = Math.max(0, rect.width - overlayInset * 2);
 
   return (
     <Animated.View pointerEvents="none" style={{
@@ -245,8 +246,8 @@ function TilePicture({ tile, rect, look, still, fullscreen, hidden, focused, cha
         ) : null}
         {tile.liveEvent && playing ? (
           <Animated.View style={{ position: 'absolute', left: 0, top: 0 } as never}>
-            <View style={{ padding: look.px(TV ? 18 : 10) }}>
-              <TileOverlays channelId={tile.channelId} eventId={tile.liveEvent.id} feed={tile.liveEvent.feed} width={fullscreen ? rect.width : Math.min(rect.width, 600)} />
+            <View style={{ padding: overlayInset }}>
+              <TileOverlays channelId={tile.channelId} eventId={tile.liveEvent.id} feed={tile.liveEvent.feed} width={fullscreen ? overlayWidth : Math.min(overlayWidth, 600)} />
             </View>
           </Animated.View>
         ) : null}
@@ -258,7 +259,7 @@ function TilePicture({ tile, rect, look, still, fullscreen, hidden, focused, cha
           </View>
         ) : null}
         <TileNotice look={look} text={tile.notice} still={still} />
-        {focused && !tile.muted && playing && !fullscreen ? (
+        {focused && !tile.muted && playing && !fullscreen && !captioned ? (
           <Animated.View style={{ position: 'absolute', right: 0, bottom: 0 } as never}>
             <View style={{ margin: look.px(TV ? 16 : 9), flexDirection: 'row', alignItems: 'center', gap: look.px(6), paddingVertical: look.px(TV ? 6 : 4), paddingHorizontal: look.px(TV ? 12 : 8),
               borderRadius: look.px(999), backgroundColor: 'rgba(11, 15, 26, 0.78)' }}>
@@ -339,43 +340,28 @@ function TuningDots({ look }: { look: MultiviewLook }) {
   );
 }
 
-/** What is on each tile, where the layout leaves room: under each tile side by side, and in the band
- * under one big + three small. The tile with the audio is marked. */
-function Captions({ look, still, view, rects, size, gap, byId }: {
-  look: MultiviewLook; still: boolean; view: MultiviewView; rects: Rect[]; size: Size; gap: number;
+/** The channel and programme in the space reserved outside each video surface. */
+function Captions({ look, still, view, rects, metrics, byId }: {
+  look: MultiviewLook; still: boolean; view: MultiviewView; rects: Rect[]; metrics: ReturnType<typeof captionMetrics>;
   byId: Map<string, GuideChannel>;
 }) {
   const opacity = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     Animated.timing(opacity, { toValue: 1, duration: still ? 0 : 420, delay: still ? 0 : 160, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
   }, [opacity, still]);
-  if (view.layout === 'split') {
-    return <>{view.tiles.map((tile, index) => {
-      const rect = rects[index];
-      if (!rect) return null;
-      const top = rect.y + rect.height + gap;
-      if (size.height - top < look.px(CAPTION)) return null;
-      return <Animated.View key={tile.slot} pointerEvents="none" style={{ position: 'absolute', left: rect.x, top, width: rect.width, opacity }}>
-        <Caption look={look} tile={tile} channel={byId.get(tile.channelId)} focused={view.focused === tile.slot} />
-      </Animated.View>;
-    })}</>;
-  }
-  const band = featureBand(size, gap, look.px(CAPTION));
-  if (band.y + band.height > size.height) return null;
-  return (
-    <Animated.View pointerEvents="none" style={{ position: 'absolute', left: band.x, top: band.y, width: band.width, height: band.height,
-      flexDirection: 'row', gap, alignItems: 'center', opacity }}>
-      {view.tiles.map(tile => (
-        <View key={tile.slot} style={{ flex: 1, minWidth: 0 }}>
-          <Caption look={look} tile={tile} channel={byId.get(tile.channelId)} focused={view.focused === tile.slot} />
-        </View>
-      ))}
-    </Animated.View>
-  );
+  return <>{view.tiles.map((tile, index) => {
+    const rect = rects[index];
+    if (!rect) return null;
+    return <Animated.View key={tile.slot} pointerEvents="none" style={{ position: 'absolute', zIndex: 4,
+      left: rect.x, top: rect.y, width: rect.width, height: rect.height, justifyContent: 'center', overflow: 'hidden', opacity }}>
+      <Caption look={look} metrics={metrics} tile={tile} channel={byId.get(tile.channelId)} focused={view.focused === tile.slot} />
+    </Animated.View>;
+  })}</>;
 }
 
-function Caption({ look, tile, channel, focused }: {
-  look: MultiviewLook; tile: MultiviewTile; channel: GuideChannel | undefined; focused: boolean;
+function Caption({ look, metrics, tile, channel, focused }: {
+  look: MultiviewLook; metrics: ReturnType<typeof captionMetrics>;
+  tile: MultiviewTile; channel: GuideChannel | undefined; focused: boolean;
 }) {
   const ring = useRef(new Animated.Value(focused ? 1 : 0)).current;
   useEffect(() => {
@@ -383,20 +369,17 @@ function Caption({ look, tile, channel, focused }: {
   }, [focused, ring]);
   const name = channel?.name ?? '';
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: look.px(TV ? 16 : 10), padding: look.px(TV ? 14 : 8), borderRadius: look.radiusCell, overflow: 'hidden' }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: metrics.gap, padding: metrics.padding, borderRadius: look.radiusCell, overflow: 'hidden' }}>
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: look.live, borderRadius: look.radiusCell, borderWidth: look.px(1), borderColor: look.liveEdge, opacity: ring }]} />
-      <LogoTile look={look} logo={channel?.logo ?? ''} name={name} channelId={channel?.id} width={look.px(TV ? 112 : 60)} height={look.px(TV ? 66 : 36)} radius={look.px(TV ? 10 : 6)} size={look.px(TV ? 13 : 10)} />
-      <View style={{ flex: 1, minWidth: 0, gap: look.px(TV ? 4 : 2) }}>
+      <LogoTile look={look} logo={channel?.logo ?? ''} name={name} channelId={channel?.id} width={metrics.logoWidth} height={metrics.logoHeight} radius={look.px(TV ? 10 : 6)} size={look.px(TV ? 13 : 10)} />
+      <View style={{ flex: 1, minWidth: 0, gap: metrics.textGap }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: look.px(8) }}>
           {focused && !tile.muted ? <PlayerIcon name="speaker" size={look.px(TV ? 20 : 14)} color={look.accent} /> : null}
-          <Line look={look} size={look.px(TV ? 13 : 12)} weight={700} color={focused ? look.ink : look.inkSecondary} style={{ flexShrink: 1 }}>
+          <Line look={look} size={metrics.titleSize} weight={700} color={focused ? look.ink : look.inkSecondary} style={{ flexShrink: 1, lineHeight: metrics.titleLine }}>
             {channel ? `${channel.number} · ${name}` : ''}
           </Line>
         </View>
-        {channel?.now ? <Line look={look} size={look.px(TV ? 12 : 11)} color={look.inkQuiet}>{channel.now}</Line> : null}
-        {tile.liveEvent ? <View style={{ marginTop: look.px(TV ? 4 : 2), alignSelf: 'flex-start' }}>
-          <TileOverlays channelId={tile.channelId} eventId={tile.liveEvent.id} feed={tile.liveEvent.feed} width={look.px(320)} />
-        </View> : null}
+        {channel?.now ? <Line look={look} size={metrics.detailSize} color={look.inkQuiet} style={{ lineHeight: metrics.detailLine }}>{channel.now}</Line> : null}
       </View>
     </View>
   );
@@ -477,7 +460,7 @@ function Notice({ look, text }: { look: MultiviewLook; text: string }) {
 }
 
 /** How to use the screen, shown for a moment when the tiles first play. */
-function useHint(look: MultiviewLook, still: boolean, ready: boolean) {
+function useHint(look: MultiviewLook, still: boolean, ready: boolean, captioned: boolean) {
   const mouse = useAndroidMouse();
   const touch = !TV && Platform.OS !== 'web' && !mouse;
   const opacity = useRef(new Animated.Value(0)).current;
@@ -493,7 +476,8 @@ function useHint(look: MultiviewLook, still: boolean, ready: boolean) {
     ]).start();
   }, [ready, still, opacity]);
   return (
-    <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: look.px(TV ? 44 : 18), alignItems: 'center', opacity, zIndex: 4 }}>
+    <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, alignItems: 'center', opacity, zIndex: 4,
+      ...(captioned ? { top: look.px(TV ? 14 : 6) } : { bottom: look.px(TV ? 44 : 18) }) }}>
       <View style={{ paddingVertical: look.px(TV ? 10 : 7), paddingHorizontal: look.px(TV ? 22 : 14), borderRadius: look.px(999), backgroundColor: 'rgba(11, 15, 26, 0.82)' }}>
         <Line look={look} size={look.px(TV ? 14 : 12)} weight={600} color={look.ink}>{msg(touch ? 'multiview.hintTouch' : 'multiview.hint')}</Line>
       </View>
