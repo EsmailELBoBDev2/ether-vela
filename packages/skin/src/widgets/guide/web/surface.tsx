@@ -253,9 +253,12 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     const key = `${channel.id}:${focus?.programme ?? ''}:${Math.floor(minute)}`;
     if (!press && key === selectionKey) return;
     selectionKey = key;
+    // The hit target and its airing time belong to the same painted listings.
+    // A newer controller read can arrive between drawing the button and Select.
+    const watch = focus && (focus.rail || press && engine.airing(focus.index, minute));
     props.onProgramme({ nativeEvent: { channel: channel.id, minute, id: focus?.programme,
       press, focused: Boolean(activeButton()), startsAt: engine.data?.startsAt,
-      action: focus?.rail ? 'watch' : !press ? 'details' : undefined } });
+      action: watch ? 'watch' : !press ? 'details' : undefined } });
   }
 
   function publishWindow(now: number, resting: boolean) {
@@ -348,10 +351,9 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
   }
 
   function keyDown(event: KeyboardEvent) {
-    const active = activeButton();
-    if (!read().active || !active || event.altKey || event.metaKey || event.ctrlKey) return;
+    const target = metadata.get(event.target as HTMLButtonElement);
+    if (!read().active || !target || event.altKey || event.metaKey || event.ctrlKey) return;
     const key = event.key;
-    const target = metadata.get(active)!;
     if (key === 'Enter') {
       // Activate the programme on this keydown. The next listings frame can
       // move a transparent button before the browser dispatches its click.

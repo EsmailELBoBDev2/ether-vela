@@ -276,6 +276,14 @@ export class GuideEngine {
     }
   }
 
+  airing(index: number, minute: number) {
+    const now = this.data?.now ?? -1;
+    if (now < 0) return false;
+    const cell = this.cell(index, minute);
+    const live = now + this.origin;
+    return !!cell && cell.from <= live && cell.to > live;
+  }
+
   pending(index: number, from: number, to = from + 0.000001) {
     const row = this.channels[index] && this.rows.get(this.channels[index]!.id);
     return !row || !covers(row.coverage, from + this.origin, to + this.origin);

@@ -350,7 +350,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     const channel = guide && guide.startsAt === p.model.startsAt && (!touch || guide.minutes === p.model.minutes)
       ? guideRowById(guideClockRows(guide), e.channel) ?? gridChannel : gridChannel;
     if (!channel) return;
-    if (e.action === 'watch') { p.onWatch(channel.id); return; }
+    if (e.action === 'watch') { p.onWatch(channel.id, e.id); return; }
     const delta = e.startsAt !== undefined && p.model.startsAt !== undefined ? (e.startsAt - p.model.startsAt) / 60000 : 0;
     time.current = e.minute + delta;
     if (e.startsAt !== undefined) origin.current = p.model.startsAt;

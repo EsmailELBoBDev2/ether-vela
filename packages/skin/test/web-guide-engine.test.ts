@@ -204,3 +204,11 @@ test('an explicit return restores the programme while retaining the wheel positi
   expect(guide.cell()?.id).toBe('next');
   expect([guide.x, guide.y]).toEqual([350, 150]);
 });
+
+test('Select watches only a painted programme overlapping the live marker', () => {
+  const guide = engine();
+  expect(guide.airing(0, 49)).toBe(true);
+  expect(guide.airing(0, 29)).toBe(false);
+  expect(guide.airing(0, 120)).toBe(false);
+  expect(guide.airing(0, 350)).toBe(false);
+});

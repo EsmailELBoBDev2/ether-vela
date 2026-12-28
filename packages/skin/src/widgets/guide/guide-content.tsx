@@ -670,7 +670,7 @@ interface BodyProps {
   onSelect(channel: GuideChannel, programme: GuideProgramme | null): void;
   onPreviewFocus(channelId: string): void;
   onPress(channel: GuideChannel, programme: GuideProgramme): void;
-  onWatch(channelId: string): void;
+  onWatch(channelId: string, programmeId?: string): void;
   onRange(from: number, to: number, near?: { from: number; to: number }): void;
   onVisible(ids: string[]): void;
   onViewport: GridProps['onViewport'];
