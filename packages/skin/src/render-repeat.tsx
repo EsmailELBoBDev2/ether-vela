@@ -255,7 +255,7 @@ export function LazyRepeat<T>({ axis, first, batch, restReach, items, draw, chil
           return current === at && at < total.current ? next : n;
         });
         // A press on the remote waits for these: they come before anything drawn ahead.
-        if (quietAfterScroll || requested) mount();
+        if (quietAfterScroll || requested || windowShelves && moving) mount();
         else startTransition(mount);
       };
       const warming = !requested && (viewportOnly || (lite && !moving && !lazyNear(axis, rect, screen, 0)));
@@ -324,26 +324,37 @@ const WindowedShelf = memo(function WindowedShelf({ children }: { children: Reac
   const route = useContext(RouteLayout);
   const frame = useRef<HostInstance>(null);
   const height = useRef(0);
+  const top = useRef<number | undefined>(undefined);
   const [shown, setShown] = useState(true);
-  useEffect(() => {
-    let measuring = false;
-    let current = true;
-    const unsubscribe = route?.onScroll(() => {
-      if (measuring || !height.current) return;
-      measuring = true;
-      frame.current?.measureInWindow((_x, y, width, h) => {
-        measuring = false;
-        if (!current || !width || !h) return;
-        const screen = Dimensions.get('window').height;
-        const margin = screen * (shown ? 2 : 1);
-        const near = y + h > -margin && y < screen + margin;
-        if (near !== shown) setShown(near);
-      });
-    });
-    return () => { current = false; unsubscribe?.(); };
-  }, [route, shown]);
+  const mounted = useRef(shown);
+  const scroll = route?.scrollY;
+  const check = useCallback(() => {
+    const contentY = top.current;
+    if (contentY === undefined || !scroll) return;
+    const screen = Dimensions.get('window').height;
+    const y = contentY - scroll.get();
+    const margin = screen * (mounted.current ? 2 : 1);
+    const near = y + height.current > -margin && y < screen + margin;
+    if (near !== mounted.current) {
+      mounted.current = near;
+      setShown(near);
+    }
+  }, [scroll]);
+  useLayoutEffect(() => scroll?.listen(check), [check, scroll]);
   return <View ref={frame} collapsable={false} style={shown ? undefined : { height: height.current }}
-    onLayout={shown ? event => { height.current = event.nativeEvent.layout.height; } : undefined}>
+    onLayout={event => {
+      const nextHeight = event.nativeEvent.layout.height;
+      if (nextHeight <= 0) return;
+      if (mounted.current) height.current = nextHeight;
+      const view = frame.current;
+      // Measure when Yoga moves the shelf. Scrolling uses the last content coordinate
+      // and a shared offset, with no per-frame native queries for each shelf.
+      view?.measureInWindow((_x, y, width) => {
+        if (frame.current !== view || !width) return;
+        top.current = y + (scroll?.get() ?? 0);
+        check();
+      });
+    }}>
     {shown ? children : null}
   </View>;
 });
