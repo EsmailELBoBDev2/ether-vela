@@ -2209,10 +2209,11 @@ for (const host of ['TV', 'phone', 'web']) {
   });
 }
 
-test('session writes to the playback cursor stay identical to main', async () => {
+test('only these session writes move the playback cursor', async () => {
   const source = await Bun.file(new URL('../../src/widgets/player/session.ts', import.meta.url)).text();
   const writes = source.split('\n').filter(line => /\b(position|paused|presented)\.current\s*=[^=]/.test(line));
   expect(writes.map(line => line.trim())).toEqual([
+    'presented.current = false;', // a seek the native bar made
     'if (positionSeconds === undefined) presented.current = false;',
     'presented.current = false;',
     'position.current = 0;',
