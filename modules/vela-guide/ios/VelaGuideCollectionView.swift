@@ -254,6 +254,8 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     private var placeholderBorder = UIColor.lightGray.withAlphaComponent(0.22).cgColor
     private let ruler = UIView(), railHost = UIView()
     private let openingCover = UIView()
+    private var openingFallback: DispatchWorkItem?
+    private var openingPainted = false
     private let dayLabel = UILabel(), nowPill = UILabel()
     private var timeLabels: [Int: (String, Bool)] = [:]
     private var rail: CGFloat = 320, rulerHeight: CGFloat = 44
@@ -355,6 +357,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         else {
             frameLink?.invalidate(); frameLink = nil
             nativeDiagnostics.stop()
+            openingFallback?.cancel(); openingFallback = nil
             windowWork?.cancel(); windowWork = nil
             focusedWindowWork?.cancel(); focusedWindowWork = nil; pendingProgramme = nil
         }
@@ -871,7 +874,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         let first = max(0, min(channels.count, Int(offset.y / layout.row)))
         while paints.count < count {
             let slot = GuidePaintSlot()
-            if !openingCover.isHidden { slot.view.onPictureReady = { [weak self] in self?.revealOpeningPage() } }
+            if !openingPainted { slot.view.onPictureReady = { [weak self] in self?.revealOpeningPage() } }
             collection.addSubview(slot.watch)
             paints.append(slot)
         }
@@ -970,17 +973,33 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         revealOpeningPage()
     }
 
-    private func revealOpeningPage() {
-        guard !openingCover.isHidden, hasPosition, window != nil, !paints.isEmpty,
+    private func revealOpeningPage(allowPending: Bool = false) {
+        guard !openingPainted, hasPosition, window != nil, !paints.isEmpty,
               collection.bounds.height > 0 else { return }
         let first = max(0, Int(floor(collection.bounds.minY / layout.row)))
         let end = min(channels.count, Int(ceil(collection.bounds.maxY / layout.row)))
-        guard first < end, (first..<end).allSatisfy({ index in
+        guard first < end else { return }
+        let complete = (first..<end).allSatisfy { index in
             let slot = paints[index % paints.count]
             return slot.channel == channels[index]["id"] as? String
                 && (emptyRows[slot.channel] != nil || drawings[slot.channel] != nil && slot.view.hasPicture)
-        }) else { return }
+        }
+        if !complete, !openingCover.isHidden, !allowPending, openingFallback == nil {
+            let fallback = DispatchWorkItem { [weak self] in
+                self?.openingFallback = nil
+                self?.revealOpeningPage(allowPending: true)
+            }
+            openingFallback = fallback
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: fallback)
+        }
+        guard complete || allowPending else { return }
+        openingFallback?.cancel(); openingFallback = nil
+        if !complete, !openingCover.isHidden, diagnostics {
+            GuideNativeDiagnostics.trace("Vela native guide opening shows pending row frames rows=\(end - first)")
+        }
         openingCover.isHidden = true
+        guard complete else { return }
+        openingPainted = true
         for slot in paints { slot.view.onPictureReady = nil }
         if diagnostics { nativeDiagnostics.firstDraw(rows: end - first) }
     }
