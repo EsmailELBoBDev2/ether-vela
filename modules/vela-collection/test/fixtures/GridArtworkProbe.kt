@@ -39,6 +39,13 @@ fun main() {
   val ambiguous = "http://server:7867/vela/v0/images/poster?w=600&w=400"
   check(gridArtworkURL(ambiguous, 238) == ambiguous)
 
+  val pressed = CardPressIdentity(1, Position("movies", 4), "A")
+  check(pressed.heldAction(1, "A") == pressed)
+  check(pressed.heldAction(1, "B") == null)
+  check(pressed.heldAction(2, "A") == null)
+  check(pressed.heldAction(1, null) == null)
+  check(pressed.heldAction(null, "A") == null)
+
   val motion = CollectionHoldMotion(0)
   check(motion.pixels(10, 150f) == 1)
   check(motion.pixels(20, 150f) == 2)
