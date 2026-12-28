@@ -58,6 +58,8 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   private var serial = Long.MIN_VALUE
   private var pendingOpeningLeft: Double? = null
   private var lastWindow: GuideWindow? = null
+  private var lastDrive: String? = null
+  private var verticalDrive = "down"
   private var requestedMinute: Int? = null
   private var lastRequestedMinute: Int? = null
   private var folded = false
@@ -342,7 +344,9 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
 
   private fun move(nextX: Double, nextY: Double) {
     x = nextX.coerceIn(0.0, g.maxX)
-    y = nextY.coerceIn(0.0, g.maxY)
+    val offset = nextY.coerceIn(0.0, g.maxY)
+    if (axis == GuideTouchAxis.Vertical && offset != y) verticalDrive = if (offset < y) "up" else "down"
+    y = offset
     val current = data ?: return
     val progress = guideTouchFoldProgress(y, current.phone, current.reduceMotion)
     folded = guideTouchFolded(y, current.phone, folded)
@@ -450,7 +454,14 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   private fun reportWindow(rest: Boolean) {
     if (!ready || channels.isEmpty()) return
     val window = g.window(x, y)
-    if (window == lastWindow && folded == reportedFold && requestedMinute == lastRequestedMinute) return
+    // Prepare rows before a touch starts. Once it moves, the same bounded batch follows the fling.
+    val drive = when {
+      g.list -> null
+      resting -> "rest"
+      axis == GuideTouchAxis.Vertical -> verticalDrive
+      else -> null
+    }
+    if (window == lastWindow && drive == lastDrive && folded == reportedFold && requestedMinute == lastRequestedMinute) return
     if (!windowGate.take(SystemClock.uptimeMillis(), rest)) {
       if (!windowReportScheduled) {
         windowReportScheduled = true
@@ -461,10 +472,11 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     removeCallbacks(trailingWindow)
     windowReportScheduled = false
     lastWindow = window
+    lastDrive = drive
     reportedFold = folded
     lastRequestedMinute = requestedMinute
     onWindow(mapOf("first" to window.first, "last" to window.last, "from" to window.from, "to" to window.to,
-      "channel" to channels[window.first].id, "folded" to folded, "requestedMinute" to requestedMinute))
+      "channel" to channels[window.first].id, "folded" to folded, "requestedMinute" to requestedMinute, "drive" to drive))
   }
 
   private var windowReportScheduled = false

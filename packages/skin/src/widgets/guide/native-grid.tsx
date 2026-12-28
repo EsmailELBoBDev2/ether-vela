@@ -312,7 +312,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       return before.from === after.from && before.to === after.to ? old : v;
     });
     if (v.folded !== undefined) p.phone?.onFold(v.folded);
-    p.onViewport(p.rows, first, v.last - v.first, touch ? undefined : v.drive);
+    p.onViewport(p.rows, first, v.last - v.first, touch && !android ? undefined : v.drive);
     if (!p.nowList) {
       if (!touch && (v.drive === 'left' || v.drive === 'right')) {
         // Stable three-hour buckets share earlier requests while the view moves
