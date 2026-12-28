@@ -40,6 +40,14 @@ internal fun <T : GuideInterval> guideTouchRetainCells(previous: List<T>, incomi
   addAll(previous.filter { it.start >= to && it.start < keepTo })
 }
 
+/** A fresh Guide opened just after midnight can receive yesterday after today. */
+internal fun guideTouchOpeningBeforeOrigin(minute: Double, now: Double, left: Double?,
+  phone: Boolean, visibleMinutes: Double): Double? {
+  if (now < 0 || abs(minute - now) > 1 || (left != null && left != 0.0)) return null
+  val requested = if (phone) minute - visibleMinutes / 3 else floor((minute - 30) / 30) * 30
+  return requested.takeIf { it < 0 }
+}
+
 internal class GuideTouchGeometry {
   var width = 0f
   var height = 0f

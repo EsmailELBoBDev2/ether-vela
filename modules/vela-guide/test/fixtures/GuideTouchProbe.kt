@@ -50,6 +50,11 @@ fun main() {
   val previous = listOf(TouchCell(0.0, 30.0), before, TouchCell(60.0, 90.0), after, TouchCell(150.0, 180.0))
   check(guideTouchRetainCells(previous, listOf(replacement), 60.0, 120.0, 30.0, 150.0) ==
     listOf(before, replacement, after))
+  check(guideTouchOpeningBeforeOrigin(4.0, 4.0, 0.0, false, 180.0) == -30.0)
+  check(guideTouchOpeningBeforeOrigin(4.0, 4.0, null, true, 72.0) == -20.0)
+  check(guideTouchOpeningBeforeOrigin(34.0, 34.0, null, true, 72.0) == null)
+  check(guideTouchOpeningBeforeOrigin(4.0, 28.0, null, true, 72.0) == null)
+  check(guideTouchOpeningBeforeOrigin(4.0, 4.0, 3.0, false, 180.0) == null)
 
   val layout = GuideTouchGeometry().apply {
     width = 360f

@@ -55,6 +55,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   private var dataJson: String? = null
   private var command: Command? = null
   private var serial = Long.MIN_VALUE
+  private var pendingOpeningLeft: Double? = null
   private var lastWindow: GuideWindow? = null
   private var requestedMinute: Int? = null
   private var lastRequestedMinute: Int? = null
@@ -183,6 +184,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     popup = null
     scroller.forceFinished(true)
     requestedMinute = null
+    pendingOpeningLeft = null
     preferHighRefresh(false)
     removeCallbacks(trailingWindow)
     windowReportScheduled = false
@@ -228,9 +230,15 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     updateGeometry()
     val delta = if (old == null) 0.0 else (old.grid.startsAt - next.grid.startsAt) / 60_000.0
     val target = anchor?.let(lineup.value.index::get) ?: oldIndex
-    if (replacement != null || old?.grid?.scale != next.grid.scale || old?.grid?.row != next.grid.row || delta != 0.0) {
+    val opening = pendingOpeningLeft?.plus(delta)
+    val prepared = next.grid.rows.firstOrNull { it.loaded && it.listed }
+    val openingReady = opening != null && opening >= 0 && prepared != null &&
+      opening >= prepared.from && opening + g.timeline / g.scale <= prepared.to
+    pendingOpeningLeft = opening.takeUnless { openingReady }
+    if (openingReady || replacement != null || old?.grid?.scale != next.grid.scale || old?.grid?.row != next.grid.row || delta != 0.0) {
       scroller.forceFinished(true)
-      move((x / (old?.grid?.scale ?: g.scale) + delta) * g.scale, g.rowTop(target) + inset)
+      val left = if (openingReady && opening != null) opening else (x / (old?.grid?.scale ?: g.scale) + delta)
+      move(left * g.scale, g.rowTop(target) + inset)
       selectedMinute += delta
     } else move(x, y)
     applyCommand()
@@ -283,6 +291,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     val next = (raw["serial"] as? Number)?.toLong() ?: return
     if (next <= serial) return
     serial = next
+    pendingOpeningLeft = null
     command = Command(raw["channel"] as? String ?: "", (raw["minute"] as? Number)?.toDouble() ?: 0.0,
       (raw["left"] as? Number)?.toDouble(), (raw["startsAt"] as? Number)?.toLong())
     applyCommand()
@@ -297,6 +306,10 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     val minute = next.minute + delta
     if (g.list || minute in 0.0..<current.minutes) command = null
     val row = lineup.value.index[next.channel]
+    if (serial == 0L && !g.list) {
+      pendingOpeningLeft = guideTouchOpeningBeforeOrigin(minute, current.now, next.left,
+        data?.phone == true, g.timeline.toDouble() / g.scale)
+    }
     val left = (next.left?.plus(delta) ?: (minute - g.timeline / g.scale / 3)) * g.scale
     scroller.forceFinished(true)
     requestedMinute = null
@@ -443,6 +456,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
         lastRawY = downRawY
         axis = GuideTouchAxis.Pending
         requestedMinute = null
+        pendingOpeningLeft = null
         held = false
         interruptedFling = !scroller.isFinished
         scroller.forceFinished(true)
