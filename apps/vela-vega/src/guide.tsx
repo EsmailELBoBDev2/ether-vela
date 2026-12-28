@@ -69,6 +69,7 @@ const VegaGuideSurface: NativeGuideSurface = ({ active, channels, data, command,
   />;
 };
 VegaGuideSurface.selfDrawn = true;
+VegaGuideSurface.windowLogos = true;
 VegaGuideSurface.releaseDuringPlayback = true;
 export const GuideSurface = available ? VegaGuideSurface : undefined;
 

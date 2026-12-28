@@ -57,6 +57,22 @@ test('native lineup keeps its identity across programme loads and changes image 
   expect(changed[0]!.logoKey).not.toBe(first[0]!.logoKey);
 });
 
+test('a native lineup with window logos reads artwork only in its paint rows', () => {
+  const reads: number[] = [];
+  const rows = Array.from({ length: 20_000 }, (_, i) => ({
+    id: `channel-${i}`, name: `Channel ${i}`, number: String(i + 1), programmes: [],
+    get logo() { reads.push(i); return `/logo/${i}`; },
+  })) as GuideChannel[];
+  const lineup = nativeGuideLineup(rows, [], true, undefined, undefined, true);
+  expect(lineup).toHaveLength(20_000);
+  expect(lineup[400]?.logo).toBe('');
+  expect(nativeGuideLineup(rows.slice(), lineup, true, rows, undefined, true)).toBe(lineup);
+  expect(reads).toHaveLength(0);
+  const window = nativeGuideChannels(rows.slice(400, 405), 0, 180);
+  expect(window.map(row => row.logo)).toEqual([400, 401, 402, 403, 404].map(i => `/logo/${i}`));
+  expect(reads).toEqual([400, 401, 402, 403, 404]);
+});
+
 test('a shared lineup basis restricts metadata comparisons to changed listing rows', () => {
   const base = Array.from({ length: 15_000 }, (_, i) => ({
     id: `channel-${i}`, name: `Channel ${i}`, number: String(i), logo: '', group: 'Local', favorite: false,

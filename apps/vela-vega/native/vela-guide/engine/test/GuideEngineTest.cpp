@@ -67,6 +67,7 @@ struct Probe : DrawSink {
     std::array<float, 32> rowY{};
     size_t rowCount = 0;
     std::string_view airingTitle;
+    std::string_view lastImage;
 
     void rect(float x, float, float w, float h, RGBA colour) override {
         ++calls;
@@ -104,7 +105,7 @@ struct Probe : DrawSink {
             ++rails;
         }
     }
-    void image(float, float, float, float, float, std::string_view) override { ++calls; }
+    void image(float, float, float, float, float, std::string_view image) override { lastImage = image; ++calls; }
     void pushClip(float, float, float w, float h) override { CHECK(w >= 0 && h >= 0); ++depth; ++calls; }
     void popClip() override { --depth; CHECK(depth >= 0); ++calls; }
 };
@@ -230,6 +231,27 @@ std::string payload(int first, int count, int from, int to, int64_t start = 0, b
          << "\"loadedRanges\":[{\"from\":" << from << ",\"to\":" << to << "}],\"rows\":[" << rows.str()
          << "],\"drawings\":[" << drawings.str() << "],\"ticks\":[" << tick.str() << "]}";
     return json.str();
+}
+
+void logosFollowThePaintRows() {
+    GuideEngine engine;
+    engine.setChannels(R"([{"id":"0","name":"Channel","number":"1","logo":"legacy-logo"}])");
+    engine.setSize(690, 304, 1);
+    const auto plain = payload(0, 1, 0, 180);
+    engine.setData(plain);
+    CHECK(draw(engine).lastImage == "legacy-logo");
+
+    auto first = plain;
+    replace(first, R"("id":"0","loaded")", R"("id":"0","logo":"window-logo","loaded")");
+    engine.setData(first);
+    CHECK(draw(engine).lastImage == "window-logo");
+    engine.setData(plain);
+    CHECK(draw(engine).lastImage == "window-logo");
+
+    auto removed = plain;
+    replace(removed, R"("id":"0","loaded")", R"("id":"0","logo":"","loaded")");
+    engine.setData(removed);
+    CHECK(draw(engine).lastImage.empty());
 }
 
 void cacheAndNavigation() {
@@ -455,6 +477,7 @@ void bounds() {
 int main(int argc, char** argv) {
     CHECK(argc == 2);
     capturedPayload(argv[1]);
+    logosFollowThePaintRows();
     cacheAndNavigation();
     sustainedGlides();
     glidesWaitForListings();

@@ -121,6 +121,7 @@ struct Row {
     std::vector<Range> coverage;
     std::vector<Range> unavailable;
     std::string group;
+    std::optional<std::string> logo;
     std::optional<float> progress;
     std::optional<bool> favourite;
 
@@ -253,6 +254,8 @@ Data dataFrom(const Json& raw) {
 }
 
 void updateRow(Row& row, const Json& raw, const Json& drawing, const Data& data) {
+    const auto& logo = raw.get("logo");
+    if (logo.kind == Json::Kind::String) row.logo = logo.string;
     const auto& rail = raw.get("android");
     if (rail.get("favourite").kind == Json::Kind::Boolean) row.favourite = rail.get("favourite").flag();
     if (rail.get("group").kind == Json::Kind::String) row.group = rail.get("group").string;
@@ -862,11 +865,12 @@ struct GuideEngine::State {
         const float tileTop = mid - tileHeight / 2;
         canvas.round(tileLeft, tileTop, tileWidth, tileHeight, s.logoRadius, s.logo);
         canvas.round(tileLeft, tileTop, tileWidth, tileHeight, s.logoRadius, s.separator, 1);
-        if (channel.logo.empty()) {
+        const auto& logo = row && row->logo ? *row->logo : channel.logo;
+        if (logo.empty()) {
             canvas.text(tileLeft, mid, tileWidth, 18, s.ink, s.bold, channel.monogram, 680, TextAlign::Center);
         } else if (tileWidth > 12 && tileHeight > 12) {
             canvas.sink.image((tileLeft + 6) * density, (tileTop + 6) * density, (tileWidth - 12) * density,
-                              (tileHeight - 12) * density, s.logoRadius * density, channel.logo);
+                              (tileHeight - 12) * density, s.logoRadius * density, logo);
         }
         const bool favourite = row ? row->favourite.value_or(channel.favourite) : channel.favourite;
         if (favourite) {

@@ -25,6 +25,8 @@ export type NativeGuideSurface = ComponentType<NativeGuideProps> & {
   GroupStrip?: ComponentType<NativeGuideGroupStripProps>;
   /** The view keeps its own ruler, focus and listings of the channels it has left, on the whole timeline. */
   selfDrawn?: boolean;
+  /** Logos arrive with the bounded paint rows instead of the lineup. */
+  windowLogos?: boolean;
   /** The canvas host uses the desktop grid's dimensions and DOM focus. */
   web?: boolean;
   /** This host frees the covered guide views while the full-screen live decoder is active. */
@@ -131,13 +133,14 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const selection = useMemo(() => touch ? { ...props.selected, times: props.phone?.times ?? '' } : undefined,
     [touch, props.selected.channel, props.selected.programme, props.phone?.times]);
   const scale = minuteWidth(small, zoom, (measuredWidth || props.initialWidth) - rail);
+  const windowLogos = Surface.windowLogos === true;
   const previousLineup = useRef<{ rows: typeof rows; channels: ReturnType<typeof nativeGuideLineup> } | undefined>(undefined);
   const channels = useMemo(() => {
     const previous = previousLineup.current;
-    const next = nativeGuideLineup(rows, previous?.channels, android || web, previous?.rows);
+    const next = nativeGuideLineup(rows, previous?.channels, android || web, previous?.rows, undefined, windowLogos);
     previousLineup.current = { rows, channels: next };
     return next;
-  }, [rows, android, web]);
+  }, [rows, android, web, windowLogos]);
   const setFocusTarget = useContext(GuideNativeFocus)?.setTarget;
   const onNativeLayout: NonNullable<NativeGuideProps['onLayout']> = useCallback(event => {
     const target = event.currentTarget;
