@@ -64,7 +64,7 @@ test('a native lineup with window logos reads artwork only in its paint rows', (
   const rows = Array.from({ length: 20_000 }, (_, i) => ({
     id: `channel-${i}`, name: `Channel ${i}`, number: String(i + 1), programmes: [],
     get logo() { reads.push(i); return `/logo/${i}`; },
-  })) as GuideChannel[];
+  })) as unknown as GuideChannel[];
   const lineup = nativeGuideLineup(rows, [], true, undefined, undefined, true);
   expect(lineup).toHaveLength(20_000);
   expect(lineup[400]?.logo).toBe('');
