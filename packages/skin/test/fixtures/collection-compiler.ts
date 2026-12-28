@@ -209,7 +209,9 @@ test('the search plan keeps its React header and accesses a distant card by inde
   const grid: RNode = { ...base, kind: 'box', when: [], base: { style: { display: 'grid', 'grid-template-columns': 'repeat(4, 1fr)' } },
     children: [{ ...template, over: 'search.titles', when: [], implicitLimit: true }], controlStates: false };
   const header: RNode = { ...grid, kind: 'text', text: 'Search', base: { style: {} } };
-  const route = { ...grid, children: [header, grid], base: { style: {} } };
+  const inactiveHeader: RNode = { ...header, when: [{ read: (_, env) => env.load, is: 'eq', value: 'loading', not: false }] };
+  const section = { ...grid, children: [inactiveHeader, grid], base: { style: { 'padding-top': '26px', 'padding-bottom': '80px' } } };
+  const route = { ...grid, children: [header, section], base: { style: {} } };
   const lookups: number[] = [];
   const card = (index: number) => ({
     id: `movie-${index}`, kind: 'movie', name: 'Movie', contextParts: [], genres: [],
@@ -231,6 +233,7 @@ test('the search plan keeps its React header and accesses a distant card by inde
     image: () => undefined, dispatch() {}, setQuery() {}, setFlag() {}, loadMore() {} };
   const plan = planCollection(route, { index: 0 }, host, ROOT_TEXT, 960, 1, true, false, true);
   expect(plan?.header).toEqual([header]);
+  expect(plan?.insetTop).toBeGreaterThan(0);
   expect(plan?.lanes[0]?.lane.total).toBe(20_000);
   expect(plan?.lanes[0]?.bind(19_500)?.id).toBe('movie-19500:19500');
   expect(new Set(lookups)).toEqual(new Set([0, 19_500]));

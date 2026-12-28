@@ -310,12 +310,13 @@ function split(node: Box, c: Ctx, env: Env): Split | undefined {
     const child = node.children[i]!;
     if (!(child.kind === 'repeat' && rowSources.has(child.over)) && !visible(child, c, env)) continue;
     if (child.kind === 'repeat' && (gridSources.has(child.over) || rowSources.has(child.over))) {
-      return { candidate: child, box: node, header: node.children.slice(0, i), frames: [node], spacers };
+      const header = node.children.slice(0, i).filter(node => visible(node, c, env));
+      return { candidate: child, box: node, header, frames: [node], spacers };
     }
     if (child.kind === 'box' && !child.press) {
       const nested = split(child, c, env);
       if (nested) {
-        const before = node.children.slice(0, i);
+        const before = node.children.slice(0, i).filter(node => visible(node, c, env));
         return { ...nested, frames: [node, ...nested.frames], spacers: [...nested.spacers, ...spacers],
           header: nested.header.length ? [...before, { ...child, children: nested.header }] : before };
       }
