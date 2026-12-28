@@ -1674,12 +1674,12 @@ export class Playback {
    * watch route's controller). Negotiated first; every plan comes back validated for its server.
    */
   readonly server = {
-    startPlayback: async (request: V.PlaybackRequest, signal?: AbortSignal): Promise<V.PlaybackPlan | V.PlaybackPreparing> => {
+    startPlayback: async (request: V.PlaybackRequest, signal?: AbortSignal, mark?: (event: string) => void): Promise<V.PlaybackPlan | V.PlaybackPreparing> => {
       const connection = await this.session.ready();
       signal?.throwIfAborted();
-      await this.session.negotiate(connection.adapter);
+      await this.session.negotiate(connection.adapter, mark);
       signal?.throwIfAborted();
-      const reply = await connection.adapter.startPlayback(request, undefined, undefined, signal);
+      const reply = await connection.adapter.startPlayback(request, mark, undefined, signal);
       if (!('sessionId' in reply)) return reply;
       // Its owner stops it through `command`; until then a page being unloaded stops it too.
       const plan = connection.plan(reply);
