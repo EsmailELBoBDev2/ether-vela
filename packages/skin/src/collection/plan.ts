@@ -269,7 +269,8 @@ function laneFor(box: Box, repeat: Repeat, ctx: Ctx, host: SkinHost, inherited: 
       return true;
     } : undefined,
     openHeading: open,
-    loadNext: model?.more && env.library?.viewLoad !== 'failed' ? () => host.loadMore(scope, '') : undefined,
+    loadNext: model?.more && !env.library?.moreLoading && !env.collection?.moreLoading && env.library?.viewLoad !== 'failed'
+      ? () => host.loadMore(scope, '') : undefined,
   };
 }
 

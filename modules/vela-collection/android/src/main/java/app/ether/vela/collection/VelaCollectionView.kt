@@ -89,6 +89,8 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   private var rows: Rows? = null
   private var selectedDownTime = -1L
   private var handledDirectionTime = -1L
+  private var gridHold: GridHold? = null
+  private val gridHoldFrame = Runnable { advanceGridHold() }
   private var selectedLong = false
   private var selectedView: CollectionCardView? = null
   private var queuedFocus: CollectionCardView? = null
@@ -108,6 +110,11 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   private var frameCount = 0
   private var worstFrame = 0L
 
+  private class GridHold(
+    val downTime: Long, val lane: String, val column: Int, val visibleRow: Int,
+    val direction: Int, var lastRepeat: Long, var lastFrame: Long, var remainder: Float = 0f,
+  )
+
   private inner class LaneState(var lane: Lane, var ordinal: Int) {
     private var cachedTracks: List<Track>? = null
     private var widths = IntArray(0)
@@ -126,6 +133,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     val cards = android.util.SparseArray<Card>()
     var adapter: Cards? = null
     var lastRange: IntRange? = null
+    var lastRangeSpeed = 0
     var remembered = 0
     var first = 0
     var firstOffset = 0
@@ -339,6 +347,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
       }
     } else {
       if (newGeneration) {
+        finishGridHold(restore = false)
         sequence = 0
         serial = 0
         cursor = null
@@ -512,15 +521,84 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     val state = data[id] ?: return
     // Overfetch one short page on both sides. JS aligns this request to its own page boundaries.
     val start = (first - 12).coerceAtLeast(0)
-    val stop = (end + 12).coerceAtMost(state.lane.total)
+    val holdingForward = gridHold?.let { it.lane == id && it.direction > 0 } == true
+    val speed = if (holdingForward) state.lane.columns * GRID_ROWS_PER_SECOND else 0
+    val stop = (end + if (holdingForward) maxOf(12, speed) else 12).coerceAtMost(state.lane.total)
     val range = start until stop
     val previous = state.lastRange
-    if (range.isEmpty() || previous != null && first >= previous.first + 3 && end <= previous.last - 2) return
-    if (range == previous) return
+    if (range.isEmpty() || speed == state.lastRangeSpeed &&
+      (range == previous || previous != null && first >= previous.first + 3 && end <= previous.last - 2)) return
     state.lastRange = range
+    state.lastRangeSpeed = speed
     val generation = model?.generation ?: return
     if (diagnostics) Log.i(TAG, "Vela native ${surface()} range generation=$generation start=$start end=$stop")
-    onRange(mapOf("generation" to generation, "lane" to id, "start" to start, "end" to stop))
+    onRange(mapOf("generation" to generation, "lane" to id, "start" to start, "end" to stop, "speed" to speed))
+  }
+
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    val hold = gridHold ?: return super.dispatchKeyEvent(event)
+    val directionKey = if (hold.direction > 0) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP
+    if (event.keyCode == directionKey && event.downTime == hold.downTime) {
+      if (event.action == KeyEvent.ACTION_UP) finishGridHold()
+      else if (event.action == KeyEvent.ACTION_DOWN) hold.lastRepeat = SystemClock.uptimeMillis()
+      return true
+    }
+    finishGridHold()
+    return super.dispatchKeyEvent(event)
+  }
+
+  private fun startGridHold(position: Position, lane: Lane, direction: Int, event: KeyEvent): Boolean {
+    val manager = outer.layoutManager as? GridLayoutManager ?: return false
+    val first = (manager.findFirstVisibleItemPosition() - 1).coerceAtLeast(0)
+    val visibleRow = (position.index / lane.columns - first / lane.columns).coerceAtLeast(0)
+    val now = SystemClock.uptimeMillis()
+    gridHold = GridHold(event.downTime, lane.id, position.index % lane.columns, visibleRow, direction, now, now)
+    outer.isFocusable = true
+    outer.descendantFocusability = FOCUS_BLOCK_DESCENDANTS
+    if (!outer.requestFocus()) {
+      finishGridHold(restore = false)
+      return false
+    }
+    pendingFocus = null
+    scheduleVisible()
+    postOnAnimation(gridHoldFrame)
+    return true
+  }
+
+  private fun advanceGridHold() {
+    val hold = gridHold ?: return
+    val lane = data[hold.lane]?.lane
+    val now = SystemClock.uptimeMillis()
+    if (lane == null || now - hold.lastRepeat > GRID_REPEAT_TIMEOUT || !outer.canScrollVertically(hold.direction)) {
+      finishGridHold()
+      return
+    }
+    val stride = pixels(lane.cardHeight + lane.rowGap)
+    val dy = hold.remainder + (now - hold.lastFrame).coerceIn(0L, 40L) * stride * GRID_ROWS_PER_SECOND / 1000f
+    val whole = dy.toInt()
+    hold.lastFrame = now
+    hold.remainder = dy - whole
+    if (whole != 0) outer.scrollBy(0, whole * hold.direction)
+    postOnAnimation(gridHoldFrame)
+  }
+
+  private fun finishGridHold(restore: Boolean = true) {
+    val hold = gridHold ?: return
+    gridHold = null
+    removeCallbacks(gridHoldFrame)
+    outer.descendantFocusability = FOCUS_AFTER_DESCENDANTS
+    if (restore) {
+      val lane = data[hold.lane]?.lane
+      val manager = outer.layoutManager as? GridLayoutManager
+      if (lane != null && lane.total > 0 && manager != null) {
+        val first = (manager.findFirstVisibleItemPosition() - 1).coerceIn(0, lane.total - 1)
+        val last = (manager.findLastVisibleItemPosition() - 1).coerceIn(first, lane.total - 1)
+        val index = ((first / lane.columns + hold.visibleRow) * lane.columns + hold.column).coerceIn(first, last)
+        move(Position(hold.lane, index), true)
+      }
+      scheduleVisible()
+    }
+    outer.isFocusable = false
   }
 
   internal fun focused(view: CollectionCardView) {
@@ -628,6 +706,8 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
       return (layout.rows && across != 0) || (!layout.rows && layout.letterExit && logical > 0)
     }
     handledDirectionTime = event.downTime
+    if (!layout.rows && !layout.horizontal && !layout.reduceMotion && event.repeatCount > 0 && vertical != 0 &&
+      startGridHold(from, state.lane, vertical, event)) return true
     if (diagnostics && pendingKeyCount < pendingKeys.size) pendingKeys[pendingKeyCount++] = event.eventTime
     move(to, true)
     return true
@@ -751,6 +831,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   }
 
   override fun onDetachedFromWindow() {
+    finishGridHold(restore = false)
     viewTreeObserver.removeOnGlobalFocusChangeListener(focusChange)
     removeCallbacks(fireLong)
     removeCallbacks(reportFocus)
@@ -906,6 +987,8 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
 
   private companion object {
     const val TAG = "VelaCollection"
+    const val GRID_ROWS_PER_SECOND = 6
+    const val GRID_REPEAT_TIMEOUT = 170L
     val EMPTY_STYLE = JSONObject()
     val CARD_UPDATE = Any()
     val parser = Executors.newSingleThreadExecutor { task -> Thread(task, "VelaCollectionData").apply { isDaemon = true } }
