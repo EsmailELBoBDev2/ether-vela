@@ -111,8 +111,8 @@ struct GuidePayload : ApmfBase<GuidePayload, IPayloadDelegate> {
             out->setBool("focused", event_.focused);
             break;
         case Event::Type::Exit:
-            out->setBool("toolbar", event_.toolbar);
-            out->setBool("navigation", event_.navigation);
+            // The Vega focus engine can reach the top navigation from the toolbar.
+            out->setBool("toolbar", event_.toolbar || event_.navigation);
             break;
         }
         return out->build();
