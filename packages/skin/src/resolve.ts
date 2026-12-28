@@ -1191,6 +1191,19 @@ export function prepareDocument(own: SkinDocument, locale = 'en', branding?: Bra
           node.children.every(child => child.kind === 'icon' || child.kind === 'text')) return node;
     };
     const resolved: ResolvedDocument = {
+      id: doc.id,
+      name: doc.name,
+      document: doc,
+      guideLayout: doc.routes?.live?.type === 'widget' && doc.routes.live.widget === 'guide'
+        && doc.routes.live.params?.layout === 'cinematic' ? 'cinematic' : undefined,
+      ...(options.lazy ? {} : { shell: drawShell(), libraryViews: drawLibraryViews(), libraryLetters: drawLibraryLetters() }),
+      routes: routes as ResolvedDocument['routes'],
+      ...(options.lazy ? {} : media()),
+      motion: (doc.motion ?? {}) as Record<string, Motion>,
+      keyframes: documentKeyframes(doc.keyframes),
+      unsupported: [],
+    };
+    Object.defineProperties(resolved, Object.getOwnPropertyDescriptors({
       get networkTile() {
         const tile = convert(doc.templates?.velaNetworkTile ?? defaultNetworkTile, 1, { ...r, count: 0 });
         Object.defineProperty(this, 'networkTile', { value: tile });
@@ -1206,18 +1219,7 @@ export function prepareDocument(own: SkinDocument, locale = 'en', branding?: Bra
         Object.defineProperty(this, 'pluginPage', { value: tree });
         return tree;
       },
-      id: doc.id,
-      name: doc.name,
-      document: doc,
-      guideLayout: doc.routes?.live?.type === 'widget' && doc.routes.live.widget === 'guide'
-        && doc.routes.live.params?.layout === 'cinematic' ? 'cinematic' : undefined,
-      ...(options.lazy ? {} : { shell: drawShell(), libraryViews: drawLibraryViews(), libraryLetters: drawLibraryLetters() }),
-      routes: routes as ResolvedDocument['routes'],
-      ...(options.lazy ? {} : media()),
-      motion: (doc.motion ?? {}) as Record<string, Motion>,
-      keyframes: documentKeyframes(doc.keyframes),
-      unsupported: [],
-    };
+    }));
     if (restartTemplate && !options.lazy) resolved.heroRestart = drawRestart();
     if (!options.lazy) {
       for (const [name, tree] of others) routes[name] = route(name, tree);

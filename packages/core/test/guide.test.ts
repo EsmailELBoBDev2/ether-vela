@@ -289,6 +289,24 @@ describe('loadGuide pagination failures', () => {
 });
 
 describe('channel metadata revalidation', () => {
+  test('a fresh wire response with identical channels and listings retains projected rows', async () => {
+    const entries = [programme('c1', 'show', NOW, NOW + HOUR, { genres: ['News'] })];
+    const base = fakeApi([channel(1, { guides: [{ id: 'news', name: 'News' }] })], entries);
+    const api: GuideApi = {
+      channels: async (...args) => structuredClone(await base.api.channels(...args)),
+      guide: async q => structuredClone(await base.api.guide(q)),
+    };
+    const key = scope();
+    const load = (revalidate?: object) => loadGuide(api, 0, NOW, key, undefined, undefined, ['c1'],
+      { from: 840, to: 900 }, { revalidate, rowBudgetMs: 8 });
+    const first = guideClockRows(await load())[0]!;
+    expect(guideClockRows(await load({}))[0]).toBe(first);
+    entries[0] = { ...entries[0]!, name: 'Updated programme' };
+    const changed = guideClockRows(await load({}))[0]!;
+    expect(changed).not.toBe(first);
+    expect(changed.programmes[0]?.name).toBe('Updated programme');
+  });
+
   test('clock ticks and full-watch identity reuse the guide lineup', async () => {
     const { api, channelCursors } = fakeApi([channel(1)], []);
     const key = scope();
