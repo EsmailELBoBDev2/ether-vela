@@ -49,7 +49,7 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     private(set) var selectedRow = false
     private(set) var rtl = false
     private(set) var fontScale: CGFloat = 1
-    private var focused = false
+    private var lit = false
     private var pendingLayout = true
     private var lastSize = CGSize.zero
     private final class Face {
@@ -97,7 +97,7 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         row = nil
         iconKey = nil
         iconMask.contents = nil
-        focused = false
+        lit = false
     }
 
     func bind(row: ListRow, palette: ListPalette, selected: Bool, rtl: Bool, fontScale: CGFloat) {
@@ -108,7 +108,7 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         self.selectedRow = selected
         self.rtl = rtl
         self.fontScale = fontScale
-        focused = isFocused
+        lit = isFocused
         accessibilityIdentifier = row.testID
         accessibilityLabel = row.label ?? [row.leading, row.title, row.detail, row.extra, row.trailing]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
@@ -321,7 +321,7 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     }
 
     func highlight(_ value: Bool) {
-        focused = value
+        lit = value
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         paintFocus()
@@ -329,10 +329,10 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     }
 
     private func paintFocus() {
-        fill.backgroundColor = palette.colour(focused ? "focus" : selectedRow ? "selected" : "background")
-        fill.borderWidth = focused && palette.colour("focusEdge") != nil ? 2 : 0
+        fill.backgroundColor = palette.colour(lit ? "focus" : selectedRow ? "selected" : "background")
+        fill.borderWidth = lit && palette.colour("focusEdge") != nil ? 2 : 0
         fill.borderColor = palette.colour("focusEdge")
-        let contrast = focused ? palette.colour("focusInk") : nil
+        let contrast = lit ? palette.colour("focusInk") : nil
         iconSurface.backgroundColor = row?.warning == true ? palette.colour("warning") : contrast ?? palette.colour("ink")
         for i in 0..<count {
             labels[i].foregroundColor = contrast ?? inks[i]

@@ -21,6 +21,8 @@ import kotlin.math.sin
 /** A reusable draw list. Text shaping, allocations and cache lookups happen before traversal. */
 internal class GuideCanvas(private val context: Context) {
   private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+  /** Straight fills without smoothed edges: those are blended pixel by pixel over everything beneath them. */
+  private val flat = Paint()
   private val dashed = DashPathEffect(floatArrayOf(5f, 4f), 0f)
   private val star = Path().apply {
     for (point in 0 until 10) {
@@ -202,16 +204,18 @@ internal class GuideCanvas(private val context: Context) {
     val colours = style.colours
     val saved = canvas.save()
     canvas.scale(density, density)
-    // Each part of the panel is painted once, in one opaque colour: a TV's graphics chip pays for every
-    // full layer under the cells.
-    rect(canvas, 0f, 0f, width, ruler, over(colours.ruler, colours.background))
-    rect(canvas, 0f, ruler, rail, height, over(colours.rail, colours.background))
-    rect(canvas, rail, ruler, width, height, over(colours.surface, colours.background))
+    // One plain colour first, before anything else: the graphics chip then drops every layer of the page
+    // beneath the guide instead of painting it.
+    if (!trial.contains("noclear")) canvas.drawColor(over(colours.surface, colours.background))
+    if (!trial.contains("nozones")) {
+      rect(canvas, 0f, 0f, width, ruler, over(colours.ruler, colours.background))
+      rect(canvas, 0f, ruler, rail, height, over(colours.rail, colours.background))
+    }
     val timeline = canvas.save()
-    canvas.clipRect(rail, ruler, width, height)
+    if (!trial.contains("noclip")) canvas.clipRect(rail, ruler, width, height)
     // Time ticks continue through the body behind the programme cells.
     var i = 0
-    while (i < tickCount) {
+    while (i < tickCount && !trial.contains("noticks")) {
       val tick = ticks[i++]
       rect(canvas, tick.x, ruler, tick.x + 1f, height, if (tick.hour) colours.hourLine else colours.halfLine)
     }
@@ -229,6 +233,7 @@ internal class GuideCanvas(private val context: Context) {
   }
 
   private fun drawTimeline(canvas: Canvas, row: RowFrame) {
+    if (trial.contains("norows")) return
     val colours = style.colours
     val top = row.y + 5f
     val bottom = row.y + rowHeight - 6f
@@ -306,6 +311,7 @@ internal class GuideCanvas(private val context: Context) {
   }
 
   private fun drawRail(canvas: Canvas, row: RowFrame) {
+    if (trial.contains("norail")) return
     val colours = style.colours
     val small = style.small
     val y = row.y
@@ -358,6 +364,7 @@ internal class GuideCanvas(private val context: Context) {
   }
 
   private fun drawRuler(canvas: Canvas) {
+    if (trial.contains("noruler")) return
     val colours = style.colours
     val saved = canvas.save()
     canvas.clipRect(rail, 0f, width, ruler)
@@ -404,8 +411,12 @@ internal class GuideCanvas(private val context: Context) {
   }
 
   private fun rect(canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, colour: Int) {
-    paint.color = colour
-    canvas.drawRect(left, top, right, bottom, paint)
+    if (trial.contains("aa")) {
+      paint.color = colour
+      return canvas.drawRect(left, top, right, bottom, paint)
+    }
+    flat.color = colour
+    canvas.drawRect(left, top, right, bottom, flat)
   }
 
   private fun round(canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, radius: Float, colour: Int) {
