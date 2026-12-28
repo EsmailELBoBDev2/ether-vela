@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'bun:test';
-import { collectionPageBounds } from '../../src/collection/contract';
+import { collectionFetchEnd, collectionPageBounds } from '../../src/collection/contract';
 import type { RNode } from '../../src/resolve';
 import type { SkinHost } from '../../src/host';
 import type { Card, Ctx, Env } from '../../src/vocabulary';
@@ -74,6 +74,12 @@ test('range requests align to pages and stop at the real end', () => {
     { start: 0, end: 24 }, { start: 24, end: 48 }, { start: 48, end: 51 },
   ]);
   expect(collectionPageBounds(51, 12, 12)).toEqual([]);
+});
+
+test('look further ahead during a fast forward scroll', () => {
+  expect(collectionFetchEnd(48)).toBe(56);
+  expect(collectionFetchEnd(48, 30)).toBe(138);
+  expect(collectionFetchEnd(48, 150)).toBe(248);
 });
 
 const { planCollection } = await import('../../src/collection/plan');

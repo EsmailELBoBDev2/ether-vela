@@ -647,12 +647,17 @@ ${focusAwareClipping}
           && app.ether.vela.player.WindowFocus.revive(window.decorView)) return true
         // A press moves from where focus is on screen: a control focused as its row was drawn may not be
         // there yet (it is brought on screen before the next frame), and the scroll would jump past it.
-        if (event.action == android.view.KeyEvent.ACTION_DOWN && (type == "up" || type == "down") && focused != null
-          && velaScrollAround(focused, android.view.View.FOCUS_DOWN) != null) {
-          if (focused.width > 0 && focused.height > 0) {
-            focused.requestRectangleOnScreen(android.graphics.Rect(0, 0, focused.width, focused.height), true)
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && (type == "up" || type == "down") && focused != null) {
+          val scroll = velaScrollAround(focused, android.view.View.FOCUS_DOWN)
+          if (scroll != null) {
+            // Repeated focus moves already animate their reveal. Only recover an
+            // entirely hidden Home card so moving shelves can finish each frame.
+            val moveImmediately = !velaHomeScroll(scroll) || !focused.getGlobalVisibleRect(android.graphics.Rect())
+            if (moveImmediately && focused.width > 0 && focused.height > 0) {
+              focused.requestRectangleOnScreen(android.graphics.Rect(0, 0, focused.width, focused.height), true)
+            }
+            velaExposeFocusNeighbours(focused)
           }
-          velaExposeFocusNeighbours(focused)
         }
         val lazyDirection = when (type) {
           "down" -> android.view.View.FOCUS_DOWN
@@ -741,6 +746,15 @@ ${focusAwareClipping}
           velaHeldPresses = 0
         }
         if (keyDown && focused != null && heroDirection != null && velaLeavesRow(focused, heroDirection)) return true
+        if (keyDown && focused != null && type == "down") {
+          val scroll = velaScrollAround(focused, android.view.View.FOCUS_DOWN) as? android.view.ViewGroup
+          if (scroll != null && velaHomeScroll(scroll)) {
+            val next = android.view.FocusFinder.getInstance().findNextFocus(scroll, focused, android.view.View.FOCUS_DOWN)
+            // A paging boundary has no destination yet. Keep the last visible
+            // shelf in place instead of letting ScrollView scroll onto the spacer.
+            if (next == null || next === scroll) return true
+          }
+        }
         if (directional && keyDown && focused != null) velaArmFocusMove(focused, type)
       }
     }
