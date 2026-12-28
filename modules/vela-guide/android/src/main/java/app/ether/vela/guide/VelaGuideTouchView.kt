@@ -608,7 +608,12 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
           }
         }
         if (!held) when (axis) {
-          GuideTouchAxis.Horizontal -> { moveAcrossTime(x - direction * (event.rawX - lastRawX) / density); lastRawX = event.rawX }
+          GuideTouchAxis.Horizontal -> {
+            val previousDrive = horizontalDrive
+            moveAcrossTime(x - direction * (event.rawX - lastRawX) / density)
+            lastRawX = event.rawX
+            if (horizontalDrive != previousDrive) reportWindow(true)
+          }
           GuideTouchAxis.Vertical -> { moveAcrossRows(y - (event.rawY - lastRawY) / density, gliding = false); lastRawY = event.rawY }
           else -> Unit
         }

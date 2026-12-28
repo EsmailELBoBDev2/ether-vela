@@ -389,12 +389,14 @@ export class LiveController {
     }, ROW_REST_MS);
   }
 
-  /** Android TV can reserve the future in its listing cache while the guide is idle. */
-  setAndroidGuideRunway(rows: readonly GuideChannel[], first: number, visible: number, right: number, drive?: GuideDrive): boolean {
+  /** Android can reserve the future in its listing cache before motion reaches it. */
+  setAndroidGuideRunway(rows: readonly GuideChannel[], first: number, visible: number, right: number, drive?: GuideDrive, touch = false): boolean {
     const capacity = this.options.source.guideWindowCapacity?.();
     if (!capacity || capacity.maxWindowMinutes <= 0 || !this.guide?.startsAt || !this.surfaces.has('guide')) return false;
     this.cancelRunway();
-    const ids = rows.slice(Math.max(0, first - 10), first + visible + 10).map(row => row.id);
+    const window = touch ? guideReadRows(first, rows.length, visible, 0, 0, 'rest')
+      : { start: Math.max(0, first - 10), end: first + visible + 10 };
+    const ids = rows.slice(window.start, window.end).map(row => row.id);
     if (!ids.length || ids.length > capacity.maxChannels) return false;
     const key = JSON.stringify(ids);
     this.guideMovingRight = drive === 'right';

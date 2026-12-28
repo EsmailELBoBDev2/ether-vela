@@ -399,8 +399,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     const side = v.drive === 'left' || v.drive === 'right';
     // The time window can change while the channel index is stationary. Keep
     // the adjacent channels subscribed at that new time for the next gesture.
-    const retainRows = deliverDirect && !touch &&
-      controller?.setAndroidGuideRunway(p.rows, first, v.last - v.first, v.to, v.drive);
+    const retainRows = deliverDirect && (!touch || androidTouch && !p.nowList) &&
+      controller?.setAndroidGuideRunway(p.rows, first, v.last - v.first, v.to, v.drive, androidTouch);
     if (!retainRows) p.onViewport(p.rows, first, v.last - v.first,
       android && touch && !web && side ? 'rest' : touch && web ? undefined : v.drive);
     if (!p.nowList) {
@@ -417,9 +417,11 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
         p.onRange(from - (v.drive === 'left' ? 360 : 0), to + (v.drive === 'right' ? 360 : 0));
       } else if (android && touch && !web) {
         const { from, to } = androidTouchDrawingWindow(v, p.model.minutes);
-        // This is already a two-sided runway. Request it as one window rather
-        // than scheduling a second, much wider projection on every move.
-        p.onRange(from, to);
+        if (side && v.drive) {
+          const horizon = nativeTouchTimeRead(v, v.drive);
+          p.onRange(Math.min(from, horizon.from), Math.max(to, horizon.to),
+            { from, to, blockMinutes: v.drive === 'right' ? 360 : 180 });
+        } else if (!retainRows) p.onRange(from, to);
       } else if (touch && !web && (v.drive === 'left' || v.drive === 'right')) {
         const { from, to } = nativeTouchTimeRead(v, v.drive);
         p.onRange(from, to);
