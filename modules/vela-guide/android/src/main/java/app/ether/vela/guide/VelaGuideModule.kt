@@ -22,6 +22,7 @@ class VelaGuideModule : Module() {
       Events("onWindow", "onProgramme", "onFoldProgress", "onDataApplied")
       Prop("lineup") { view: VelaGuideTouchView, json: String -> view.setLineup(json) }
       Prop("data") { view: VelaGuideTouchView, json: String -> view.setData(json) }
+      AsyncFunction("deliverData") { view: VelaGuideTouchView, json: String -> view.setData(json) }
       Prop("command") { view: VelaGuideTouchView, command: Map<String, Any?> -> view.navigate(command) }
       Prop("groups") { view: VelaGuideTouchView, json: String -> view.setGroups(json) }
       Prop("selection") { view: VelaGuideTouchView, selection: Map<String, String> -> view.setSelection(selection) }

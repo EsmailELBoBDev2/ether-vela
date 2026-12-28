@@ -2,7 +2,7 @@ import { guideTailPending } from './timeline';
 import { guideClockChannel, guideClockProgramme, guideClockRows, guideRowById, guideModelTrace, localeContext, msg } from '@vela/core';
 import type { SharedValue } from 'react-native-reanimated';
 import { useGuideClockEpoch, useGuideMinute } from './clock';
-import { androidGuideRowCache, androidTVGuideDrawingWindow, appleGuidePaintRows, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, tvGuideDrawingWindow } from './native-data';
+import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, tvGuideDrawingWindow } from './native-data';
 import { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type Ref } from 'react';
 import { View, findNodeHandle, useWindowDimensions, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 import { GuideNativeFocus, useGuideNavigation } from './focus';
@@ -276,7 +276,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     ? appleGuidePaintRows(first, rows.length, visibleCount, rowDirection.current)
     : rowWindow(first, rows.length, visibleCount, touch ? undefined : 12);
   const horizontalTravel = viewport.drive === 'left' || viewport.drive === 'right';
-  const drawingWindow = deliverDirect ? androidTVGuideDrawingWindow(viewport, model.minutes)
+  const drawingWindow = androidTouch ? androidTouchDrawingWindow(viewport, model.minutes)
+    : deliverDirect ? androidTVGuideDrawingWindow(viewport, model.minutes)
     : Surface.timePaintGutter !== undefined || appleTV && horizontalTravel
       ? tvGuideDrawingWindow(viewport, model.minutes, Surface.timePaintGutter)
     : touch || web ? nativeTouchDrawingWindow(viewport, model.minutes, androidTouch && !phone)
@@ -373,9 +374,13 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       return before.from === after.from && before.to === after.to ? old : v;
     });
     if (v.folded !== undefined) p.phone?.onFold(v.folded);
+    const side = v.drive === 'left' || v.drive === 'right';
+    // The time window can change while the channel index is stationary. Keep
+    // the adjacent channels subscribed at that new time for the next gesture.
     const retainRows = deliverDirect && !touch &&
       controller?.setAndroidGuideRunway(p.rows, first, v.last - v.first, v.to, v.drive);
-    if (!retainRows) p.onViewport(p.rows, first, v.last - v.first, touch && web ? undefined : v.drive);
+    if (!retainRows) p.onViewport(p.rows, first, v.last - v.first,
+      android && touch && !web && side ? 'rest' : touch && web ? undefined : v.drive);
     if (!p.nowList) {
       if (deliverDirect && !touch) {
         const { from, to } = androidTVGuideDrawingWindow(v, p.model.minutes);
@@ -388,6 +393,12 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
         const from = Math.floor(v.from / 180) * 180;
         const to = Math.ceil(v.to / 180) * 180;
         p.onRange(from - (v.drive === 'left' ? 360 : 0), to + (v.drive === 'right' ? 360 : 0));
+      } else if (android && touch && !web) {
+        const near = androidTouchDrawingWindow(v, p.model.minutes);
+        if (side) {
+          const { from, to } = nativeTouchTimeRead(v, v.drive === 'left' ? 'left' : 'right');
+          p.onRange(Math.min(near.from, from), Math.max(near.to, to), { ...near, blockMinutes: 180 });
+        } else p.onRange(near.from, near.to);
       } else if (touch && !web && (v.drive === 'left' || v.drive === 'right')) {
         const { from, to } = nativeTouchTimeRead(v, v.drive);
         p.onRange(from, to);
