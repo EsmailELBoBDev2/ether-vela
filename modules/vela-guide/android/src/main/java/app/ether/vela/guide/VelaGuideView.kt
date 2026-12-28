@@ -572,6 +572,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       return
     }
     val movingBefore = horizontal.moving || vertical.moving
+    val previousX = horizontal.position
     val elapsed = if (lastFrame == 0L) 1.0 / 60 else ((frameTime - lastFrame) / 1e9).coerceIn(0.0, 0.05)
     lastFrame = frameTime
     if (travelSpeed != 0.0) {
@@ -588,10 +589,13 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     } else horizontal.advance(elapsed)
     vertical.advance(elapsed)
     if (needsPrepare || movingBefore) {
+      val shift = !needsPrepare && previousX == horizontal.position && renderer.shiftRows(vertical.position, lineup.channels.size)
+      if (!shift) {
+        renderer.prepare(current, lineup.channels, rows, logos, panelWidth, panelHeight, density,
+          horizontal.position, vertical.position, selected, minute, isFocused)
+        logos.recycle(lineup.channels, lineup.index, renderer.firstRow, renderer.lastRow)
+      }
       needsPrepare = false
-      renderer.prepare(current, lineup.channels, rows, logos, panelWidth, panelHeight, density,
-        horizontal.position, vertical.position, selected, minute, isFocused)
-      logos.recycle(lineup.channels, lineup.index, renderer.firstRow, renderer.lastRow)
       hasDrawing = true
     }
     invalidate()
