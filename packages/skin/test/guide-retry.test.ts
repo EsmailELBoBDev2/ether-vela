@@ -327,6 +327,44 @@ test('Live TV replaces a failing Home read that was still in flight during navig
   } finally { closeGuide(); closeHome(); controller.dispose(); }
 });
 
+test('a guide-only listing answer arriving after return to Home is not published', async () => {
+  const time = clock();
+  const channels = Array.from({ length: 60 }, (_, index) => ({
+    id: String(index), name: String(index), number: String(index + 1), kind: 'tv' as const, favorite: false, artwork: [],
+  }));
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let started = false;
+  const controller = new LiveController({
+    timing: time.timing, scope: `obsolete-guide-surface-${++sequence}`, memory: { get: () => null, set: () => {} },
+    openWatch: () => {},
+    source: {
+      channels: async () => ({ items: channels, continuation: 'exhausted' }),
+      guide: async q => {
+        if (!q.channelIds?.includes('59')) return { ...q, items: [], continuation: 'exhausted' };
+        started = true;
+        await held;
+        return { ...q, items: [{ id: q.from, channelId: '59', name: 'Far guide listing', summary: '',
+          start: q.from, end: q.until, artwork: [] }], continuation: 'exhausted' };
+      },
+      tune: async () => { throw new Error('Unexpected tune'); }, stop: async () => {},
+    },
+  });
+  const closeHome = controller.open('home', false);
+  try {
+    await time.advance(200);
+    expect(controller.view().load).toBe('ready');
+    const closeGuide = controller.open('guide', false);
+    controller.setGuideChannels(['59']);
+    await time.advance(200);
+    expect(started).toBe(true);
+    closeGuide();
+    release();
+    await time.advance(200);
+    expect(guideClockRows(controller.view().guide!).find(row => row.id === '59')?.programmes).toEqual([]);
+  } finally { closeHome(); controller.dispose(); }
+});
+
 test('a failure from an obsolete viewport still gates the next viewport request', async () => {
   const time = clock(); let reads = 0, reject!: (error: unknown) => void;
   const pending = new Promise<never>((_, fail) => { reject = fail; });

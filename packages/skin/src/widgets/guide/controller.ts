@@ -119,6 +119,7 @@ export class LiveController {
   private firstDay = 0;
   private lastDay = 0;
   private readEpoch = 0;
+  private guideVisit = 0;
   private calendar = 0;
   private calendarZone: string | undefined;
   private todayBounds: GuideDayBounds | undefined;
@@ -238,6 +239,7 @@ export class LiveController {
       if (preview) entry.previews--;
       if (entry.count === 0) this.surfaces.delete(surface);
       if (surface === 'guide' && entry.count === 0) {
+        this.guideVisit++;
         this.guideOpenedAt = undefined;
         this.clearRowMotion();
         this.cancelRunway();
@@ -1004,6 +1006,8 @@ export class LiveController {
     const epoch = this.readEpoch;
     const read = this.pendingRead;
     const readingGuide = this.surfaces.has('guide');
+    const visit = this.guideVisit;
+    const cancelled = () => this.disposed || this.readEpoch !== epoch || (readingGuide && visit !== this.guideVisit);
     const channels = this.channels();
     const retained = [this.tile.target, this.options.memory.get(this.rememberKey) ?? '', this.homeZap.target, this.watchZap.target, ...this.retainedIds];
     for (const id of [this.homeZap.target, this.watchZap.target]) {
@@ -1086,13 +1090,13 @@ export class LiveController {
           archiveDays: this.catchUpOffer.maxDays, initialLineup, opening: cached ? [openingChannel] : opening, openingRows: cached,
           onOpeningLineup, projectRequestedChannels, onDayBounds, previousHalfHour: Boolean(preceding),
           separateDays: readingGuide, scheduleRequest: this.scheduleRequest, yieldRows: this.yieldRows,
-          retain: done && !revalidate ? block : undefined,
+          cancelled, retain: done && !revalidate ? block : undefined,
         });
       void readDay(openingRows).catch(error => {
         if (!openingRows || !(error instanceof VelaError) || error.status !== 400) throw error;
         return readDay(undefined);
       }).then(model => {
-          if (epoch !== this.readEpoch || (!readingGuide && this.surfaces.has('guide') && this.guide)) return;
+          if (cancelled() || (!readingGuide && this.surfaces.has('guide') && this.guide)) return;
           const now = this.timing.now();
           if (zone !== localeContext().timeZone || calendar !== calendarDay(now, localeContext().timeZone)) {
             if (this.active) { this.projectClock(); this.fetchQueued = true; }
@@ -1131,7 +1135,7 @@ export class LiveController {
             this.timing.clear(this.unavailableTimer); this.unavailableTimer = undefined;
             this.armRetry();
           }
-          if (epoch !== this.readEpoch) return;
+          if (cancelled()) return;
           if (offset === this.day) this.guideReadFailed(error, readingGuide, retryDelay);
           else if (!retryDelay) this.refusedDays.add(offset);
         }).finally(() => {

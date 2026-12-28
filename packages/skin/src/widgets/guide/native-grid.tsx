@@ -358,6 +358,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   }, [controller, compatibleListings, prepareData, data]);
   const onWindow = useCallback(({ nativeEvent: v }: Parameters<NativeGuideProps['onWindow']>[0]) => {
     const p = latest.current;
+    if (!p.active) return;
     const first = nativeGuideWindowStart(v, rowIndex.current);
     if (appleTV) {
       const previous = lastPaintRow.current;
@@ -397,6 +398,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   }, [android, appleTV, controller, deliverDirect, touch, web]);
   const onProgramme = useCallback(({ nativeEvent: e }: Parameters<NativeGuideProps['onProgramme']>[0]) => {
     const p = latest.current;
+    if (!p.active) return;
     if (e.action === 'filter') {
       const choice = p.nativeGroups?.data.choices.find(choice => choice.id === e.filter);
       if (choice) p.nativeGroups?.onPick(choice.id);

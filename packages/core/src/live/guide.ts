@@ -1,4 +1,5 @@
 import { calendarDay, dateText } from '../i18n/date';
+import { VelaError } from '../adapter/errors';
 import { guideClockRows, guideClockSnapshot, trackGuideChannel, trackGuideProgramme } from './guide-clock';
 import { readGuideWindow } from './bulk';
 import { guideRetry, guideRetryable } from './retry';
@@ -531,6 +532,8 @@ function group(programmes: Programme[]) {
 }
 
 export interface GuideReadOptions {
+  /** The caller no longer needs this projection. In-flight shared cache reads can still complete. */
+  cancelled?: () => boolean;
   clock?: () => number;
   /** Calendar geometry is available synchronously, before any lineup or listings I/O. */
   onDayBounds?(start: number, end: number, nextEnd: number, previousStart: number): void;
@@ -615,6 +618,12 @@ export async function warmGuideListings(api: GuideApi, scope: string, now: numbe
 }
 
 async function projectGuide(api: GuideApi, day: number, now: number, scope: GuideScope, images?: Images, localeJSON?: string, channelIds?: string[], range?: { from: number; to: number }, options?: GuideReadOptions): Promise<GuideModel> {
+  const checkCancelled = () => {
+    if (options?.cancelled?.()) throw new VelaError({
+      class: 'transient', code: 'guide_closed', message: 'Guide view no longer needs these listings', retry: { allowed: false },
+    }, 499);
+  };
+  checkCancelled();
   const firstDay = -Math.max(0, Math.min(30, Math.floor(options?.archiveDays ?? 0)));
   const prelude = day === -1 && options?.previousHalfHour && firstDay === 0;
   if (!Number.isInteger(day) || (day < firstDay && !prelude) || day >= DAYS) throw new Error('Invalid guide day');
@@ -640,6 +649,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
     channels: await openingLineup(api, scope, now, options.opening, options.revalidate),
     anchor: options.opening[0],
   };
+  checkCancelled();
   if (opening && !options?.openingRows) options?.onOpeningLineup?.(guideLineup(opening.channels).tuneOrder);
   const requested = !opening && options?.projectRequestedChannels && !options.initialLineup && channelIds?.length
     ? new Set(channelIds) : undefined;
@@ -649,6 +659,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
     requested ? window.programmes.filter(programme => requested.has(programme.channelId)) : window.programmes;
   const windows = range || splitDay ? await Promise.all(guideWindows(from, until, windowOrigin, end).map(window =>
     listings(api, scope, window.from, window.until, readAt, channelIds, options?.revalidate, options?.initialLineup, opening))) : [await listings(api, scope, from, Math.max(from + MINUTE, until), readAt, channelIds, options?.revalidate, options?.initialLineup, opening)];
+  checkCancelled();
   const window = { channels: windows[0]?.channels ?? await channelMetadata(api, scope, now, options?.revalidate),
     archiveDays: new Map(windows.flatMap(w => [...w.archiveDays])),
     programmes: [...new Map(windows.flatMap(programmesForProjection).map(p => [guideProgrammeKey(p), p])).values()],
@@ -667,6 +678,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
     .map(window => ({ ...window, until: Math.min(window.until, currentLimit) }))
     .filter(window => window.from < window.until);
   const currentParts = !range && day === 0 ? [window] : await Promise.all(currentWindows.map(w => listings(api, scope, w.from, w.until, readAt, channelIds, options?.revalidate, options?.initialLineup, opening)));
+  checkCancelled();
   const partialLineup = !!opening && window.channels !== scope.lineup?.last;
   const current = { programmes: currentParts.flatMap(programmesForProjection), retryAt: Math.min(...currentParts.map(part => part.retryAt ?? Infinity)) };
   const coverageEnd = !range && day === 0 ? end : currentWindows.at(-1)?.until ?? now;
@@ -702,6 +714,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
     };
   };
   const base = await blankGuideRows(window.channels, images, window.loaded, options?.yieldRows);
+  checkCancelled();
   let factsLocale: string | undefined;
   let programmeFacts = new WeakMap<Programme, ReturnType<typeof describe>>();
   const project = (now: number): GuideModel => withLocale(localeJSON, () => {
