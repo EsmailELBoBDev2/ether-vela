@@ -1,6 +1,7 @@
 import ExpoModulesCore
 import React
 import UIKit
+import os
 
 // Uniform slots allow inverting a rect to an index range without walking the lineup.
 private final class ListLayout: UICollectionViewLayout {
@@ -92,6 +93,9 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
     private var displayLink: CADisplayLink?
     private lazy var longPress = UILongPressGestureRecognizer(target: self, action: #selector(openMenu(_:)))
     private var lastFocused: IndexPath?
+    #if os(tvOS)
+    private static let focusLog = Logger(subsystem: "app.ether.vela", category: "native-list")
+    #endif
     var selected = ""
     var initialFocus = ""
     var active = true
@@ -122,6 +126,8 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
         #else
         collection.remembersLastFocusedIndexPath = true
         longPress.allowedPressTypes = [NSNumber(value: UIPress.PressType.select.rawValue)]
+        NotificationCenter.default.addObserver(self, selector: #selector(focusMovementFailed(_:)),
+            name: UIFocusSystem.movementDidFailNotification, object: nil)
         #endif
         longPress.isEnabled = false
         collection.addGestureRecognizer(longPress)
@@ -321,12 +327,45 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
                 root.reactPreferredFocusedView = target
                 root.setNeedsFocusUpdate()
                 root.updateFocusIfNeeded()
+                if root.reactPreferredFocusedView === target { root.reactPreferredFocusedView = nil }
                 break
             }
             ancestor = view.superview
         }
         system.requestFocusUpdate(to: target)
         system.updateFocusIfNeeded()
+    }
+
+    @objc private func focusMovementFailed(_ notification: Notification) {
+        guard active, autoFocus, trap || dismissible, columns == 1,
+              let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext,
+              let cell = context.previouslyFocusedItem as? DrawnCell,
+              collection.indexPath(for: cell) != nil else { return }
+        let step: Int
+        if context.focusHeading.contains(.down) { step = 1 }
+        else if context.focusHeading.contains(.up) { step = -1 }
+        else { return }
+
+        // UIKit's directional search can miss rows in a popover outside its
+        // trigger's bounds. Wait until that search finishes before moving focus.
+        DispatchQueue.main.async { [weak self, weak cell] in
+            guard let self, self.active, let cell, cell.isFocused,
+                  let path = self.collection.indexPath(for: cell),
+                  let system = UIFocusSystem(for: self) else { return }
+            let end = step > 0 ? self.rows.count : -1
+            guard let next = stride(from: path.item + step, to: end, by: step)
+                .first(where: { self.rows[$0].selectable }) else { return }
+            let target = IndexPath(item: next, section: 0)
+            if self.collection.cellForItem(at: target) == nil {
+                self.collection.scrollToItem(at: target, at: step > 0 ? .bottom : .top, animated: false)
+                self.collection.layoutIfNeeded()
+            }
+            guard let nextCell = self.collection.cellForItem(at: target) else { return }
+            self.requestFocus(nextCell, system)
+            if self.diagnostics {
+                Self.focusLog.notice("Vela native menu recover from=\(path.item, privacy: .public) to=\(next, privacy: .public) focused=\(nextCell.isFocused, privacy: .public)")
+            }
+        }
     }
     #endif
 
@@ -378,6 +417,9 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
         guard let path = lastFocused else { focusWork?.cancel(); return }
         preferred = path
         (context.nextFocusedView as? DrawnCell)?.highlight(true)
+        if diagnostics, autoFocus, dismissible {
+            Self.focusLog.notice("Vela native menu focus row=\(path.item, privacy: .public)")
+        }
         guard observeFocus else { return }
         let now = CACurrentMediaTime()
         if now - lastFocus >= 0.1 { reportFocus(path, now) }
