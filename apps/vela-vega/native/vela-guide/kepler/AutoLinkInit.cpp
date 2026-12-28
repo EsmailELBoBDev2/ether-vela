@@ -267,9 +267,6 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
             if (key == "channelsJSON") {
                 const auto value = props->getString(key);
                 drawing_->engine.setChannels(asStd(value));
-            } else if (key == "dataJSON") {
-                const auto value = props->getString(key);
-                if (!asStd(value).empty()) GuideDecoder::instance().submit(decode_, std::string(asStd(value)));
             } else if (key == "commandJSON") {
                 hasCommand = true;
             } else if (key == "focusRequest") {
@@ -339,6 +336,13 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
         }
         if (changed || held_ || decoding) requestFrame();
         return true;
+    }
+
+    void dispatchData(View<IJsArray> args) {
+        if (!active_ || args->getElementCount() != 1) return;
+        const auto json = args->getString(0);
+        GuideDecoder::instance().submit(decode_, std::string(asStd(json)));
+        invalidate();
     }
 
     void dispatchArtwork(View<IJsArray> args) {
@@ -452,7 +456,6 @@ struct GuideManager : ApmfBase<GuideManager, IViewManager, ILayoutDelegate, ICon
 
     Ptr<IPropsRegistry> registerProps(View<IPropsRegistryBuilder> props) {
         props->stringPropWithDefault("channelsJSON", "");
-        props->stringPropWithDefault("dataJSON", "");
         props->stringPropWithDefault("commandJSON", "");
         props->boolPropWithDefault("guideActive", false);
         props->boolPropWithDefault("guideDiagnostics", false);
@@ -465,7 +468,9 @@ struct GuideManager : ApmfBase<GuideManager, IViewManager, ILayoutDelegate, ICon
     }
 
     void dispatchCommand(View<IView> view, StringView name, View<IJsArray> args) {
-        if (name == "artwork") view->getViewDelegate().ImplCast<GuideView>()->dispatchArtwork(args);
+        const auto guide = view->getViewDelegate().ImplCast<GuideView>();
+        if (name == "artwork") guide->dispatchArtwork(args);
+        else if (name == "data") guide->dispatchData(args);
     }
 
     void updateLayout(View<IView> view, View<ILayout> layout) {
