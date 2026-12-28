@@ -1,5 +1,5 @@
 import type { GuideChannel, GuideModel, GuideProgramme } from '@vela/core';
-import { guideClockEpoch, guideClockSource, guideClockRows, guideClockSnapshot, guideRowsBasis, time, placeGuideChannel, placeGuideProgramme, setGuideRowsBasis } from '@vela/core';
+import { guideClockEpoch, guideClockSource, guideClockRows, guideClockSnapshot, guideRowsBasis, guideTicks, placeGuideChannel, placeGuideProgramme, setGuideRowsBasis } from '@vela/core';
 
 export function timelineClock<T extends GuideModel>(guide: T, selected: GuideModel, today: GuideModel | undefined, now: number) {
   const start = guide.dayStarts?.[0];
@@ -30,10 +30,7 @@ type PendingGuideDay = { start: number; end: number; ticks: GuideModel['ticks'] 
 
 export function pendingGuideDay(bounds: Pick<GuideDayBounds, 'end' | 'nextEnd'>): PendingGuideDay {
   const { end: start, nextEnd: end } = bounds;
-  return { start, end, ticks: Array.from({ length: Math.floor((end - start) / 1800000) }, (_, n) => {
-    const at = start + n * 1800000;
-    return { id: String(at), label: time(at), minute: n * 30, hour: n % 2 === 0 };
-  }) };
+  return { start, end, ticks: guideTicks(start, end) };
 }
 
 const rows = new WeakMap<GuideChannel, { parts: (GuideChannel | undefined)[]; offsets: number[]; value: GuideChannel }>();

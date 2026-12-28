@@ -46,3 +46,11 @@ test('Safari is sent to live only as far as it can seek', () => {
   expect(nativeLiveStart(3598, range([4, 3592]))).toBe(3592);
   expect(nativeLiveStart(2, range([4, 40]))).toBe(4);
 });
+
+test('Safari joins the next playable range when the live target lies in a gap', () => {
+  const starts = [0, 30, 40, 60], ends = [20, 30, 50, 60];
+  const seekable = { length: starts.length, start: (i: number) => starts[i]!, end: (i: number) => ends[i]! };
+  expect(nativeLiveStart(18, seekable)).toBe(18);
+  expect(nativeLiveStart(38, seekable)).toBe(40);
+  expect(nativeLiveStart(55, seekable)).toBe(50);
+});

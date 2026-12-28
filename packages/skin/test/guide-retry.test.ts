@@ -766,3 +766,60 @@ test('cold open at 00:23 reserves yesterday before its listings arrive without a
     expect(guideClockRows(loaded)[0]!.programmes.some(p => p.at === 1410 && !p.replay)).toBe(true);
   } finally { close(); controller.dispose(); }
 });
+
+test('a same-date time-zone change reloads Today’s bounds while the guide is open', async () => {
+  const before = localeContext();
+  const s = setup(); s.fail(false);
+  try {
+    setLocale(JSON.stringify({ ...before, timeZone: 'UTC' }));
+    s.open();
+    await s.time.advance(5 * MINUTE);
+    expect(s.controller.view().guide?.startsAt).toBe(Date.parse('2026-11-18T00:00:00Z'));
+    setLocale(JSON.stringify({ ...before, timeZone: 'America/Los_Angeles' }));
+    await s.time.advance(MINUTE + 200);
+    expect(s.controller.view().guide?.startsAt).toBe(Date.parse('2026-11-18T08:00:00Z'));
+    expect(s.controller.view().day).toBe(0);
+  } finally {
+    s.controller.dispose();
+    setLocale(JSON.stringify(before));
+  }
+});
+
+test('returning to the guide refreshes changed lineup metadata without polling or rereading ready programmes', async () => {
+  const time = clock();
+  let channels = [{ id: 'one', favorite: true }, { id: 'two', favorite: false }];
+  let lineupReads = 0;
+  const programmeReads: string[][] = [];
+  const controller = new LiveController({
+    timing: time.timing, scope: `guide-lineup-reentry-${++sequence}`,
+    memory: { get: () => null, set: () => {} }, openWatch: () => {},
+    source: {
+      channels: async () => {
+        lineupReads++;
+        return { items: channels.map(c => ({ ...c, name: c.id, number: c.id, kind: 'tv', artwork: [] })), continuation: 'exhausted' };
+      },
+      guide: async query => {
+        programmeReads.push(query.channelIds ?? []);
+        return { ...query, items: [], continuation: 'exhausted' };
+      },
+      tune: async () => { throw new Error('Unexpected preview'); }, stop: async () => {},
+    },
+  });
+  let close = controller.open('guide', false);
+  try {
+    await time.advance(1000);
+    expect(lineupReads).toBe(1);
+    const reads = programmeReads.length;
+    channels = [{ id: 'two', favorite: true }];
+    await time.advance(60_000);
+    expect(lineupReads).toBe(1);
+    close(); close = controller.open('guide', false);
+    await time.advance(1000);
+    expect(lineupReads).toBe(2);
+    expect(controller.view().guide?.channels.map(c => [c.id, c.favorite])).toEqual([['two', true]]);
+    expect(programmeReads).toHaveLength(reads);
+    close(); close = controller.open('guide', false);
+    await time.advance(1000);
+    expect(lineupReads).toBe(2);
+  } finally { close(); controller.dispose(); }
+});
