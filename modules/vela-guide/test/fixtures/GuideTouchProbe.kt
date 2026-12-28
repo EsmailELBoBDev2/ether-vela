@@ -1,5 +1,7 @@
 package app.ether.vela.guide
 
+private data class TouchCell(override val start: Double, override val end: Double) : GuideInterval
+
 fun main() {
   // A prepended day or different surface scale must keep the same wall-clock time at the left.
   val openingX = guideTimeOffset(1080.0, 6f, 1080.0, 1440.0)
@@ -34,6 +36,33 @@ fun main() {
   check(!guideTouchFolded(24.0, true, false))
   check(!guideTouchFolded(2.0, true, true))
 
+  check(guideTouchCoveredOffset(300.0, 570.0, 240.0, 540.0, 120f) == 420.0)
+  check(guideTouchCoveredOffset(300.0, 100.0, 240.0, 540.0, 120f) == 240.0)
+  check(guideTouchCoveredOffset(300.0, 360.0, 240.0, 540.0, 120f) == 360.0)
+  // A jump beyond the current drawing can still pan back towards it.
+  check(guideTouchCoveredOffset(600.0, 540.0, 240.0, 540.0, 120f) == 540.0)
+  check(guideTouchCoveredOffset(600.0, 660.0, 240.0, 540.0, 120f) == 600.0)
+  check(guideTouchCoveredOffset(600.0, 660.0, 240.0, 300.0, 120f) == 660.0)
+  check(guideTouchHorizontalFlight(1200, 400) == GuideTouchFlight(500, 720))
+  check(guideTouchHorizontalFlight(-1200, 400) == GuideTouchFlight(-500, 720))
+  check(guideTouchHorizontalFlight(250, 400) == GuideTouchFlight(250, 360))
+  check(guideTouchHorizontalFlight(1, 400) == GuideTouchFlight(1, 120))
+
+  val before = TouchCell(30.0, 60.0)
+  val replacement = TouchCell(75.0, 120.0)
+  val after = TouchCell(120.0, 150.0)
+  val previous = listOf(TouchCell(0.0, 30.0), before, TouchCell(60.0, 90.0), after, TouchCell(150.0, 180.0))
+  check(guideTouchRetainCells(previous, listOf(replacement), 60.0, 120.0, 30.0, 150.0) ==
+    listOf(before, replacement, after))
+  check(guideTouchKeepRebasedWindow(1440.0, 1680.0, 0.0, 240.0, 1440.0, 1620.0))
+  check(!guideTouchKeepRebasedWindow(1440.0, 1680.0, 1380.0, 1740.0, 1440.0, 1620.0))
+  check(!guideTouchKeepRebasedWindow(1500.0, 1680.0, 0.0, 240.0, 1440.0, 1620.0))
+  check(guideTouchOpeningBeforeOrigin(4.0, 4.0, 0.0, false, 180.0) == -30.0)
+  check(guideTouchOpeningBeforeOrigin(4.0, 4.0, null, true, 72.0) == -20.0)
+  check(guideTouchOpeningBeforeOrigin(34.0, 34.0, null, true, 72.0) == null)
+  check(guideTouchOpeningBeforeOrigin(4.0, 28.0, null, true, 72.0) == null)
+  check(guideTouchOpeningBeforeOrigin(4.0, 4.0, 3.0, false, 180.0) == null)
+
   val layout = GuideTouchGeometry().apply {
     width = 360f
     height = 540f
@@ -47,6 +76,10 @@ fun main() {
   }
   check(layout.timeline == 276f)
   check(layout.maxX == 5484.0)
+  check(layout.requestedMinute(120.0, 480.0) == 210)
+  check(layout.requestedMinute(480.0, 120.0) == 30)
+  check(layout.requestedMinute(480.0, 480.0) == null)
+  check(layout.requestedMinute(480.0, layout.maxX) == 1440)
   check(layout.rowAt(layout.rowTop(19_998) + 1) == 19_998)
   val nearEnd = layout.window(layout.maxX, layout.maxY)
   check(nearEnd == GuideWindow(19_992, 20_000, 1350, 1440))

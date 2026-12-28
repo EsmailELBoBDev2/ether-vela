@@ -24,12 +24,13 @@ interface TileProps {
   height: number;
   small: boolean;
   phone?: boolean;
+  folded?: boolean;
   still: boolean;
   controller: LiveController;
   onWatch(channelId: string): void;
 }
 
-export function GuideTile({ look, tile, channelName, height, small, phone = false, still, controller, onWatch }: TileProps) {
+export function GuideTile({ look, tile, channelName, height, small, phone = false, folded = false, still, controller, onWatch }: TileProps) {
   const radius = small ? 10 : look.radiusTile;
   const speakerSize = small ? 26 : 30;
   const speakerInset = small ? 4 : 8;
@@ -50,7 +51,8 @@ export function GuideTile({ look, tile, channelName, height, small, phone = fals
         boxShadow: `0px 18px 50px ${look.shadow}`,
       }}
     >
-      <TilePicture />
+      {/* Release the decoder when the muted picture is folded away. Keep viewer-enabled audio playing. */}
+      {(!folded || !tile.muted) && <TilePicture />}
       {tile.state === 'connecting' ? <Tuning look={look} still={still} channelName={channelName} /> : null}
       <TileAction look={look} tile={tile} channelName={channelName} controller={controller} onWatch={onWatch}
         phone={phone} reserveRight={hasSpeaker ? speakerSize + speakerInset : 0} />
