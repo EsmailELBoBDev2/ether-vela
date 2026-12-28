@@ -175,8 +175,6 @@ private final class GuidePaintSlot {
     var drawing: NSDictionary?
     init() {
         view.accessibilityElementsHidden = true
-        view.isUserInteractionEnabled = false
-        view.usesExternalViewport = true
         placeholder.cornerRadius = 8
         placeholder.borderWidth = 1
         placeholder.zPosition = 0.25
@@ -874,8 +872,6 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         while paints.count < count {
             let slot = GuidePaintSlot()
             if !openingCover.isHidden { slot.view.onPictureReady = { [weak self] in self?.revealOpeningPage() } }
-            collection.layer.addSublayer(slot.placeholder)
-            collection.addSubview(slot.view)
             collection.addSubview(slot.watch)
             paints.append(slot)
         }
@@ -884,6 +880,10 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         for index in first..<min(channels.count, first + count) {
             let slot = index % count; used.insert(slot)
             let v = rails[slot], paint = paints[slot], channel = channels[index]
+            // The row raster and pending frame move with the scroll layer. Keep
+            // them above the collection background across lineup reloads.
+            if paint.placeholder.superlayer !== collection.layer { collection.layer.addSublayer(paint.placeholder) }
+            if paint.view.layer.superlayer !== collection.layer { collection.layer.addSublayer(paint.view.layer) }
             let id = channel["id"] as? String ?? ""
             v.isHidden = false
             v.frame = CGRect(x: 0, y: CGFloat(index) * layout.row - offset.y, width: rail, height: layout.row)
@@ -906,7 +906,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
                     let next = drawing as NSDictionary
                     if paint.drawing != next {
                         paint.drawing = next
-                        paint.view.drawRow(drawing)
+                        paint.view.drawRow(drawing, scale: collection.traitCollection.displayScale)
                     }
                     let x = (drawing["originX"] as? NSNumber)?.doubleValue ?? 0
                     let width = (drawing["width"] as? NSNumber)?.doubleValue ?? 1

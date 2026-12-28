@@ -100,7 +100,6 @@ final class VelaGuideRowView: ExpoView {
     private weak var scroll: UIScrollView?
     private var observation: NSKeyValueObservation?
     private var work: DispatchWorkItem?
-    var usesExternalViewport = false
 
     required init(appContext: AppContext? = nil) {
         super.init(appContext: appContext)
@@ -126,7 +125,7 @@ final class VelaGuideRowView: ExpoView {
 
     private func observeScroll() {
         observation?.invalidate(); observation = nil; scroll = nil
-        guard !usesExternalViewport, window != nil else { return }
+        guard window != nil else { return }
         var parent = superview
         while let view = parent {
             if let candidate = view as? UIScrollView, candidate.contentSize.width > candidate.bounds.width + 1 { scroll = candidate }
@@ -137,7 +136,6 @@ final class VelaGuideRowView: ExpoView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        guard !usesExternalViewport else { return }
         if scroll == nil { observeScroll() }
         positionLabels()
     }
@@ -214,7 +212,7 @@ final class VelaGuideRowView: ExpoView {
         }
     }
 
-    func drawRow(_ raw: [String: Any]) {
+    func drawRow(_ raw: [String: Any], scale: CGFloat? = nil) {
         generation += 1
         let token = generation
         work?.cancel()
@@ -235,7 +233,7 @@ final class VelaGuideRowView: ExpoView {
         let titleFont = guideFont(raw["font"] as? String, size: titleSize, weight: "600")
         let boldFont = guideFont(raw["boldFont"] as? String, size: titleSize, weight: "700")
         let detailFont = guideFont(raw["font"] as? String, size: detailSize, weight: "400")
-        let displayScale = window?.screen.scale ?? 2
+        let displayScale = max(1, scale ?? window?.screen.scale ?? 2)
         CATransaction.begin(); CATransaction.setDisableActions(true)
         backgroundColor = colors["background"] ?? guideInitialBackground
         // withAlphaComponent(0.5) used to turn the skin's 4.5% white tint into
@@ -287,12 +285,12 @@ final class VelaGuideRowView: ExpoView {
                     (cell.title as NSString).draw(in: CGRect(x: 0, y: y, width: size.width, height: titleHeight + 1), withAttributes: title)
                     if !cell.detail.isEmpty { (cell.detail as NSString).draw(in: CGRect(x: 0, y: y + titleHeight + 5, width: size.width, height: detailFont.lineHeight + 1), withAttributes: detail) }
                 }
-                return (cell, texture.preparingForDisplay()?.cgImage ?? texture.cgImage, texture.size)
+                return (cell, texture.cgImage, texture.size)
             }
-            let background = image.preparingForDisplay()?.cgImage ?? image.cgImage
+            let background = image.cgImage
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.generation == token else { return }
-                if !self.usesExternalViewport, self.scroll == nil { self.observeScroll() }
+                if self.scroll == nil { self.observeScroll() }
                 CATransaction.begin(); CATransaction.setDisableActions(true)
                 self.picture.contents = background
                 for entry in self.labelPool { entry.clip.isHidden = true; entry.text.contents = nil }
