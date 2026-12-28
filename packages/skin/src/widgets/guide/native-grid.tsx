@@ -118,8 +118,9 @@ function NativeTouchGuideGrid(props: NativeGridProps) {
 function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchMetrics }) {
   const { model, rows, look, small, zoom, Surface, touchMetrics } = props;
   const navigation = useGuideNavigation();
-  const now = useGuideMinute(model.nowMinute);
-  const epoch = useGuideClockEpoch();
+  const nativeClock = Surface.compactListings === true;
+  const now = useGuideMinute(model.nowMinute, !nativeClock);
+  const epoch = useGuideClockEpoch(!nativeClock);
   const [measuredWidth, setMeasuredWidth] = useState(0);
   const touch = touchMetrics !== undefined, nowList = props.nowList === true, android = Surface.selfDrawn === true;
   const web = Surface.web === true;
@@ -368,7 +369,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       let timer: ReturnType<typeof setTimeout>;
       let previous: typeof model | null = null;
       const receive = (current: typeof model) => {
-        if (current === previous) return;
+        if (current === previous || previous && guideClockRows(current) === guideClockRows(previous)
+          && current.loadedRanges === previous.loadedRanges && (current.nowMinute < 0) === (previous.nowMinute < 0)) return;
         previous = current;
         const serial = ++generation;
         clearTimeout(timer);
@@ -453,12 +455,12 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     const side = v.drive === 'left' || v.drive === 'right';
     // The time window can change while the channel index is stationary. Keep
     // the adjacent channels subscribed at that new time for the next gesture.
-    const retainRows = deliverDirect && rowBudget === undefined && !touch &&
-      controller?.setAndroidGuideRunway(p.rows, first, v.last - v.first, v.to, v.drive);
+    const retainRows = deliverDirect && !touch &&
+      controller?.setNativeGuideRunway(p.rows, first, v.last - v.first, v.to, v.drive);
     if (!retainRows) p.onViewport(p.rows, first, v.last - v.first,
       android && touch && !web && side ? 'rest' : touch && web ? undefined : v.drive);
     if (!p.nowList) {
-      if (deliverDirect && rowBudget === undefined && !touch) {
+      if (deliverDirect && !touch) {
         const { from, to } = androidTVGuideDrawingWindow(v, p.model.minutes);
         const near = androidTVGuideDrawingWindow({ ...v, drive: 'rest' }, p.model.minutes);
         if (v.drive === 'left' || v.drive === 'right') p.onRange(from, to, { ...near, blockMinutes: v.drive === 'right' ? 360 : 180 });

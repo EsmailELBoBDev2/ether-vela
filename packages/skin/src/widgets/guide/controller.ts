@@ -39,10 +39,10 @@ export interface LiveView {
 
 /** A native grid subscribes to listing deliveries directly. Its surrounding React UI
  * needs the clock, lineup, route and preview changes, even if a delivery happens to carry them. */
-export function sameGuideChrome(before: LiveView, after: LiveView): boolean {
+export function sameGuideChrome(before: LiveView, after: LiveView, nativeClock = false): boolean {
   const old = before.guide, next = after.guide;
   const a = before.tile, b = after.tile;
-  return before.load === after.load && before.day === after.day && before.clock === after.clock
+  return before.load === after.load && before.day === after.day && (nativeClock || before.clock === after.clock)
     && before.tunedId === after.tunedId && before.rememberedId === after.rememberedId && before.zapping === after.zapping
     && a.state === b.state && a.channelId === b.channelId && a.presented === b.presented
     && a.fullscreen === b.fullscreen && a.muted === b.muted && a.viewerMuted === b.viewerMuted
@@ -50,7 +50,8 @@ export function sameGuideChrome(before: LiveView, after: LiveView): boolean {
     && a.retrying?.seconds === b.retrying?.seconds && a.retrying?.message === b.retrying?.message
     && (old === next || !!old && !!next && old.tuneOrder === next.tuneOrder && old.startsAt === next.startsAt
       && old.minutes === next.minutes && old.day === next.day && old.partialLineup === next.partialLineup
-      && old.dayStarts?.[after.day] === next.dayStarts?.[after.day] && old.nowMinute === next.nowMinute);
+      && old.dayStarts?.[after.day] === next.dayStarts?.[after.day]
+      && (nativeClock ? old.days === next.days && (old.nowMinute < 0) === (next.nowMinute < 0) : old.nowMinute === next.nowMinute));
 }
 
 interface GuideTiming {
@@ -414,8 +415,8 @@ export class LiveController {
     }, ROW_REST_MS);
   }
 
-  /** Android TV can reserve the future in its listing cache while the guide is idle. */
-  setAndroidGuideRunway(rows: readonly GuideChannel[], first: number, visible: number, right: number, drive?: GuideDrive): boolean {
+  /** Native TV can reserve future listings before they enter the viewport. */
+  setNativeGuideRunway(rows: readonly GuideChannel[], first: number, visible: number, right: number, drive?: GuideDrive): boolean {
     const capacity = this.options.source.guideWindowCapacity?.();
     if (!capacity || capacity.maxWindowMinutes <= 0 || !this.guide?.startsAt || !this.surfaces.has('guide')) return false;
     this.cancelRunway();

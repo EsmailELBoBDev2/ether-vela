@@ -308,6 +308,13 @@ void compactListingsUseViewerTimeAndNativeEpisodeText() {
     CHECK(packet);
     engine.applyData(*packet);
     CHECK(engine.accessibilityDescription() == "Channel, Night market, 6:00–7:30 · S2 E3 · Lanterns");
+    engine.setWallTime(14 * 60'000);
+    CHECK(engine.advance(second));
+    CHECK(!engine.advance(second + frameNs));
+    engine.setWallTime(15 * 60'000);
+    CHECK(engine.advance(second + 2 * frameNs));
+    engine.setWallTime(15 * 60'000 + 500);
+    CHECK(!engine.advance(second + 3 * frameNs));
 }
 
 void stagedLineupPublishesOnlyWhenItsLastChunkArrives() {
@@ -482,8 +489,8 @@ void glidesWaitForListings() {
     GuideEngine waitingForTime;
     prepare(waitingForTime, 12, 180);
     waitingForTime.key(Key::Right, true, second);
-    step(waitingForTime, 1, 32);
-    CHECK(release(waitingForTime, Key::Right, 32).minute <= 30.01);
+    step(waitingForTime, 1, 49);
+    CHECK(release(waitingForTime, Key::Right, 49).minute <= 30.01);
 
     GuideEngine moreTimeArrives;
     prepare(moreTimeArrives, 12, 180);
