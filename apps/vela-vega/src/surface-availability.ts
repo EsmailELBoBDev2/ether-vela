@@ -4,9 +4,10 @@ import { config } from './config';
 interface VegaSurfaceAvailability extends TurboModule {
   guideAvailable(): boolean;
   collectionAvailable(): boolean;
+  controlsAvailable(): boolean;
 }
 
-export function hasVegaSurface(surface: 'guideAvailable' | 'collectionAvailable'): boolean {
+export function hasVegaSurface(surface: 'guideAvailable' | 'collectionAvailable' | 'controlsAvailable'): boolean {
   let available = false;
   try {
     available = TurboModuleRegistry.get<VegaSurfaceAvailability>('VelaSurfaceAvailability')?.[surface]() === true;

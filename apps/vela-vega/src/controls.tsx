@@ -9,6 +9,7 @@ import type {
 } from '@vela/skin/src/widgets/player/native-controls-contract';
 import { subscribeVegaControlsClock } from '../../../modules/vela-player/src/vega/controls-clock';
 import { sendSurfaceCommand } from './surface-artwork';
+import { hasVegaSurface } from './surface-availability';
 
 type Common = { controlsRtl: boolean; controlsPreferred?: boolean; controlsEnabled?: boolean };
 type TimelineWire = Omit<NativePlayerControlsProps, 'model' | 'preferred' | 'enabled' | 'diagnostics' | 'nextUp' | 'preview'> &
@@ -20,11 +21,10 @@ type VolumeWire = Omit<NativeControlsVolumeProps, 'level' | 'label' | 'track' | 
 type LayerWire = Omit<NativeControlsLayerProps, 'shown' | 'armed' | 'still' | 'diagnostics' | 'onControlMove'> &
   { controlsShown: boolean };
 
+const available = hasVegaSurface('controlsAvailable');
+
 function surface<P extends object>(name: string, attributes: string[], names: [string, string][] = []) {
-  const available = (globalThis as typeof globalThis & {
-    __nativeComponentRegistry__hasComponent?: (name: string) => boolean;
-  }).__nativeComponentRegistry__hasComponent;
-  if (available && !available(name)) return undefined;
+  if (!available) return undefined;
   const bubblingEventTypes = Object.fromEntries(names.flatMap(([event, prop]) => {
     const registration = { phasedRegistrationNames: { bubbled: prop, captured: prop + 'Capture' } };
     return [[event, registration], ['top' + event[0]!.toUpperCase() + event.slice(1), registration]];
