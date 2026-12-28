@@ -37,6 +37,22 @@ export interface LiveView {
   watchZap: string;
 }
 
+/** A native grid subscribes to listing deliveries directly. Its surrounding React UI
+ * needs the clock, lineup, route and preview changes, even if a delivery happens to carry them. */
+export function sameGuideChrome(before: LiveView, after: LiveView): boolean {
+  const old = before.guide, next = after.guide;
+  const a = before.tile, b = after.tile;
+  return before.load === after.load && before.day === after.day && before.clock === after.clock
+    && before.tunedId === after.tunedId && before.rememberedId === after.rememberedId && before.zapping === after.zapping
+    && a.state === b.state && a.channelId === b.channelId && a.presented === b.presented
+    && a.fullscreen === b.fullscreen && a.muted === b.muted && a.viewerMuted === b.viewerMuted
+    && a.plan === b.plan && a.command === b.command && a.failure === b.failure
+    && a.retrying?.seconds === b.retrying?.seconds && a.retrying?.message === b.retrying?.message
+    && (old === next || !!old && !!next && old.tuneOrder === next.tuneOrder && old.startsAt === next.startsAt
+      && old.minutes === next.minutes && old.day === next.day && old.partialLineup === next.partialLineup
+      && old.dayStarts?.[after.day] === next.dayStarts?.[after.day] && old.nowMinute === next.nowMinute);
+}
+
 interface GuideTiming {
   now(): number;
   set(callback: () => void, delay: number): ReturnType<typeof setTimeout>;
@@ -60,6 +76,7 @@ const REAL_TIME: GuideTiming = {
 export interface LiveOptions {
   /** Deterministic guide scheduling; hosts normally use the system clock. */
   timing?: GuideTiming;
+  rowBudgetMs?: number;
   source: LiveSource;
   /** Cache scope for listings: the server and viewer. */
   scope: string;
@@ -119,6 +136,8 @@ export class LiveController {
   private firstDay = 0;
   private lastDay = 0;
   private readEpoch = 0;
+  private guideVisit = 0;
+  private visibleRows?: string[];
   private calendar = 0;
   private calendarZone: string | undefined;
   private todayBounds: GuideDayBounds | undefined;
@@ -238,6 +257,8 @@ export class LiveController {
       if (preview) entry.previews--;
       if (entry.count === 0) this.surfaces.delete(surface);
       if (surface === 'guide' && entry.count === 0) {
+        this.guideVisit++;
+        this.visibleRows = undefined;
         this.guideOpenedAt = undefined;
         this.clearRowMotion();
         this.cancelRunway();
@@ -278,6 +299,7 @@ export class LiveController {
 
   /** The remembered guide view for this controller's server and viewer. */
   get guideView(): GuideView { return this.guideViewState; }
+  get budgetedGuide(): boolean { return this.options.rowBudgetMs !== undefined; }
 
   /** Remember a guide view change (zoom, filter or named Guide) for this viewer; saved when made. */
   setGuideView(change: GuideViewChoice): void {
@@ -362,6 +384,9 @@ export class LiveController {
 
   /** Measure the moving edge from actual viewport reports, regardless of the input device. */
   setGuideViewport(rows: readonly GuideChannel[], first: number, visible: number, drive?: GuideDrive): void {
+    if (this.options.rowBudgetMs !== undefined) {
+      this.visibleRows = rows.slice(Math.max(0, first), first + visible).map(row => row.id);
+    }
     if (drive) {
       const { start, end } = guideReadRows(first, rows.length, visible, 0, 0, drive);
       this.setRequestedGuideChannels(rows.slice(start, end).map(row => row.id));
@@ -1004,6 +1029,12 @@ export class LiveController {
     const epoch = this.readEpoch;
     const read = this.pendingRead;
     const readingGuide = this.surfaces.has('guide');
+    const visit = this.guideVisit;
+    const budget = this.options.rowBudgetMs;
+    const rowWindow = this.guideIdsKey;
+    const reportedWindow = this.guideRange;
+    const cancelled = () => this.disposed || this.readEpoch !== epoch || (readingGuide && (visit !== this.guideVisit ||
+      budget !== undefined && !this.windowStillNeeded(rowWindow, reportedWindow)));
     const channels = this.channels();
     const retained = [this.tile.target, this.options.memory.get(this.rememberKey) ?? '', this.homeZap.target, this.watchZap.target, ...this.retainedIds];
     for (const id of [this.homeZap.target, this.watchZap.target]) {
@@ -1081,49 +1112,60 @@ export class LiveController {
         this.openingTuneOrder = order;
         this.updateTile();
       } : undefined;
+      const apply = (model: GuideModel, complete = true) => {
+        if (cancelled() || (!readingGuide && this.surfaces.has('guide') && this.guide)) return;
+        const now = this.timing.now();
+        if (zone !== localeContext().timeZone || calendar !== calendarDay(now, localeContext().timeZone)) {
+          if (this.active) { this.projectClock(); this.fetchQueued = true; }
+          return;
+        }
+        const measure = navigationTiming('guide listings applied', true);
+        this.now = Math.max(this.now, Math.floor(now / MINUTE) * MINUTE);
+        const current = advanceGuideClock(model, this.now);
+        this.blocks.set(current.day, current);
+        if (current.day === 0 && current.startsAt === this.pendingDay?.start) this.pendingDay = undefined;
+        if (!complete) {
+          if (!this.blocks.has(this.day)) return;
+          this.rebuildTimeline();
+          this.load = 'ready';
+          this.updateTile();
+          this.emit();
+          measure?.();
+          return;
+        }
+        this.listingLatency = Math.max(100, now - started, this.listingLatency * 0.8);
+        this.completed.set(offset, { key, read });
+        // The first visible model must have the selected day, even if tomorrow finishes first.
+        if (!this.blocks.has(this.day)) return;
+        this.rebuildTimeline();
+        this.load = 'ready';
+        this.openingTuneOrder = undefined;
+        this.syncRecordingsWindow();
+        this.clockUntil = Math.max(this.clockUntil, model.currentUntil ?? 0);
+        if (offset === this.day && this.pendingRead === read) this.pendingRead = undefined;
+        this.updateTile();
+        if (!model.partialLineup && offset === this.day && (revalidate || !previousGuide || previousGuide.partialLineup)) {
+          this.rememberOpening(this.options.memory.get(this.rememberKey) ?? '');
+        }
+        if (model.partialLineup || !base.length && guideClockRows(model).length) this.scheduleFetch();
+        this.armUnavailableRows();
+        if (offset === this.day) this.advanceLookahead(lookahead, previousGuide);
+        this.prefetchClock();
+        this.emit();
+        measure?.();
+      };
       const readDay = (cached: Channel[] | undefined) => loadGuide(this.options.source, offset, this.now, this.options.scope, this.options.images, undefined, ids, range,
         { clock: () => this.timing.now(), revalidate: read, currentUntil: this.clockUntil, archive: this.catchUpOffer.archive,
           archiveDays: this.catchUpOffer.maxDays, initialLineup, opening: cached ? [openingChannel] : opening, openingRows: cached,
           onOpeningLineup, projectRequestedChannels, onDayBounds, previousHalfHour: Boolean(preceding),
           separateDays: readingGuide, scheduleRequest: this.scheduleRequest, yieldRows: this.yieldRows,
-          retain: done && !revalidate ? block : undefined,
+          cancelled, retain: done && !revalidate ? block : undefined, rowBudgetMs: budget,
+          ...(readingGuide && budget !== undefined && { visibleRows: this.visibleRows, onVisible: (model: GuideModel) => apply(model, false) }),
         });
       void readDay(openingRows).catch(error => {
         if (!openingRows || !(error instanceof VelaError) || error.status !== 400) throw error;
         return readDay(undefined);
-      }).then(model => {
-          if (epoch !== this.readEpoch || (!readingGuide && this.surfaces.has('guide') && this.guide)) return;
-          const now = this.timing.now();
-          if (zone !== localeContext().timeZone || calendar !== calendarDay(now, localeContext().timeZone)) {
-            if (this.active) { this.projectClock(); this.fetchQueued = true; }
-            return;
-          }
-          const measure = navigationTiming('guide listings applied', true);
-          this.listingLatency = Math.max(100, now - started, this.listingLatency * 0.8);
-          this.now = Math.max(this.now, Math.floor(now / MINUTE) * MINUTE);
-          const current = advanceGuideClock(model, this.now);
-          this.blocks.set(current.day, current);
-          if (current.day === 0 && current.startsAt === this.pendingDay?.start) this.pendingDay = undefined;
-          this.completed.set(offset, { key, read });
-          // The first visible model must have the selected day, even if tomorrow finishes first.
-          if (!this.blocks.has(this.day)) return;
-          this.rebuildTimeline();
-          this.load = 'ready';
-          this.openingTuneOrder = undefined;
-          this.syncRecordingsWindow();
-          this.clockUntil = Math.max(this.clockUntil, model.currentUntil ?? 0);
-          if (offset === this.day && this.pendingRead === read) this.pendingRead = undefined;
-          this.updateTile();
-          if (!model.partialLineup && offset === this.day && (revalidate || !previousGuide || previousGuide.partialLineup)) {
-            this.rememberOpening(this.options.memory.get(this.rememberKey) ?? '');
-          }
-          if (model.partialLineup || !base.length && guideClockRows(model).length) this.scheduleFetch();
-          this.armUnavailableRows();
-          if (offset === this.day) this.advanceLookahead(lookahead, previousGuide);
-          this.prefetchClock();
-          this.emit();
-          measure?.();
-        }, error => {
+      }).then(model => apply(model), error => {
           if (this.disposed) return;
           const retryDelay = this.backoff.remaining(this.timing.now());
           if (retryDelay) {
@@ -1131,7 +1173,7 @@ export class LiveController {
             this.timing.clear(this.unavailableTimer); this.unavailableTimer = undefined;
             this.armRetry();
           }
-          if (epoch !== this.readEpoch) return;
+          if (cancelled()) return;
           if (offset === this.day) this.guideReadFailed(error, readingGuide, retryDelay);
           else if (!retryDelay) this.refusedDays.add(offset);
         }).finally(() => {
@@ -1139,6 +1181,13 @@ export class LiveController {
           if (this.fetchQueued && this.active) this.fetch();
         });
     }
+  }
+
+  private windowStillNeeded(rows: string, previous?: GuideRange): boolean {
+    if (this.guideIdsKey !== rows && rows) return false;
+    const next = this.guideRange;
+    return !previous || !next || (Math.floor(previous.from / 180) === Math.floor(next.from / 180)
+      && Math.ceil(previous.to / 180) === Math.ceil(next.to / 180));
   }
 
   private advanceLookahead(lookahead: typeof this.guideLookahead, previousGuide: GuideModel | null): void {

@@ -300,7 +300,8 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
   useLibraryOrders(store);
   useLibraryViews(store);
   useGuideViews(store);
-  const { controller: live, pending: liveSettling } = useLiveController(store, signedIn ? auth.revision : null, state.home.value?.liveAvailable);
+  const { controller: live, pending: liveSettling } = useLiveController(store, signedIn ? auth.revision : null,
+    state.home.value?.liveAvailable, GuideSurface?.rowBudgetMs);
   const livePending = liveSettling || auth.phase === 'starting' || auth.phase === 'redeeming';
   const multiview = useMultiviewController(store, signedIn ? auth.revision : null, live);
   useRouteSession(state);
@@ -445,12 +446,12 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const insets = useMemo(() => ({ top: safeArea.top, right: 0, bottom: safeArea.bottom, left: 0 }), [safeArea.top, safeArea.bottom]);
   // The guide reads its own controller. Let its input update before a listings
   // response propagates the live vocabulary through the whole app host.
-  const liveView = useDeferredValue(useLiveBindings());
+  const pathname = usePathname();
+  const liveView = useDeferredValue(useLiveBindings(!live?.budgetedGuide || pathname !== '/live'));
   const multiviewContext = useMultiview();
   const previewActive = usePreviewActivity();
   useLayoutEffect(() => live?.setAmbientAllowed(previewActive), [live, previewActive]);
   const heroPreviewing = state.previews.heroId !== '' && state.previews.url !== '';
-  const pathname = usePathname();
   const view = useViewState(held => shownHeroes(state, held).map(card => card.id), state.search.query, heroPreviewing, pathname === '/');
   const [docIndex, setDocIndex] = useState(initialDocument);
   /** Whether the viewer chose the document (`?skin=`, the picker); else the server's default applies. */

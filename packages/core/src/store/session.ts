@@ -97,6 +97,8 @@ export class Session {
     });
   }
 
+  get homeProjectionBudgetMs(): number | undefined { return this.platform.homeProjectionBudgetMs; }
+
   /** Attach the Plex relocation coordinator (wired once by createVela). */
   setRelocator(relocator: PlexRelocatorHandle): void {
     this.relocator = relocator;

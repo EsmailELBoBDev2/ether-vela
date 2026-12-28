@@ -13,7 +13,8 @@ export { advanceGuideClock, guideFocus, guideOpeningRows, guideTicks, liveIdenti
 export { guideModelTrace, setGuideTraceSink } from './live/diagnostics';
 export {
   guideClockChannel, guideClockChannelById, guideClockEpoch, guideClockProgramme,
-  guideClockRows, guideClockSnapshot, guideClockSource, guideProgrammeAt, placeGuideChannel, placeGuideProgramme,
+  guideClockRows, guideClockSnapshot, guideClockSource, guideProgrammeAt, guideProgrammeFacts, placeGuideChannel, placeGuideProgramme,
+  type GuideProgrammeFacts,
 } from './live/guide-clock';
 export { guideListedRows, guideRowById, guideRowIndex, guideRowsBasis, guideRowsBetween, keepGuideRows, setGuideRowsBasis } from './live/guide-rows';
 export { guideRetry } from './live/retry';
