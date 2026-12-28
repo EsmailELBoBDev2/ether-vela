@@ -207,17 +207,23 @@ internal class Media3Engine(
     .setSubtitleParserFactory(subtitleParsers)
     .setLoadErrorHandlingPolicy(mediaErrors)
 
+  @Volatile private var liveCadence: LivePlaylistCadence? = null
   private val mediaSources = object : MediaSource.Factory by defaultMediaSources {
     override fun createMediaSource(item: MediaItem): MediaSource {
       val config = item.localConfiguration
       // Media3's default factory attaches sidecar tracks and preserves their format ids.
       if (plan?.live != true || config?.mimeType != MimeTypes.APPLICATION_M3U8 ||
           config.subtitleConfigurations.isNotEmpty() ||
-          plan?.lowLatencySeconds != null) return defaultMediaSources.createMediaSource(item)
+          plan?.lowLatencySeconds != null) {
+        liveCadence = null
+        return defaultMediaSources.createMediaSource(item)
+      }
+      val cadence = LivePlaylistCadence()
+      liveCadence = cadence
       return HlsMediaSource.Factory(mediaDataSource)
         .setSubtitleParserFactory(subtitleParsers)
         .setLoadErrorHandlingPolicy(mediaErrors)
-        .setPlaylistParserFactory(LivePlaylistCadence())
+        .setPlaylistParserFactory(cadence)
         .createMediaSource(item)
     }
   }
@@ -262,7 +268,9 @@ internal class Media3Engine(
     .setWakeMode(C.WAKE_MODE_NETWORK)
     .setTrackSelector(startupSelector ?: selector)
     .setMediaSourceFactory(mediaSources)
-    .setLoadControl(adaptiveVod.loadControl(buffering, allocator, backBufferMs))
+    .setLoadControl(adaptiveVod.loadControl(buffering, allocator, backBufferMs) {
+      if (preview || shared) 0L else liveCadence?.fullScreenStartupReserveUs ?: 0L
+    })
     .build()
   override val liveWindowSeconds: Double get() = player.duration.takeIf { it > 0 }?.div(1000.0) ?: Double.NaN
   override val sessionPlayer: Player get() = player

@@ -5,3 +5,7 @@ internal fun livePlaylistTargetUs(advertisedUs: Long, longestUs: Long): Long {
   val rounded = ((longestUs - 1) / 1_000_000 + 1) * 1_000_000
   return minOf(advertisedUs, rounded)
 }
+
+/** A short startup segment can be followed by longer segments as the relay settles. */
+internal fun livePlaylistStartupReserveUs(advertisedUs: Long, targetUs: Long): Long =
+  if (targetUs in 1..3_000_000 && targetUs < advertisedUs) 7_000_000L else 0L

@@ -13,6 +13,8 @@ import java.util.concurrent.ConcurrentHashMap
 internal class LivePlaylistCadence : HlsPlaylistParserFactory {
   private val delegate = DefaultHlsPlaylistParserFactory()
   private val longest = ConcurrentHashMap<String, Long>()
+  @Volatile var fullScreenStartupReserveUs = 0L
+    private set
 
   override fun createPlaylistParser(): ParsingLoadable.Parser<HlsPlaylist> =
     wrap(delegate.createPlaylistParser())
@@ -36,6 +38,7 @@ internal class LivePlaylistCadence : HlsPlaylistParserFactory {
     val observed = p.segments.maxOfOrNull { it.durationUs } ?: return p
     val peak = longest.merge(p.baseUri, observed) { before, current -> maxOf(before, current) } ?: observed
     val target = livePlaylistTargetUs(p.targetDurationUs, peak)
+    fullScreenStartupReserveUs = livePlaylistStartupReserveUs(p.targetDurationUs, target)
     if (target >= p.targetDurationUs) return p
     // The initial join starts at least three complete segments behind, or at
     // the beginning of a shorter window. Playback speed remains fixed.

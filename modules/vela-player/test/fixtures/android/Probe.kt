@@ -231,6 +231,10 @@ fun main(args: Array<String>) {
   check(livePlaylistTargetUs(6_000_000, 5_900_000) == 6_000_000L)
   check(livePlaylistTargetUs(10_000_000, 9_200_000) == 10_000_000L)
   check(livePlaylistTargetUs(5_000_000, 5_200_000) == 5_000_000L)
+  check(livePlaylistStartupReserveUs(5_000_000, 1_000_000) == 7_000_000L)
+  check(livePlaylistStartupReserveUs(5_000_000, 3_000_000) == 7_000_000L)
+  check(livePlaylistStartupReserveUs(5_000_000, 5_000_000) == 0L)
+  check(livePlaylistStartupReserveUs(10_000_000, 6_000_000) == 0L)
   check(livePreview.resumeMs == 5000)
   check(playbackBuffering(true, false).maximumMs == 5000)
 
