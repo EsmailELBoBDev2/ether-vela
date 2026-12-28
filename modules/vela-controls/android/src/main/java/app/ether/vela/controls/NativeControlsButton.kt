@@ -12,6 +12,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.text.TextUtils
 import android.widget.TextView
 import com.facebook.react.common.assets.ReactFontManager
@@ -98,6 +99,11 @@ internal class NativeControlsButton(context: Context, appContext: AppContext) :
     paintFocus()
   }
 
+  override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+    super.onLayout(changed, left, top, right, bottom)
+    paintFocus()
+  }
+
   override fun onFocusChanged(focused: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
     super.onFocusChanged(focused, direction, previouslyFocusedRect)
     paintFocus()
@@ -160,8 +166,9 @@ internal class NativeControlsButton(context: Context, appContext: AppContext) :
   private fun paintFocus() {
     val data = model ?: return
     val filled = data.filled || data.tv && isFocused
-    getChildAt(0)?.alpha = if (filled) 0f else 1f
-    getChildAt(1)?.alpha = if (filled) 1f else 0f
+    val faces = if (childCount == 1) getChildAt(0) as? ViewGroup ?: this else this
+    faces.getChildAt(0)?.alpha = if (filled) 0f else 1f
+    faces.getChildAt(1)?.alpha = if (filled) 1f else 0f
     val scale = if (data.tv && isFocused && !data.still) 1.1f else 1f
     scaleX = scale
     scaleY = scale
