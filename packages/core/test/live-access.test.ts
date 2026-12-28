@@ -94,3 +94,42 @@ test('a cold guide reads the signed-in viewer’s archive capability', async () 
   const live = new Live(new StateBox({ live: initialLive } as unknown as VelaState), session as unknown as Session, { server: {} } as unknown as Playback);
   expect((await live.access())?.catchUp).toEqual({ archive: true, maxDays: 2, timeshift: true });
 });
+
+test('a guide begins auto-preview negotiation without making listings wait', async () => {
+  let started = 0;
+  let resolve!: () => void;
+  let mode = 'auto';
+  const pending = new Promise<void>(done => { resolve = done; });
+  const adapter = { channels() {}, guide() {}, declareClient() {} };
+  const connection = { record: { id: 'server' }, adapter, images: async () => ({}) };
+  const session = {
+    onReset() {}, ready: async () => connection, tokens: async () => null, declared: async () => ({}),
+    get features() { return { liveTV: { available: true }, livePreview: { mode } }; },
+    negotiate(api: typeof adapter) { expect(api).toBe(adapter); started++; return pending; },
+  };
+  const live = new Live(new StateBox({ live: initialLive } as unknown as VelaState), session as unknown as Session, { server: {} } as unknown as Playback);
+  try {
+    expect((await live.access())?.previewMode).toBe('auto');
+    expect(started).toBe(1);
+    mode = 'off';
+    expect((await live.access())?.previewMode).toBe('off');
+    expect(started).toBe(1);
+  } finally {
+    resolve();
+  }
+});
+
+test('a declaration waiting on media capabilities stops when the viewer changes', async () => {
+  let finish!: (media: MediaCapabilities) => void;
+  const media = new Promise<MediaCapabilities>(resolve => { finish = resolve; });
+  const session = new Session({
+    secrets: new MemoryStore(), device: { name: 'Desktop', platform: 'windows' }, appVersion: '1', artWidth: 1920, media,
+  });
+  let declared = 0;
+  const adapter = { async declareClient() { declared++; } };
+  const pending = session.negotiate(adapter as unknown as Parameters<Session['negotiate']>[0]);
+  session.epoch++;
+  finish({ containers: ['mp4'], videoCodecs: ['h264'], audioCodecs: ['aac'], subtitleFormats: ['webvtt'], hls: false, mse: true });
+  await expect(pending).rejects.toThrow('Session changed during negotiation');
+  expect(declared).toBe(0);
+});
