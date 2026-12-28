@@ -166,7 +166,7 @@ final class NativeControlsButton: ExpoView, PlaybackControlsFocusTarget {
 
     func requestPlaybackFocus() { focusControl() }
 
-    @objc private func activate() {
+    @objc func activate() {
         guard let model, !model.disabled else { return }
         hideTooltip()
         if let toggle = model.toggle, let clock = PlaybackControls.read(session: toggle.session, source: toggle.source),
@@ -215,8 +215,9 @@ final class NativeControlsButton: ExpoView, PlaybackControlsFocusTarget {
     }
 
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        if presses.first?.type == .select { activate() }
-        else { super.pressesEnded(presses, with: event) }
+        if presses.first?.type == .select {
+            if NativeControlsLayer.containing(self) == nil { activate() }
+        } else { super.pressesEnded(presses, with: event) }
     }
     #else
     func focusControl() {}
