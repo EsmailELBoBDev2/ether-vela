@@ -386,6 +386,8 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         collection.remembersLastFocusedIndexPath = false
         collection.contentInsetAdjustmentBehavior = .never
         collection.showsHorizontalScrollIndicator = false; collection.showsVerticalScrollIndicator = false
+        // The separate tvOS scroll index can take focus during a held Down.
+        collection.indexDisplayMode = .alwaysHidden
         NotificationCenter.default.addObserver(self, selector: #selector(focusMovementFailed(_:)),
             name: UIFocusSystem.movementDidFailNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(remoteVertical(_:)),
