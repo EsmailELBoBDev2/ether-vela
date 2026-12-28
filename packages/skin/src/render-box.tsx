@@ -70,7 +70,6 @@ import { boxPointerPolicy, pressPointerEvents } from './pointer-policy';
 import { liteRender } from './device-tier';
 import { homeViewportClipping } from './viewport-clipping';
 import { moveWebRowFocus } from './web-row-navigation';
-import { listenForWebWheel } from './web-wheel';
 import { fitKey, measureCopy, navFitMeasurements, type NavFitCell } from './nav-fit';
 import { librarySettled, libraryTop, opensAtTop, pinOpeningScroll, type LibraryTopState } from './opening-scroll';
 import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
@@ -833,14 +832,19 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   const pluginFrame = !!route && env.route === 'screen' && node === host.doc.pluginPage;
   const routeScroll = !!route && !clipsModal && !pluginFrame;
   const collectionPage = env.route === 'home' || env.route === 'library' || env.route === 'title' || env.route === 'search';
-  const wheelHorizontal = !route && !!fx.scrollX && !fx.scrollY;
-  const smoothWheel = web && !env.small && !env.still && collectionPage
-    && (routeScroll || !pluginFrame && (fx.scrollX || fx.scrollY));
+  const scrollHint = web && !env.small && collectionPage
+    && (routeScroll || !pluginFrame && !!fx.scrollY && !fx.scrollX);
   useLayoutEffect(() => {
-    if (!smoothWheel) return;
+    if (!scrollHint) return;
     const element = scrollRef.current?.getNativeScrollRef?.();
-    if (element instanceof HTMLElement) return listenForWebWheel(element, wheelHorizontal);
-  }, [smoothWheel, wheelHorizontal]);
+    if (!(element instanceof HTMLElement) || getComputedStyle(element).willChange !== 'auto') return;
+    // Keep native wheel easing and let the browser prepare this viewport for scrolling.
+    const previous = element.style.willChange;
+    element.style.willChange = 'scroll-position';
+    return () => {
+      if (element.style.willChange === 'scroll-position') element.style.willChange = previous;
+    };
+  }, [scrollHint]);
   const openingAtTop = opensAtTop(env.route) && (routeScroll || (!!fx.scrollY && !fx.scrollX));
   const openedEntry = useRef<string>(undefined);
   const pinAtTop = () => pinOpeningScroll(opened.current, Date.now(),
