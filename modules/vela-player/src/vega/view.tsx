@@ -67,8 +67,8 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     if (originalRefreshPending()) return;
     let controlsClock: ReturnType<typeof createVegaControlsClock> | undefined;
     const saved = held.current;
-    const startingPosition = saved?.session === initial.sessionId && saved.generation === initial.seekGeneration
-      ? saved.position : initial.positionSeconds;
+    const localRetry = saved?.session === initial.sessionId && saved.generation === initial.seekGeneration;
+    const startingPosition = localRetry ? saved.position : initial.positionSeconds;
     held.current = null;
     const selectedPath: Path = path;
     if (pauseIntent.current?.session !== initial.sessionId) {
@@ -115,8 +115,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     let reportedState: Snapshot['state'] | undefined;
     let lockedQuality: string | null = null;
     const firstLoad = loadedSession.current !== initial.sessionId;
-    const loadStart = shakaStartTime(initial, startingPosition, origin, firstLoad);
-    loadedSession.current = initial.sessionId;
+    const loadStart = shakaStartTime(initial, startingPosition, origin, firstLoad, localRetry);
     let seekTarget: number | null = hls && loadStart !== null ? startingPosition : null;
     let publishedSeekId: number | undefined;
     let clampedSeekId: number | undefined;
@@ -220,7 +219,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     }
 
     function savePosition() {
-      if (!initial.live) {
+      if (ready || (!initial.live && !initial.channelId)) {
         held.current = { session: initial.sessionId, generation: initial.seekGeneration, position: position() };
       }
     }
@@ -591,6 +590,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       }
       if (disposed) return;
       ready = true;
+      loadedSession.current = initial.sessionId;
       if (pause.paused) video.pause();
       if (!hls && seekTarget === null) noteFrame('loadeddata');
       updateSound();
