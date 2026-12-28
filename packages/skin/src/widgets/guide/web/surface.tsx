@@ -1,5 +1,5 @@
 import { msg, type RecordingMark } from '@vela/core';
-import { useLayoutEffect, useRef, type CSSProperties } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { NativeGuideProps, NativeGuideSurface } from '../native-grid';
 import { cellId, gapId, railId } from '../geometry';
 import { firstEndingAfter, GuideEngine, type Direction } from './engine';
@@ -16,12 +16,11 @@ const AHEAD_ROWS = 24;
 const layer: CSSProperties = { position: 'absolute', inset: 0 };
 const buttonStyle = 'position:absolute;background:transparent;color:transparent;outline:none;border:0;margin:0;padding:0;cursor:pointer;box-sizing:border-box;';
 
-function createSurface(nodes: Nodes, read: () => NativeGuideProps) {
+function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuideProps) {
   const { root, canvas, scroll, spacer, buttons, rail, top } = nodes;
   const view = root.ownerDocument.defaultView!;
   const context = canvas.getContext('2d', { alpha: false });
   if (!context) return;
-  const engine = new GuideEngine();
   let disposed = false, dirty = true, focusRequest = false, restoringFocus = false;
   let frame = 0, frameAt = 0, ratio = 1, scrollAt = -Infinity, windowAt = -Infinity;
   let windowKey = '', selectionKey = '', left = 0, scrollTop = 0;
@@ -31,7 +30,6 @@ function createSurface(nodes: Nodes, read: () => NativeGuideProps) {
   let nativeScroll = false;
   let wheelAt = -Infinity, wheelSteps = false;
   let data: NativeGuideProps['data'] | undefined;
-  let serial: number | undefined;
   let drag: { id: number; x: number; y: number; scrollX: number; scrollY: number; active: boolean } | undefined;
   let suppressClick = false;
   const pool = new Map<string, HTMLButtonElement>();
@@ -70,7 +68,7 @@ function createSurface(nodes: Nodes, read: () => NativeGuideProps) {
 
   function scrollChanged() {
     const nextLeft = scroll.scrollLeft, nextTop = scroll.scrollTop;
-    if (nextLeft === left && nextTop === scrollTop) return;
+    if (!read().active || root.clientHeight === 0 || nextLeft === left && nextTop === scrollTop) return;
     if (!nativeScroll) {
       // A focus or layout update can nudge the browser's scroll offset. A
       // keyboard step, including one waiting for listings, owns it until
@@ -255,9 +253,12 @@ function createSurface(nodes: Nodes, read: () => NativeGuideProps) {
     const key = `${channel.id}:${focus?.programme ?? ''}:${Math.floor(minute)}`;
     if (!press && key === selectionKey) return;
     selectionKey = key;
+    // The hit target and its airing time belong to the same painted listings.
+    // A newer controller read can arrive between drawing the button and Select.
+    const watch = focus && (focus.rail || press && engine.airing(focus.index, minute));
     props.onProgramme({ nativeEvent: { channel: channel.id, minute, id: focus?.programme,
       press, focused: Boolean(activeButton()), startsAt: engine.data?.startsAt,
-      action: focus?.rail ? 'watch' : !press ? 'details' : undefined } });
+      action: watch ? 'watch' : !press ? 'details' : undefined } });
   }
 
   function publishWindow(now: number, resting: boolean) {
@@ -324,7 +325,7 @@ function createSurface(nodes: Nodes, read: () => NativeGuideProps) {
     setMotion(moving);
     if (((repaint || wasMoving) && !moving) || focusRequest) syncButtons();
     else if (moving && repaint) syncFocus(programme(engine.index, engine.minute, true));
-    if (!moving && selectionPending && !engine.waitingForStep) {
+    if (!moving && selectionPending && !engine.waitingForStep && !engine.waitingForOpening) {
       selectionPending = false;
       sendSelection();
     }
@@ -338,7 +339,7 @@ function createSurface(nodes: Nodes, read: () => NativeGuideProps) {
     const target = metadata.get(event.target as HTMLButtonElement);
     if (!target || target.rail) return;
     engine.select(target.index, target.minute);
-    sendSelection(false, target);
+    selectionPending = true;
     invalidate();
   }
 
@@ -350,8 +351,17 @@ function createSurface(nodes: Nodes, read: () => NativeGuideProps) {
   }
 
   function keyDown(event: KeyboardEvent) {
-    if (!read().active || !activeButton() || event.altKey || event.metaKey || event.ctrlKey) return;
+    const target = metadata.get(event.target as HTMLButtonElement);
+    if (!read().active || !target || event.altKey || event.metaKey || event.ctrlKey) return;
     const key = event.key;
+    if (key === 'Enter') {
+      // Activate the programme on this keydown. The next listings frame can
+      // move a transparent button before the browser dispatches its click.
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) activate(target);
+      return;
+    }
     if (key === 'Escape' || key === 'ArrowUp' && engine.index === 0) {
       event.preventDefault();
       engine.stop();
@@ -360,8 +370,7 @@ function createSurface(nodes: Nodes, read: () => NativeGuideProps) {
       return;
     }
     if (!directions.has(key)) return;
-    if (metadata.get(activeButton()!)?.rail && key === 'ArrowRight') {
-      const target = metadata.get(activeButton()!)!;
+    if (target.rail && key === 'ArrowRight') {
       engine.select(target.index, engine.minute);
       focusRequest = true;
       selectionPending = true;
@@ -369,7 +378,7 @@ function createSurface(nodes: Nodes, read: () => NativeGuideProps) {
       event.preventDefault();
       return;
     }
-    if (metadata.get(activeButton()!)?.rail) return;
+    if (target.rail) return;
     event.preventDefault();
     event.stopPropagation();
     if (held === key) return;
@@ -393,7 +402,10 @@ function createSurface(nodes: Nodes, read: () => NativeGuideProps) {
   function click(event: MouseEvent) {
     if (suppressClick) { event.preventDefault(); return; }
     const target = metadata.get(event.target as HTMLButtonElement);
-    if (!target) return;
+    if (target) activate(target);
+  }
+
+  function activate(target: Target) {
     if (!target.rail) engine.select(target.index, target.minute);
     sendSelection(true, target);
   }
@@ -497,12 +509,10 @@ function createSurface(nodes: Nodes, read: () => NativeGuideProps) {
         if (resizedLineup || !old || old.scale !== data.scale || old.row !== data.row || old.rail !== data.rail || old.minutes !== data.minutes) layout();
       }
       else if (resizedLineup) layout();
-      if (serial !== props.command.serial) {
-        serial = props.command.serial;
+      if (engine.setCommand(props.command)) {
         if (!props.command.retainPosition) nativeScroll = false;
-        engine.setCommand(props.command);
         focusRequest = props.command.focus;
-        if (!props.command.retainPosition) selectionPending = true;
+        if (focusRequest || props.command.serial > 0 && !props.command.retainPosition) selectionPending = true;
       }
       if (props.diagnostics) {
         root.dataset.guideSurface = 'canvas';
@@ -513,6 +523,7 @@ function createSurface(nodes: Nodes, read: () => NativeGuideProps) {
     },
     dispose() {
       disposed = true;
+      engine.stop();
       if (frame) view.cancelAnimationFrame(frame);
       observer.disconnect();
       view.removeEventListener('resize', layout);
@@ -541,15 +552,18 @@ function CanvasGuide(props: NativeGuideProps) {
   const scroll = useRef<HTMLDivElement>(null), spacer = useRef<HTMLDivElement>(null), buttons = useRef<HTMLDivElement>(null);
   const rail = useRef<HTMLDivElement>(null), top = useRef<HTMLButtonElement>(null);
   const surface = useRef<ReturnType<typeof createSurface>>(undefined);
+  // React disconnects effects while a retained section is covered. Keep its location and
+  // last command with the mounted guide even when the canvas listeners are disconnected.
+  const [engine] = useState(() => new GuideEngine());
   const latest = useRef(props);
   latest.current = props;
   const look = props.data.web?.look;
   useLayoutEffect(() => {
     if (!root.current || !canvas.current || !scroll.current || !spacer.current || !buttons.current || !rail.current || !top.current) return;
     surface.current = createSurface({ root: root.current, canvas: canvas.current, scroll: scroll.current,
-      spacer: spacer.current, rail: rail.current, buttons: buttons.current, top: top.current }, () => latest.current);
+      spacer: spacer.current, rail: rail.current, buttons: buttons.current, top: top.current }, engine, () => latest.current);
     return () => surface.current?.dispose();
-  }, []);
+  }, [engine]);
   useLayoutEffect(() => { surface.current?.update(props); });
   return <div ref={root} data-vela-guide-surface="" aria-label={msg('ui.programmeGuideUseArrowKeysToMoveAndEnterToWatch')}
     style={{ position: 'relative', flex: 1, minHeight: 0, isolation: 'isolate', overflow: 'hidden',
