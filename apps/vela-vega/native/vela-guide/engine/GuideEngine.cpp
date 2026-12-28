@@ -668,7 +668,7 @@ struct GuideEngine::State {
     }
 
     void drawCell(const Canvas& canvas, const Cell& cell, float left, float right, float top, float bottom,
-                  bool selection) const {
+                  bool selection, bool movingEdge) const {
         const auto& s = data.look;
         const float w = right - left;
         const float h = bottom - top;
@@ -702,9 +702,12 @@ struct GuideEngine::State {
                          conflict ? s.secondary : s.nowLine, conflict ? 1.5f : 0);
             labelX += 13;
         }
-        canvas.text(labelX, titleY, right - labelX - 10, s.titleSize,
+        // The current clip still follows every frame. Reuse text shaping for
+        // nearby widths while a partially visible cell slides past an edge.
+        const float labelRight = movingEdge ? left + 8 * std::floor(w / 8) : right;
+        canvas.text(labelX, titleY, labelRight - labelX - 10, s.titleSize,
                     airing ? s.liveInk : s.programmeInk, s.titleFont, cell.title, 600);
-        if (detail) canvas.text(left + 12, middle + 12, w - 22, s.detailSize, s.detailInk, s.font, cell.detail);
+        if (detail) canvas.text(left + 12, middle + 12, labelRight - left - 22, s.detailSize, s.detailInk, s.font, cell.detail);
         canvas.pop();
         if (selection) canvas.round(left, top, w, h, s.radius, s.accent, 2);
     }
@@ -759,10 +762,12 @@ struct GuideEngine::State {
                 if (cell.end <= from) continue;
                 const float start = timeX(cell.start - data.origin);
                 const float cellLeft = std::max(left, start + 2);
-                const float cellRight = std::min(width, std::max(start + 4, timeX(cell.end - data.origin) - 2));
+                const float end = std::max(start + 4, timeX(cell.end - data.origin) - 2);
+                const float cellRight = std::min(width, end);
                 if (cellRight <= cellLeft) continue;
                 const bool isActive = &cell == active;
-                drawCell(canvas, cell, cellLeft, cellRight, top, bottom, isActive);
+                const bool movingEdge = (settleX || (held && horizontal(held->key))) && (start + 2 < left || end > width);
+                drawCell(canvas, cell, cellLeft, cellRight, top, bottom, isActive, movingEdge);
                 outlinedCell |= isActive;
             }
         }
