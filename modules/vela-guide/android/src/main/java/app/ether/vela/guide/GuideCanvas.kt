@@ -104,6 +104,7 @@ internal class GuideCanvas(private val context: Context) {
     while (rows.size < rowCount) rows.add(RowFrame())
     val from = scrollX / data.scale
     val to = (scrollX + width - rail) / data.scale
+    val coverage = if (touch) null else guidePaintCoverage(from, to, data.loadedRanges)
     val selectedX = x(minute, data.scale, scrollX)
     empty = text(data.style.emptyLabel, fonts.empty, width - rail - 32f)
     watch = text(data.style.watch, fonts.watch, width - rail - 32f - (empty?.width ?: 0f) - 18f)
@@ -121,8 +122,6 @@ internal class GuideCanvas(private val context: Context) {
         else if (style.small) null else text(channel.name, fonts.name, nameWidth, 2)
       val progress = row?.progress
       frame.progress = if (progress != null) (progress / 100f).coerceIn(0f, 1f) else -1f
-      val subtitle = if (row?.loaded == true && !row.listed) data.style.emptyLabel else row?.group ?: channel.group
-      frame.subtitle = if (style.small || progress != null) null else text(subtitle, fonts.secondary, nameWidth)
       frame.bitmap = logos.bitmap(channel)
       frame.monogram = if (frame.bitmap == null) text(channel.monogram, fonts.monogram, 46f) else null
       frame.cellCount = 0
@@ -132,9 +131,23 @@ internal class GuideCanvas(private val context: Context) {
         minute >= row.from + rowOrigin && minute < row.to + rowOrigin &&
         guideTimeAvailable(minute, data.minutes, data.loadedRanges)
       frame.empty = !previousWindow && row != null && (row.unavailable || row.loaded && !row.listed && selectedTimeAvailable)
+      val subtitle = if (row?.loaded == true && !row.listed && selectedTimeAvailable) data.style.emptyLabel
+        else row?.group ?: channel.group
+      frame.subtitle = if (style.small || progress != null) null else text(subtitle, fonts.secondary, nameWidth)
       frame.unavailable = row?.unavailable == true
       frame.placeholder = previousWindow || row != null && !row.unavailable &&
-        (!row.loaded || frame.selected && !selectedTimeAvailable)
+        (!row.loaded || frame.selected && !selectedTimeAvailable || !touch && coverage == null)
+      frame.pendingLeft = rail
+      frame.pendingRight = width
+      if (!touch && coverage != null && row != null && !frame.placeholder && !frame.empty) {
+        val knownLeft = maxOf(coverage.from, row.from + rowOrigin)
+        val knownRight = minOf(coverage.to, row.to + rowOrigin)
+        if (knownLeft >= knownRight) frame.placeholder = true
+        else {
+          frame.pendingLeft = x(knownLeft, data.scale, scrollX).coerceIn(rail, width)
+          frame.pendingRight = x(knownRight, data.scale, scrollX).coerceIn(rail, width)
+        }
+      }
       frame.gapLeft = 0f
       frame.gapRight = 0f
       val relativeMinute = minute - rowOrigin
@@ -244,6 +257,16 @@ internal class GuideCanvas(private val context: Context) {
     canvas.restoreToCount(saved)
   }
 
+  /** A vertical animation can translate prepared rows until one enters or leaves. */
+  fun shiftRows(scrollY: Double, channels: Int): Boolean {
+    if (rowCount == 0) return false
+    val last = ceil((scrollY + height - ruler) / rowHeight).toInt().coerceIn(0, channels)
+    val first = floor(scrollY / rowHeight).toInt().coerceIn(0, last)
+    if (first != firstRow || last - first != rowCount) return false
+    for (i in 0 until rowCount) rows[i].y = ((first + i) * rowHeight.toDouble() - scrollY).toFloat() + ruler
+    return true
+  }
+
   private fun drawTimeline(canvas: Canvas, row: RowFrame) {
     if (trial.contains("norows")) return
     val colours = style.colours
@@ -252,6 +275,9 @@ internal class GuideCanvas(private val context: Context) {
     val middle = (top + bottom) / 2
     if (row.placeholder) {
       round(canvas, rail + 6f, top, width - 6f, bottom, style.radius, colours.cell)
+    } else {
+      if (row.pendingLeft > rail + 8f) round(canvas, rail + 2f, top, row.pendingLeft - 2f, bottom, style.radius, colours.cell)
+      if (row.pendingRight < width - 8f) round(canvas, row.pendingRight + 2f, top, width - 2f, bottom, style.radius, colours.cell)
     }
     if (row.empty) {
       outline(canvas, rail + 6f, top + 1f, width - 6f, bottom - 1f, if (row.outline) colours.accent else colours.edge,
@@ -560,6 +586,8 @@ internal class GuideCanvas(private val context: Context) {
     var empty = false
     var unavailable = false
     var placeholder = false
+    var pendingLeft = 0f
+    var pendingRight = 0f
     var outline = false
     var gapLeft = 0f
     var gapRight = 0f

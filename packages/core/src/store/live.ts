@@ -1,7 +1,7 @@
 // Live TV: a day of the channel guide, and what a channel is airing now (the player's title).
 // Offered only by a server with the LiveTv capability; elsewhere every read fails honestly.
 import type * as V from '../wire';
-import { hasEventStream, hasLiveRecordings, hasLiveTv, hasMultiview, hasTileReplan } from '../adapter/capabilities';
+import { hasClientDeclaration, hasEventStream, hasLiveRecordings, hasLiveTv, hasMultiview, hasTileReplan } from '../adapter/capabilities';
 import type { RecordingOffer, RecordingsApi } from '../live/recordings';
 import { followSession } from '../protocol/events';
 import { randomId } from '../protocol/id';
@@ -76,7 +76,15 @@ export class Live {
     if (!hasLiveTv(adapter)) return null;
     const features = this.session.features ?? (await adapter.viewerLiveFeatures?.()) ?? (await adapter.describe()).features;
     if (features.liveTV?.available !== true) return null;
-    const tokens = await this.session.tokens(connection);
+    const previewMode = features.livePreview?.available === false ? 'off' : features.livePreview?.mode ?? 'auto';
+    if (previewMode === 'auto' && hasClientDeclaration(adapter)) {
+      // Let the first guide days and client declaration start independently.
+      // Playback still waits for the same declared session before sending its tune.
+      void this.session.negotiate(adapter).catch(() => undefined);
+    }
+    const [tokens, client, images] = await Promise.all([
+      this.session.tokens(connection), this.session.declared('embedded'), connection.images(),
+    ]);
     const server = this.playback.server;
     const recordingFeature = features.liveRecording;
     const recordingV2 = (recordingFeature?.version ?? 0) >= 2;
@@ -92,10 +100,10 @@ export class Live {
       },
       // The guide owns one session through preview, Watch and Back. Plan it for the
       // embedded engine so the preview can render both before and after Watch.
-      client: await this.session.declared('embedded'),
+      client,
       scope: `${connection.record.id}|${tokens?.viewer.id ?? ''}`,
-      images: await connection.images(),
-      previewMode: features.livePreview?.available === false ? 'off' : features.livePreview?.mode ?? 'auto',
+      images,
+      previewMode,
       catchUp: catchUpOffer(features),
       ...(hasMultiview(adapter) && features.multiview?.available ? {
         multiview: {
