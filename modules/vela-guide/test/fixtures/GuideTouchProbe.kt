@@ -50,6 +50,9 @@ fun main() {
   val previous = listOf(TouchCell(0.0, 30.0), before, TouchCell(60.0, 90.0), after, TouchCell(150.0, 180.0))
   check(guideTouchRetainCells(previous, listOf(replacement), 60.0, 120.0, 30.0, 150.0) ==
     listOf(before, replacement, after))
+  check(guideTouchKeepRebasedWindow(1440.0, 1680.0, 0.0, 240.0, 1440.0, 1620.0))
+  check(!guideTouchKeepRebasedWindow(1440.0, 1680.0, 1380.0, 1740.0, 1440.0, 1620.0))
+  check(!guideTouchKeepRebasedWindow(1500.0, 1680.0, 0.0, 240.0, 1440.0, 1620.0))
   check(guideTouchOpeningBeforeOrigin(4.0, 4.0, 0.0, false, 180.0) == -30.0)
   check(guideTouchOpeningBeforeOrigin(4.0, 4.0, null, true, 72.0) == -20.0)
   check(guideTouchOpeningBeforeOrigin(34.0, 34.0, null, true, 72.0) == null)

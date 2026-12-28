@@ -40,6 +40,12 @@ internal fun <T : GuideInterval> guideTouchRetainCells(previous: List<T>, incomi
   addAll(previous.filter { it.start >= to && it.start < keepTo })
 }
 
+/** A rebase can arrive before the renderer receives drawings for the rebased viewport. */
+internal fun guideTouchKeepRebasedWindow(previousFrom: Double, previousTo: Double, incomingFrom: Double,
+  incomingTo: Double, visibleFrom: Double, visibleTo: Double): Boolean =
+  previousFrom <= visibleFrom && previousTo >= visibleTo &&
+    (incomingTo <= visibleFrom || incomingFrom >= visibleTo)
+
 /** A fresh Guide opened just after midnight can receive yesterday after today. */
 internal fun guideTouchOpeningBeforeOrigin(minute: Double, now: Double, left: Double?,
   phone: Boolean, visibleMinutes: Double): Double? {
