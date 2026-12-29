@@ -342,7 +342,7 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
   // every route under them (a watch route would start its session again).
   return (
     <NativeListContext.Provider value={NativeList}>
-      {/* On Apple TV the remote's focus doesn't cross from React's controls into a native list. */}
+      {/* On Apple TV the remote's focus gets into a native list neither from React's controls nor in a modal. */}
       <NativeMixedListContext.Provider value={Platform.OS === 'ios' && Platform.isTV ? undefined : NativeList}>
         <LiveProvider controller={live} pending={livePending} Player={VelaPlayerView}
           nativeFirstPicture={Platform.OS === 'android' && Platform.isTV} GuideRow={GuideRowDrawing} GuideSurface={GuideSurface}>

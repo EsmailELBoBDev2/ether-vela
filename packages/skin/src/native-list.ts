@@ -101,8 +101,8 @@ export const NativeListContext = createContext<ComponentType<NativeListProps> | 
 export const useNativeList = () => useContext(NativeListContext);
 
 /**
- * The list for menus that mix a few choices with buttons and fields. A host whose remote can't cross from those
- * into its native list supplies none, and every row there is a plain control.
+ * The list for pop-ups, and for pages that set choices or tracks beside buttons and fields. A host whose remote
+ * can't get into its native list there supplies none, and every row is a plain control.
  */
 export const NativeMixedListContext = createContext<ComponentType<NativeListProps> | undefined>(undefined);
 export const useNativeMixedList = () => useContext(NativeMixedListContext);
