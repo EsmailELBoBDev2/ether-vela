@@ -169,6 +169,8 @@ internal class PlaybackPlan(
   val liveMode: String? = null,
   val lowLatencySeconds: Double? = null,
   val selectedVersionId: String? = null,
+  /** The release that plays; the server can go on with another copy while the selection stays. */
+  val playingVersionId: String? = null,
   val timeshiftClock: TimeshiftClock? = null,
   val timeshiftRecoveryAtMs: Double? = null,
   val usesDefaultLiveStart: Boolean = false,
@@ -183,9 +185,14 @@ internal class PlaybackPlan(
   val startOver: Boolean
     get() = live && liveMode == "startOver"
 
-  /** A confirmed edge join also applies when Start over already loaded this session. */
+  /** Only the first load ignores the opening cursor of an untouched session. */
   fun positionForLoad(firstLiveLoad: Boolean): Double? =
     positionSeconds.takeUnless { joinsLiveEdge || (firstLiveLoad && usesDefaultLiveStart) }
+
+  /** Whether another file than [previous] plays: the viewer's selection or the release behind it changed. */
+  fun changesVersion(previous: PlaybackPlan?): Boolean =
+    previous?.selectedVersionId != selectedVersionId ||
+      (previous?.playingVersionId != null && playingVersionId != null && previous.playingVersionId != playingVersionId)
 
   val selectedPath: PlanPath?
     get() = paths.firstOrNull { it.id == selectedPathId }
@@ -236,6 +243,7 @@ internal class PlaybackPlan(
         ladderSize = (value["ladder"] as? List<*>)?.size ?: 0,
         ladder = (value["ladder"] as? List<*>)?.mapIndexedNotNull(PlanAdaptiveRung::from).orEmpty(),
         selectedVersionId = value.text("selectedVersionId"),
+        playingVersionId = value.text("playingVersionId"),
         selectedPathId = value.text("selectedPathId") ?: return null,
         audioTracks = value.objects("audioTracks").mapNotNull(PlanTrack::from),
         subtitleTracks = value.objects("subtitleTracks").mapNotNull(PlanTrack::from),

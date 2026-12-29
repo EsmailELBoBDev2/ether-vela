@@ -5,6 +5,7 @@ import { createContext, useContext, useMemo, useSyncExternalStore } from 'react'
 import { View } from 'react-native';
 import { msg, recordingActions, recordingMark, recordingMarkLabel, type GuideProgramme, type LiveRecordings, type RecordingAction, type RecordingMark, type RecordingsView } from '@vela/core';
 import { controlHeight } from '../../control-height';
+import { IconButton } from './controls-bar';
 import type { GuideLook } from './look';
 import { Line, Press } from './parts';
 import { recordingMarkSelection } from './recording-marks';
@@ -52,8 +53,8 @@ const LABELS: Record<RecordingAction, string> = {
 };
 
 /** The header's recording actions for the selected programme; nothing when it cannot be recorded. */
-export function RecordingPills({ look, programme, recordings, note = true }: {
-  look: GuideLook; programme: GuideProgramme; recordings: LiveRecordings | undefined; note?: boolean;
+export function RecordingPills({ look, programme, recordings, note = true, phone = false }: {
+  look: GuideLook; programme: GuideProgramme; recordings: LiveRecordings | undefined; note?: boolean; phone?: boolean;
 }) {
   const view = useRecordingsView(recordings);
   if (!recordings || !view) return null;
@@ -73,7 +74,7 @@ export function RecordingPills({ look, programme, recordings, note = true }: {
     <>
       {/* Keyed by place: after Record the same pill becomes Cancel recording and keeps TV focus. */}
       {actions.map((action, index) => (
-        <RecordPill key={index} look={look} action={action} busy={busy} onPress={() => run(action)} />
+        <RecordPill key={index} look={look} action={action} busy={busy} phone={phone} onPress={() => run(action)} />
       ))}
       {note && view.failed === programme.id ? (
         <Line look={look} size={12} color={look.inkSecondary} style={{ flexShrink: 1, minWidth: 0 }}>{msg('liveRecording.failed')}</Line>
@@ -88,14 +89,20 @@ export function RecordingPills({ look, programme, recordings, note = true }: {
 }
 
 /** An outlined pill as Start over's, with the record dot for Record and a square for Stop. */
-function RecordPill({ look, action, busy, onPress }: { look: GuideLook; action: RecordingAction; busy: boolean; onPress(): void }) {
+function RecordPill({ look, action, busy, phone, onPress }: { look: GuideLook; action: RecordingAction; busy: boolean; phone: boolean; onPress(): void }) {
   const label = msg(LABELS[action]);
   const adds = action === 'record' || action === 'recordSeries';
+  const testID = `guide-${action === 'recordSeries' ? 'record-series' : action === 'cancelSeries' ? 'cancel-series' : action === 'record' ? 'record' : action === 'stop' ? 'stop-recording' : 'cancel-recording'}`;
+  if (phone) {
+    const glyph = { record: 'disc', recordSeries: 'layers', cancel: 'close', stop: 'stop-fill', cancelSeries: 'cancel-series' }[action];
+    return <IconButton phone look={look} glyph={glyph} label={label} testID={testID} onPress={onPress}
+      color={adds || action === 'stop' ? look.now : look.ink} dimmed={busy} />;
+  }
   return (
     <Press
       label={label}
       onPress={onPress}
-      testID={`guide-${action === 'recordSeries' ? 'record-series' : action === 'cancelSeries' ? 'cancel-series' : action === 'record' ? 'record' : action === 'stop' ? 'stop-recording' : 'cancel-recording'}`}
+      testID={testID}
       style={({ hovered, focused, pressed }) => ({
         flexDirection: 'row', gap: 8, alignItems: 'center', ...controlHeight(30, 4), paddingLeft: 12, paddingRight: 14, flexShrink: 0,
         borderRadius: look.radiusControl, borderWidth: 1.5, borderColor: hovered || focused ? look.ink : look.edgeStrong,

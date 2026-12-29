@@ -50,7 +50,7 @@ final class NativeSession {
         session.onError = { [weak self] value in
             guard let self else { return }
             self.emit("error", value)
-            if value["recoverable"] as? Bool == false, !self.fallbackEmitted {
+            if value["recoverable"] as? Bool == false, !self.session.pathRecoveryExhausted, !self.fallbackEmitted {
                 self.fallbackEmitted = true
                 self.emit("fallback", ["reason": "native-playback-failed"])
             }
@@ -101,6 +101,7 @@ public func velaCall(_ pointer: UnsafeMutableRawPointer, _ operation: UnsafePoin
             native.session.setPgsWindow(value["pgsWindow"] as? [String: Any])
             native.session.setCommand(value["command"] as? [String: Any])
             native.session.setServerError(value["serverError"] as? [String: Any])
+            native.session.pendingRecoveryRefusal = value["recoveryRefusal"] as? [String: Any]
             native.session.commitProps()
             if native.restartForAccess && native.hasAccess {
                 native.restartForAccess = false

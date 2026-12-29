@@ -1,3 +1,4 @@
+import { useSheetLength } from '../../sheet-styles';
 import { Image, type ImageSource } from 'expo-image';
 import { artworkPresentation, type ArtworkFit } from '../../artwork-fit';
 import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -48,16 +49,16 @@ export function MediaFrame({ framed, accent, backdrop, backdropFit, wideArt, bac
     // A phone's frame is full-bleed under the shell's bar, its close control at the region's top.
     <View testID="media-page" style={{ position: 'relative' }}>
       {wash}
-      <View testID="media-scroll" style={{ paddingTop, paddingBottom, paddingHorizontal: m.gutter, maxWidth: 1360, width: '100%', alignSelf: 'center' } as ViewStyle}>{content}</View>
+      <View testID="media-scroll" style={{ paddingTop, paddingBottom, paddingHorizontal: m.gutter, maxWidth: m.look.sheetPx(1360), width: '100%', alignSelf: 'center' } as ViewStyle}>{content}</View>
     </View>
   );
   return (
     <View style={{ flex: 1, backgroundColor: m.ui.page }} testID="media-page">
       {wash}
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop, paddingBottom }} onLayout={viewport?.onLayout} testID="media-scroll">
-        <View style={{ paddingHorizontal: m.gutter, maxWidth: 1360, width: '100%', alignSelf: 'center' } as ViewStyle}>{content}</View>
+        <View style={{ paddingHorizontal: m.gutter, maxWidth: m.look.sheetPx(1360), width: '100%', alignSelf: 'center' } as ViewStyle}>{content}</View>
       </ScrollView>
-      <View style={{ position: 'absolute', top, left: m.gutter - 6, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      <View style={{ position: 'absolute', top, left: m.gutter - 6, flexDirection: 'row', alignItems: 'center', gap: m.look.sheetPx(8) }}>
         <RoundButton icon="back" label={msg('media.ui.back')} onPress={actions.back} nativeID="detail-close" testID="detail-close" size={42} />
         {titleActions}
       </View>
@@ -91,9 +92,9 @@ function CoverColorBackdrop({ source, components: [x, y], style, transition }: {
 export function Hero({ cover, children }: { cover: ReactNode; children: ReactNode }) {
   const m = useMediaLook();
   return (
-    <View style={{ flexDirection: m.small ? 'column' : 'row', alignItems: m.small ? 'center' : 'flex-end', gap: m.small ? 24 : 44, marginBottom: m.small ? 32 : 48 }}>
+    <View style={{ flexDirection: m.small ? 'column' : 'row', alignItems: m.small ? 'center' : 'flex-end', gap: m.look.sheetPx(m.small ? 24 : 44), marginBottom: m.look.sheetPx(m.small ? 32 : 48) }}>
       {cover}
-      <View style={{ flex: m.small ? undefined : 1, alignSelf: 'stretch', justifyContent: 'flex-end', gap: 12, minWidth: 0 }}>{children}</View>
+      <View style={{ flex: m.small ? undefined : 1, alignSelf: 'stretch', justifyContent: 'flex-end', gap: m.look.sheetPx(12), minWidth: 0 }}>{children}</View>
     </View>
   );
 }
@@ -123,7 +124,8 @@ export function Summary({ text, serif = false, style }: { text: string; serif?: 
 }
 
 export function Buttons({ children }: { children: ReactNode }) {
-  return <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 10 }}>{children}</View>;
+  const sheetPx = useSheetLength();
+  return <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: sheetPx(12), marginTop: sheetPx(10) }}>{children}</View>;
 }
 
 export function openByline(card: Card, actions: MediaActions): (() => void) | undefined {
@@ -138,9 +140,9 @@ export function FactList({ card, style }: { card: Card; style?: ViewStyle }) {
   const facts = card.media?.facts ?? [];
   if (!facts.length) return null;
   return (
-    <View style={[{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 40, rowGap: 14, marginBottom: 48 }, style]}>
+    <View style={[{ flexDirection: 'row', flexWrap: 'wrap', columnGap: m.look.sheetPx(40), rowGap: m.look.sheetPx(14), marginBottom: m.look.sheetPx(48) }, style]}>
       {facts.map(fact => (
-        <View key={fact.label} style={{ gap: 3, minWidth: 140 }}>
+        <View key={fact.label} style={{ gap: m.look.sheetPx(3), minWidth: m.look.sheetPx(140) }}>
           <Text style={m.text({ 'font-size': '11px', 'font-weight': '700', 'letter-spacing': '0.16em', 'text-transform': 'uppercase', color: '$ui.inkQuiet' })}>{fact.label}</Text>
           <Text style={m.text({ 'font-size': '14px', color: '$ui.inkSecondary' })}>{fact.value}</Text>
         </View>

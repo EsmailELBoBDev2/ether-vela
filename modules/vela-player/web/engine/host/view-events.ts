@@ -23,7 +23,7 @@ export function createViewEvents(props: () => VelaPlayerProps, engine: () => Pla
       return;
     }
     if (event.type === 'session-command') {
-      current.onSessionCommand?.({ sessionId: event.sessionId, command: event.command });
+      current.onSessionCommand?.({ sessionId: event.sessionId, command: event.command, recovery: event.recovery });
       return;
     }
     if (event.type === 'session-refresh') {

@@ -3,7 +3,7 @@ import { SMALL_TITLE_GRID_GAP, SMALL_TITLE_GRID_MIN, TITLE_GRID_GAP, TITLE_GRID_
 
 /** The built-in search grid's poster width before any result is laid out. */
 export function searchPosterWidth(viewport: Viewport, density: number): number {
-  const small = viewport.width < 640;
+  const small = viewport.tvInterfaceSize === undefined && viewport.width < 640;
   const measure = { viewport, fontSize: 16, axis: 'x' as const };
   const px = Number(length('1px', measure));
   const padding = Number(length(small ? '18px' : 'max(28px, 4vw)', measure));

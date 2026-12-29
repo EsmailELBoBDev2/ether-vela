@@ -8,10 +8,10 @@ struct PlaybackPreferences {
     let values: [String: String] = [:]
 }
 
-func plan(session: String = "s", revision: Int = 1, selected: String? = "sidecar", audio: String = "english", path: String = "hls", source: Int = 1, seek: Int = 1, originalURL: String = "https://media.example/original") -> VelaPlan {
+func plan(session: String = "s", revision: Int = 1, selected: String? = "sidecar", audio: String = "english", path: String = "hls", source: Int = 1, seek: Int = 1, playing: String? = nil, originalURL: String = "https://media.example/original") -> VelaPlan {
     VelaPlan.decode([
         "sessionId": session, "revision": revision, "sourceGeneration": source, "seekGeneration": seek,
-        "positionSeconds": 0, "selectedPathId": path,
+        "positionSeconds": 0, "selectedPathId": path, "selectedVersionId": "picked", "playingVersionId": playing as Any? ?? NSNull(),
         "paths": [["id": "hls", "kind": "transcode", "transport": "hls", "readiness": "ready"],
                   ["id": "original", "kind": "direct", "transport": "file", "readiness": "ready", "original": true, "url": originalURL],
                   ["id": "pending", "kind": "transcode", "transport": "hls", "readiness": "preparing"]],
@@ -99,6 +99,18 @@ func adoption() {
     report.adopt(plan(session: "next", revision: 2, selected: nil), newSession: false)
     precondition(report.subtitleTrackId == nil)
     precondition(added.step(plan().subtitleTrack(report.subtitleTrackId), url: nil, loaded: true) == .clear)
+}
+
+/// Another copy takes over under the same selection: a track the viewer chose in the first file is not one of the new file's.
+func replacedCopy() {
+    let report = PlayerReport(snapshot: { _ in }, observation: { _ in }, error: { _ in }, sessionCommand: { _ in })
+    report.adopt(plan(path: "original", playing: "picked"), newSession: true)
+    report.chooseAudio("spanish")
+    report.chooseSubtitle("embedded")
+    report.adopt(plan(revision: 2, path: "original", seek: 2, playing: "picked"), newSession: false)
+    precondition(report.audioTrackId == "spanish" && report.subtitleTrackId == "embedded")
+    report.adopt(plan(revision: 3, path: "original", source: 2, seek: 2, playing: "stand-in"), newSession: false)
+    precondition(report.audioTrackId == "english" && report.subtitleTrackId == "sidecar")
 }
 
 /// The viewer's sidecar, then a track only the server delivers (over its HLS): the sidecar goes at once, the menu
@@ -432,6 +444,7 @@ func nativeLegibleTrackUsesSystemTiming() {
         assFormatHint()
         sidecarSteps()
         adoption()
+        replacedCopy()
         embeddedAfterSidecar()
         audioAfterLocalPick()
         localChoicesOnServerPath()

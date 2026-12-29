@@ -35,6 +35,7 @@ internal class PlayerReport(
   var muted = false
   /** A muted preview reports its state but sends the server no observations. */
   var ambient = false
+  var holdingGuidePicture = false
   /** The viewer's text subtitle appearance; a preview offers none. */
   var subtitleLook = SubtitleLook()
   /** The display mode and frame-rate match for a video frame rate (PlayerHost). */
@@ -69,14 +70,14 @@ internal class PlayerReport(
 
   /** Asks the playback controller to apply a session command (packages/protocol SessionCommand) for the
    * current generations; it answers with a newer plan. */
-  fun sessionCommand(fields: Map<String, Any?>) {
+  fun sessionCommand(fields: Map<String, Any?>, recovery: Boolean = false) {
     val plan = plan ?: return
     val command = fields + mapOf(
       "sourceGeneration" to plan.sourceGeneration,
       "seekGeneration" to plan.seekGeneration,
-      "idempotencyKey" to UUID.randomUUID().toString(),
+      "idempotencyKey" to (fields["idempotencyKey"] ?: UUID.randomUUID().toString()),
     )
-    emitSessionCommand(mapOf("sessionId" to plan.sessionId, "command" to command))
+    emitSessionCommand(mapOf("sessionId" to plan.sessionId, "command" to command, "recovery" to recovery))
   }
 
   /** Asks for a fresh plan: the grant behind the media URL has expired or was revoked. */
@@ -115,7 +116,7 @@ internal class PlayerReport(
 
   /** A newer plan: the server's track choices, unless the viewer made their own on the device. */
   fun adopt(plan: PlaybackPlan, newSession: Boolean) {
-    val versionChanged = this.plan?.selectedVersionId != plan.selectedVersionId
+    val versionChanged = plan.changesVersion(this.plan)
     this.plan = plan
     previewing = false
     if (newSession || versionChanged) {
@@ -157,6 +158,9 @@ internal class PlayerReport(
     // A new warm hint must reach the controller before the rendition's first network requests.
     if (force || firstBody || (warmRung != null && warmRung != lastWarmRung) || state.timeshiftRecoveryEvicted || phase != lastPhase || videoPresented != lastVideoPresented ||
       now - lastSnapshot >= snapshotInterval) {
+      if (ambient && videoPresented && (phase != lastPhase || !lastVideoPresented)) {
+        plan?.playActionId?.let { PlayStartLog.mark(it, "preview_snapshot", now, "phase" to phase) }
+      }
       lastSnapshot = now
       lastWarmRung = warmRung
       lastAdaptiveBody = adaptiveBody
@@ -182,6 +186,7 @@ internal class PlayerReport(
   /** The snapshot's state; a preview reports only loading, playing, paused, ended or failed. */
   private fun phase(state: PlayerState, seekTarget: Double?): String {
     val phase = state.phase
+    if (holdingGuidePicture && state.hasFrame && phase == PlayerState.Phase.PAUSED) return "playing"
     if (ambient && !audioOnlyOutput(plan, state) && phase == PlayerState.Phase.PLAYING && !state.hasFrame) return "loading"
     if (phase == PlayerState.Phase.LOADING && seekTarget != null && !previewing) {
       return "buffering"
@@ -306,9 +311,8 @@ internal class PlayerReport(
     val lag = window?.let { LiveTimeline.lag(it, position) }
     liveBehind = window != null && LiveTimeline.behind(lag, liveBehind, window.segment) &&
       LiveTimeline.catchUpTarget(window, position) != null
-    // A stall while playing is the connection, not a seek or a pause.
-    val reconnecting = state.reconnecting ||
-      (state.loaded && state.pausedForCache && !state.paused && !state.seeking && seekTarget == null)
+    // Waiting for data is `waiting`, never a reconnect: a live start runs through its first pieces.
+    val reconnecting = state.reconnecting
     return mapOf(
       "edgeSeconds" to window?.edge,
       "windowStartSeconds" to window?.start,

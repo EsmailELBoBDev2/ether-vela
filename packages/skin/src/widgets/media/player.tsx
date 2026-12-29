@@ -77,17 +77,17 @@ export function MiniPlayer({ onOpen, bottom }: { onOpen(): void; bottom: number 
   const status = audioStatus(audio);
   const fraction = audio.durationSeconds > 0 ? Math.min(1, audio.positionSeconds / audio.durationSeconds) : 0;
   const book = spoken(item);
-  const width = Math.min(m.width - m.gutter * 2 + 16, 820);
+  const width = Math.min(m.width - m.gutter * 2 + m.look.sheetPx(16), m.look.sheetPx(820));
   const shell = m.look.layer({ 'background-color': blurSurfaceBackground(m.ui.popover, supportsBackdropBlur()),
     'backdrop-filter': 'blur(24px) saturate(1.3)', 'box-shadow': '0px 18px 48px -12px rgba(0, 0, 0, 0.6), 0px 0px 0px 1px $ui.glassEdge' });
   return (
-    <View style={[shell.style, { position: 'absolute', bottom, left: (m.width - width) / 2, width, borderRadius: Math.min(22, Number(m.ui.radiusPanel) || 18), overflow: 'hidden' }, rootPart]}
+    <View style={[shell.style, { position: 'absolute', bottom, left: (m.width - width) / 2, width, borderRadius: m.look.sheetPx(Math.min(22, Number(m.ui.radiusPanel) || 18)), overflow: 'hidden' }, rootPart]}
       testID="mini-player" accessibilityRole="toolbar" accessibilityLabel={msg('media.player.nowPlaying')}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, padding: MINI_ROW_PADDING, paddingRight: 10 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: m.look.sheetPx(6), padding: m.look.sheetPx(MINI_ROW_PADDING), paddingRight: m.look.sheetPx(10) }}>
         <Pressable {...open.handlers} onPress={onOpen} testID="mini-player-open" accessibilityRole="button" accessibilityLabel={[msg('media.player.open'), item.name, status].filter(Boolean).join(', ')}
-          style={[NO_RING, { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 12, padding: MINI_TITLE_PADDING - 2, borderWidth: 2, borderColor: open.state.focus ? m.ui.ink : 'transparent',
+          style={[NO_RING, { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: m.look.sheetPx(12), borderRadius: m.look.sheetPx(12), padding: m.look.sheetPx(MINI_TITLE_PADDING - 2), borderWidth: m.look.sheetPx(2), borderColor: open.state.focus ? m.ui.ink : 'transparent',
             backgroundColor: open.state.hover || open.state.focus ? m.ui.control : 'transparent' }]}>
-          <Cover uri={item.poster} shape={item.shape === 'book' ? 'book' : 'square'} size={item.shape === 'book' ? 34 : MINI_COVER_SIZE} title={item.name} accent={item.accent} lift={0.4} />
+          <Cover uri={item.poster} shape={item.shape === 'book' ? 'book' : 'square'} size={m.look.sheetPx(item.shape === 'book' ? 34 : MINI_COVER_SIZE)} title={item.name} accent={item.accent} lift={0.4} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text numberOfLines={1} style={[m.text({ 'font-size': '15px', 'font-weight': '650' }), titlePart]}>{item.name}</Text>
             <Text numberOfLines={1} style={[m.text({ 'font-size': '13px', color: '$ui.inkSecondary' }), bylinePart]}>
@@ -103,8 +103,8 @@ export function MiniPlayer({ onOpen, bottom }: { onOpen(): void; bottom: number 
         {!m.small ? <RoundButton icon="close" label={msg('media.player.stop')} onPress={() => void store.audio.stop()} size={36} testID="mini-stop" iconSize={14} /> : null}
       </View>
       {Platform.isTV ? (
-        <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 3, backgroundColor: m.ui.track }}>
-          <View style={{ width: `${fraction * 100}%`, height: 3, backgroundColor: m.ui.accent }} />
+        <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: m.look.sheetPx(3), backgroundColor: m.ui.track }}>
+          <View style={{ width: `${fraction * 100}%`, height: m.look.sheetPx(3), backgroundColor: m.ui.accent }} />
         </View>
       ) : <MiniScrubber position={audio.positionSeconds} duration={audio.durationSeconds} onSeek={seek} onPreview={setPreview} />}
     </View>
@@ -134,7 +134,7 @@ function MiniScrubber({ position, duration, onSeek, onPreview }: { position: num
     onMouseLeave: () => setHover(null),
   } : {};
   if (!live) return (
-    <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 3, backgroundColor: m.ui.track }} />
+    <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: m.look.sheetPx(3), backgroundColor: m.ui.track }} />
   );
   return (
     <View ref={ref} testID="mini-player-scrubber" accessible accessibilityRole="adjustable" accessibilityLabel={msg('media.player.seek')}
@@ -146,8 +146,8 @@ function MiniScrubber({ position, duration, onSeek, onPreview }: { position: num
       onResponderRelease={event => { setHover(null); handlers.onResponderRelease(event); }}
       onResponderTerminate={() => { setHover(null); handlers.onResponderTerminate(); }}
       {...(pointer as object)}
-      style={[{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 10, justifyContent: 'flex-end' }, web ? ({ cursor: 'pointer' } as ViewStyle) : {}]}>
-      <View style={{ height: active ? 6 : 3, backgroundColor: m.ui.track }}>
+      style={[{ position: 'absolute', left: 0, right: 0, bottom: 0, height: m.look.sheetPx(10), justifyContent: 'flex-end' }, web ? ({ cursor: 'pointer' } as ViewStyle) : {}]}>
+      <View style={{ height: m.look.sheetPx(active ? 6 : 3), backgroundColor: m.ui.track }}>
         <View style={{ width: `${fraction * 100}%`, height: '100%', backgroundColor: m.ui.accent }} />
       </View>
     </View>
@@ -165,12 +165,12 @@ function PlayButton({ playing, size, onPress, testID, nativeID, preferred, focus
     <Pressable {...handlers} ref={focusRef} onPress={onPress} onLayout={onLayout}
       onFocus={() => { handlers.onFocus(); onFocus?.(); }} testID={testID} nativeID={nativeID}
       {...(preferred ? { hasTVPreferredFocus: true } : {})} accessibilityRole="button" accessibilityLabel={playing ? msg('media.player.pause') : msg('media.player.play')}
-      style={[NO_RING, { width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center',
+      style={[NO_RING, { width: m.look.sheetPx(size), height: m.look.sheetPx(size), borderRadius: m.look.sheetPx(size / 2), alignItems: 'center', justifyContent: 'center',
         backgroundColor: lit ? m.ui.inkHover : m.ui.accent, transform: [{ scale: state.pressed ? 0.94 : lit ? 1.04 : 1 }] },
         state.focus ? m.box({ 'box-shadow': `0px 0px 0px 4px ${m.ui.focusHalo}` }) : {},
-        Platform.isTV ? { borderWidth: 4, borderColor: state.focus ? m.ui.ink : 'transparent' } : {},
+        Platform.isTV ? { borderWidth: m.look.sheetPx(4), borderColor: state.focus ? m.ui.ink : 'transparent' } : {},
         web ? ({ transitionProperty: 'transform, background-color', transitionDuration: '160ms' } as ViewStyle) : {}]}>
-      <MediaGlyph name={playing ? 'pause' : 'play'} size={Math.round(size * 0.42)} color={lit ? m.ui.inkInverse : m.ui.onAccent} />
+      <MediaGlyph name={playing ? 'pause' : 'play'} size={m.look.sheetPx(Math.round(size * 0.42))} color={lit ? m.ui.inkInverse : m.ui.onAccent} />
     </Pressable>
   );
 }
@@ -186,7 +186,7 @@ function Scrubber({ position, duration, onSeek, chapters }: { position: number; 
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); event.stopPropagation(); onSeek(position + (event.key === 'ArrowLeft' ? -10 : 10)); }
   } } : {};
   return (
-    <View style={{ gap: 8 }}>
+    <View style={{ gap: m.look.sheetPx(8) }}>
       <View ref={ref} testID="now-playing-scrubber" focusable accessible accessibilityRole="adjustable" accessibilityLabel={msg('media.player.seek')}
         accessibilityValue={{ min: 0, max: Math.round(duration), now: Math.round(shown), text: `${clock(shown)} / ${clock(duration)}` }}
         onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
@@ -195,16 +195,16 @@ function Scrubber({ position, duration, onSeek, chapters }: { position: number; 
         onStartShouldSetResponder={() => true} onMoveShouldSetResponder={() => true}
         {...handlers}
         {...(keys as object)}
-        style={[NO_RING, { height: 22, justifyContent: 'center', borderRadius: 6 }, web ? ({ cursor: 'pointer' } as ViewStyle) : {},
+        style={[NO_RING, { height: m.look.sheetPx(22), justifyContent: 'center', borderRadius: m.look.sheetPx(6) }, web ? ({ cursor: 'pointer' } as ViewStyle) : {},
           focus ? m.box({ 'box-shadow': `0px 0px 0px 2px ${m.ui.focusHalo}` }) : {},
-          Platform.isTV ? { borderWidth: 2, borderColor: focus ? m.ui.ink : 'transparent' } : {}]}>
-        <View style={{ height: drag !== null || focus ? 6 : 4, borderRadius: 3, backgroundColor: m.ui.track, overflow: 'hidden' }}>
+          Platform.isTV ? { borderWidth: m.look.sheetPx(2), borderColor: focus ? m.ui.ink : 'transparent' } : {}]}>
+        <View style={{ height: m.look.sheetPx(drag !== null || focus ? 6 : 4), borderRadius: m.look.sheetPx(3), backgroundColor: m.ui.track, overflow: 'hidden' }}>
           <View style={{ width: `${fraction * 100}%`, height: '100%', backgroundColor: m.ui.ink }} />
         </View>
         {duration > 0 ? chapters.filter(c => c.startSeconds > 0 && c.startSeconds < duration).map(c => (
-          <View key={c.id} pointerEvents="none" style={{ position: 'absolute', left: `${(c.startSeconds / duration) * 100}%`, top: 7, width: 2, height: 8, backgroundColor: alpha(m.ui.page, 0.8) } as ViewStyle} />
+          <View key={c.id} pointerEvents="none" style={{ position: 'absolute', left: `${(c.startSeconds / duration) * 100}%`, top: m.look.sheetPx(7), width: m.look.sheetPx(2), height: m.look.sheetPx(8), backgroundColor: alpha(m.ui.page, 0.8) } as ViewStyle} />
         )) : null}
-        <View pointerEvents="none" style={{ position: 'absolute', left: `${fraction * 100}%`, marginLeft: -7, width: 14, height: 14, borderRadius: 7, backgroundColor: m.ui.ink,
+        <View pointerEvents="none" style={{ position: 'absolute', left: `${fraction * 100}%`, marginLeft: m.look.sheetPx(-7), width: m.look.sheetPx(14), height: m.look.sheetPx(14), borderRadius: m.look.sheetPx(7), backgroundColor: m.ui.ink,
           opacity: drag !== null || focus ? 1 : 0.9, transform: [{ scale: drag !== null ? 1.25 : 1 }] } as ViewStyle} />
       </View>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
@@ -222,10 +222,10 @@ function Chip({ label, selected, onPress, testID }: { label: string; selected: b
   return (
     <Pressable {...handlers} onPress={onPress} testID={testID} accessibilityRole="radio" accessibilityState={{ checked: selected }}
       {...(Platform.OS === 'web' ? { 'aria-checked': selected } : {})}
-      style={[NO_RING, { paddingHorizontal: 14, ...controlHeight(34), borderRadius: 17, justifyContent: 'center',
+      style={[NO_RING, { paddingHorizontal: m.look.sheetPx(14), ...controlHeight(m.look.sheetPx(34)), borderRadius: m.look.sheetPx(17), justifyContent: 'center',
         backgroundColor: selected ? m.ui.ink : lit ? m.ui.controlHover : m.ui.control },
         state.focus ? m.box({ 'box-shadow': `0px 0px 0px 3px ${m.ui.focusHalo}` }) : {},
-        Platform.isTV ? { borderWidth: 3, borderColor: state.focus ? m.ui.accent : 'transparent' } : {}]}>
+        Platform.isTV ? { borderWidth: m.look.sheetPx(3), borderColor: state.focus ? m.ui.accent : 'transparent' } : {}]}>
       <Text style={m.text({ 'font-size': '13px', 'font-weight': '600', color: selected ? m.ui.inkInverse : m.ui.ink })}>{label}</Text>
     </Pressable>
   );
@@ -249,8 +249,8 @@ export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualiz
   const m = useMediaLook();
   const insets = host.viewport.insets;
   const handheld = (Platform.OS === 'ios' || Platform.OS === 'android') && !Platform.isTV;
-  const compactLandscape = nowPlayingCompactLandscape(m.width, m.height);
-  const sideBySide = compactLandscape || nowPlayingSideBySide(m.width, m.height);
+  const compactLandscape = !m.tv && nowPlayingCompactLandscape(m.width, m.height);
+  const sideBySide = m.tv || compactLandscape || nowPlayingSideBySide(m.width, m.height);
   const store = useVela();
   const actions = useMediaActions();
   const live = useAudio();
@@ -334,10 +334,11 @@ export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualiz
   }, [onClose, store, hidden]);
   if (!item || !audio.queue || hidden) return null;
   const playing = audio.phase === 'playing' || audio.phase === 'buffering' || audio.phase === 'loading';
-  const artworkGap = sideBySide ? 34 : 28;
-  const availableHeight = m.height - headerHeight - insets.bottom - PAGE_TOP - 16;
+  const artworkGap = m.look.sheetPx(sideBySide ? 34 : 28);
+  const pageTop = m.look.sheetPx(PAGE_TOP);
+  const availableHeight = m.height - headerHeight - insets.bottom - pageTop - m.look.sheetPx(16);
   const preferredCover = sideBySide
-    ? Math.min(480, (m.width - m.gutter * 2) * 0.42)
+    ? Math.min(m.look.sheetPx(480), (m.width - m.gutter * 2) * 0.42)
     : Math.min(m.width - m.gutter * 2 - 24, m.height * 0.42, 420);
   const coverSize = Math.max(0, Math.min(preferredCover, availableHeight - controlsHeight - artworkGap));
   const status = audioStatus(audio);
@@ -364,13 +365,13 @@ export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualiz
     nativeID="now-playing-sound" testID="now-playing-sound" />;
   const headerEnd = [soundButton, launcherByTitle ? null : launcher].filter(Boolean).length;
   // Both ends of the header are as wide, so the source stays centred over the page.
-  const headerSide = headerEnd * 44 + (headerEnd - 1) * 8;
+  const headerSide = m.look.sheetPx(headerEnd * 44 + (headerEnd - 1) * 8);
   const controls = (
-    <Guide {...guided} onLayout={e => setControlsHeight(e.nativeEvent.layout.height)} style={{ gap: compactLandscape ? 10 : 22, width: '100%', maxWidth: 560, alignSelf: 'center' }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+    <Guide {...guided} onLayout={e => setControlsHeight(e.nativeEvent.layout.height)} style={{ gap: m.look.sheetPx(compactLandscape ? 10 : 22), width: '100%', maxWidth: m.look.sheetPx(560), alignSelf: 'center' }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: m.look.sheetPx(12) }}>
         {compactLandscape ? <Artwork item={item} size={Math.max(0, Math.min(m.width < 700 ? 88 : 112, availableHeight - 132))} playing={playing} style={artworkPart.box} /> : null}
         {launcherByTitle && !compactLandscape ? launcher : null}
-        <View style={{ flex: 1, gap: compactLandscape ? 4 : 6 }}>
+        <View style={{ flex: 1, gap: m.look.sheetPx(compactLandscape ? 4 : 6) }}>
           <Text numberOfLines={2} accessibilityRole="header" style={[m.text({ 'font-family': '$ui.fontDisplay', 'font-size': compactLandscape ? '24px' : m.small ? '28px' : '36px', 'line-height': '1.08' }), titlePart.text]} testID="now-playing-title">{item.name}</Text>
           {item.media?.byline ? <TextLink label={item.media.byline} testID="now-playing-byline"
             onPress={item.media.bylineTarget ? () => { onClose(); const t = item.media!.bylineTarget; if (t.startsWith('title:')) actions.openTitle({ id: t.slice(6), kind: 'artist' }); else actions.openPerson(t.slice(7), item.media!.byline); } : undefined}
@@ -390,7 +391,7 @@ export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualiz
             : <RoundButton icon="shuffle" label={msg('media.player.shuffle')} onPress={() => store.audio.toggleShuffle()} active={audio.queue.shuffle} testID="now-playing-shuffle" />}
           {book ? <RoundButton icon="back15" label={msg('media.player.back15')} onPress={() => store.audio.skip(-15)} size={skipSize} testID="now-playing-back15" />
             : <RoundButton icon="previous" label={msg('media.player.previous')} onPress={() => store.audio.previous()} size={skipSize} testID="now-playing-previous" iconSize={22} />}
-          {audio.unreleased ? <View style={{ width: playSize }} /> : <PlayButton playing={playing} size={playSize} onPress={() => store.audio.toggle()}
+          {audio.unreleased ? <View style={{ width: m.look.sheetPx(playSize) }} /> : <PlayButton playing={playing} size={playSize} onPress={() => store.audio.toggle()}
             testID={NOW_PLAYING_PLAY} nativeID={NOW_PLAYING_PLAY} preferred={preferPlay}
             focusRef={playRef} onLayout={tv ? () => setLaidOut(true) : undefined}
             onFocus={onEntryFocus} />}
@@ -404,14 +405,14 @@ export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualiz
         {/* Speed and sleep open as a popover under the transport, over what follows, so nothing below
             moves; it drops in and lifts away with the shared motion. */}
         <Presence shown={!!panel} still={m.look.still} offstage={{ y: -8, scale: 0.98 }} exitMs={MOTION.quick} pointerEvents="auto" testID="now-playing-panel"
-          style={[{ position: 'absolute', top: '100%', left: 0, right: 0, marginTop: 12, padding: 12, borderRadius: 18, backgroundColor: m.ui.popover, zIndex: 3 } as ViewStyle,
+          style={[{ position: 'absolute', top: '100%', left: 0, right: 0, marginTop: m.look.sheetPx(12), padding: m.look.sheetPx(12), borderRadius: m.look.sheetPx(18), backgroundColor: m.ui.popover, zIndex: 3 } as ViewStyle,
             m.box({ 'box-shadow': '0px 18px 48px -12px rgba(0, 0, 0, 0.6), 0px 0px 0px 1px $ui.glassEdge' })]}>
           {shownPanel === 'speed' ? (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }} accessibilityRole="radiogroup" accessibilityLabel={msg('media.player.speed')}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: m.look.sheetPx(8), justifyContent: 'center' }} accessibilityRole="radiogroup" accessibilityLabel={msg('media.player.speed')}>
               {AUDIO_RATES.map(rate => <Chip key={rate} label={rateLabel(rate)} selected={audio.rate === rate} onPress={() => { store.audio.setRate(rate); setPanel(''); }} testID={`speed-${rate}`} />)}
             </View>
           ) : shownPanel === 'sleep' ? (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }} accessibilityRole="radiogroup" accessibilityLabel={msg('media.player.sleep')}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: m.look.sheetPx(8), justifyContent: 'center' }} accessibilityRole="radiogroup" accessibilityLabel={msg('media.player.sleep')}>
               <Chip label={msg('media.player.sleepOff')} selected={!sleeping} onPress={() => { store.audio.setSleep('off'); setPanel(''); }} testID="sleep-off" />
               {[15, 30, 45, 60].map(minutes => <Chip key={minutes} label={msg('media.player.sleepMinutes', { count: number(minutes) })} selected={false} onPress={() => { store.audio.setSleep('timer', minutes); setPanel(''); }} testID={`sleep-${minutes}`} />)}
               {audio.chapters.length ? <Chip label={msg('media.player.sleepChapter')} selected={audio.sleep.mode === 'chapter'} onPress={() => { store.audio.setSleep('chapter'); setPanel(''); }} testID="sleep-chapter" /> : null}
@@ -426,7 +427,7 @@ export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualiz
       ) : null}
     </Guide>
   );
-  const listItems = list === 'sound' ? [<View key="sound" style={{ marginHorizontal: -18 }}>
+  const listItems = list === 'sound' ? [<View key="sound" style={{ marginHorizontal: m.look.sheetPx(-18) }}>
     {/* The visualizer's switch heads the Sound tab, the one setting this device keeps per profile. */}
     {visualizer ? <SoundSection title={msg('visualizer.setting')} hint={msg(visualizer.on ? 'visualizer.settingOnHint' : 'visualizer.settingOffHint')}
       on={visualizer.on} onToggle={visualizer.onToggle} testID="now-playing-visualizer-setting" tv={musicTV()} /> : null}
@@ -435,7 +436,7 @@ export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualiz
       dim={i < chapterAt} onPress={() => store.audio.seek(c.startSeconds)} testID={`now-playing-chapter-${i}`} />)
   ) : <UpNext queue={audio.queue} onFocus={onEntryFocus} overVisualizer={!!background} />;
   const tabs = (
-    <View style={[{ flexDirection: 'row', flexWrap: compactLandscape ? 'wrap' : 'nowrap', gap: 8, marginBottom: 10 }, tabsPart.box]} accessibilityRole="tablist">
+    <View style={[{ flexDirection: 'row', flexWrap: compactLandscape ? 'wrap' : 'nowrap', gap: m.look.sheetPx(8), marginBottom: m.look.sheetPx(10) }, tabsPart.box]} accessibilityRole="tablist">
       <Chip label={msg('media.player.upNext')} selected={list === 'queue'} onPress={() => setList('queue')} testID="now-playing-queue-tab" />
       {audio.chapters.length ? <Chip label={msg('media.player.chapters')} selected={list === 'chapters'} onPress={() => setList('chapters')} testID="now-playing-chapters-tab" /> : null}
       {music ? <Chip label={msg('music.lyrics')} selected={list === 'lyrics'} onPress={() => setList('lyrics')} testID="now-playing-lyrics-tab" /> : null}
@@ -454,11 +455,11 @@ export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualiz
         backgroundColor: onOpenVisualizer || artworkWash ? 'transparent' : alpha(tint, 0.3) }}>
         {/* Native image blur (expo-image on Android and iOS) stops far short of 90: the cover's own
             lettering showed through behind the title and transport. There the wash is the colour alone. */}
-        {!onOpenVisualizer && item.poster && Platform.OS === 'web' ? <Image source={host.image(item.poster)} contentFit="cover" blurRadius={90} style={{ position: 'absolute', top: -120, left: -120, right: -120, bottom: -120, opacity: 0.5 } as never} /> : null}
+        {!onOpenVisualizer && item.poster && Platform.OS === 'web' ? <Image source={host.image(item.poster)} contentFit="cover" blurRadius={90} style={{ position: 'absolute', top: m.look.sheetPx(-120), left: m.look.sheetPx(-120), right: m.look.sheetPx(-120), bottom: m.look.sheetPx(-120), opacity: 0.5 } as never} /> : null}
         {background ? <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}>{background}</View> : null}
         <View style={[{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }, m.box({ 'background-image': `linear-gradient(180deg, ${washTop} 0%, ${alpha(m.ui.page, 0.7)} 60%, ${m.ui.page} 100%)` }), tintPart.box]} />
       </View>
-      <View onLayout={e => setHeaderHeight(e.nativeEvent.layout.height)} style={[{ flexDirection: 'row', alignItems: 'center', paddingTop: top, paddingHorizontal: m.gutter - 6, gap: 12 }, headerPart.box, headerSafeArea]}>
+      <View onLayout={e => setHeaderHeight(e.nativeEvent.layout.height)} style={[{ flexDirection: 'row', alignItems: 'center', paddingTop: top, paddingHorizontal: m.gutter - 6, gap: m.look.sheetPx(12) }, headerPart.box, headerSafeArea]}>
         <View style={{ width: headerSide, alignItems: 'flex-start' }}>
           <RoundButton icon="down" label={msg('media.player.close')} onPress={onClose} testID="now-playing-close" nativeID="now-playing-close" size={42} />
         </View>
@@ -467,51 +468,51 @@ export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualiz
         <Pressable {...source.handlers} disabled={!audio.queue.source} onPress={() => { const s = audio.queue?.source; if (s) { onClose(); actions.openTitle({ id: s.id, kind: parentId === s.id ? 'album' : (item.media?.class === 'audiobook' ? 'audiobook' : 'album') }); } }}
           accessibilityRole="link" style={[NO_RING, { flex: 1, alignItems: 'center' }]} testID="now-playing-source">
           <View style={[{ alignItems: 'center', maxWidth: '100%' },
-            Platform.isTV ? { borderRadius: 12, paddingHorizontal: 12, paddingVertical: 2, borderWidth: 2, borderColor: source.state.focus ? m.ui.ink : 'transparent' } : undefined,
-            web && source.state.focus ? { borderRadius: 8, outlineColor: m.ui.ink, outlineWidth: 2, outlineStyle: 'solid', outlineOffset: 3 } as ViewStyle : undefined]}>
+            Platform.isTV ? { borderRadius: m.look.sheetPx(12), paddingHorizontal: m.look.sheetPx(12), paddingVertical: m.look.sheetPx(2), borderWidth: m.look.sheetPx(2), borderColor: source.state.focus ? m.ui.ink : 'transparent' } : undefined,
+            web && source.state.focus ? { borderRadius: m.look.sheetPx(8), outlineColor: m.ui.ink, outlineWidth: 2, outlineStyle: 'solid', outlineOffset: 3 } as ViewStyle : undefined]}>
             <Text numberOfLines={1} style={m.text({ 'font-size': '11px', 'font-weight': '700', 'letter-spacing': '0.18em', 'text-transform': 'uppercase', color: '$ui.inkQuiet' })}>{msg('media.player.nowPlaying')}</Text>
             {audio.queue.source ? <Text numberOfLines={1} style={m.text({ 'font-size': '13px', 'font-weight': '600', color: source.state.focus ? '$ui.ink' : '$ui.inkSecondary' })}>{audio.queue.source.name}</Text> : null}
           </View>
         </Pressable>
-        <View style={{ width: headerSide, flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
+        <View style={{ width: headerSide, flexDirection: 'row', justifyContent: 'flex-end', gap: m.look.sheetPx(8) }}>
           {soundButton}
           {launcherByTitle ? null : launcher}
         </View>
       </View>
       {compactLandscape ? (
-        <View style={[{ flex: 1, flexDirection: 'row', gap: 28, paddingTop: 12,
+        <View style={[{ flex: 1, flexDirection: 'row', gap: m.look.sheetPx(28), paddingTop: m.look.sheetPx(12),
           paddingLeft: insets.left + 24, paddingRight: insets.right + 24, paddingBottom: insets.bottom }, stagePart.box]}>
           <ScrollView style={{ flex: 1 }} automaticallyAdjustContentInsets={false}
-            contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingBottom: panel ? 160 : 16 }}>
+            contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingBottom: m.look.sheetPx(panel ? 160 : 16) }}>
             {controls}
           </ScrollView>
           <View style={{ flex: 1 }}>
             {tabs}
             <ScrollView key={list} style={{ flex: 1 }} automaticallyAdjustContentInsets={false}
-              contentContainerStyle={{ gap: 2, paddingBottom: 16 }}>
-              <Arrive still={m.look.still} style={{ gap: 2 }}>{listItems}</Arrive>
+              contentContainerStyle={{ gap: m.look.sheetPx(2), paddingBottom: m.look.sheetPx(16) }}>
+              <Arrive still={m.look.still} style={{ gap: m.look.sheetPx(2) }}>{listItems}</Arrive>
             </ScrollView>
           </View>
         </View>
       ) : (
-        <ScrollView ref={scroller} style={{ flex: 1 }} contentContainerStyle={[{ paddingHorizontal: m.gutter, paddingTop: PAGE_TOP, paddingBottom: 48, minHeight: '100%' as never }, stagePart.box]}>
+        <ScrollView ref={scroller} style={{ flex: 1 }} contentContainerStyle={[{ paddingHorizontal: m.gutter, paddingTop: pageTop, paddingBottom: m.look.sheetPx(48), minHeight: '100%' as never }, stagePart.box]}>
           {sideBySide ? (
-            <View style={{ flexDirection: 'row', gap: 56, alignItems: 'flex-start', maxWidth: 1280, width: '100%', alignSelf: 'center' } as ViewStyle}>
+            <View style={{ flexDirection: 'row', gap: m.look.sheetPx(56), alignItems: 'flex-start', maxWidth: m.look.sheetPx(1280), width: '100%', alignSelf: 'center' } as ViewStyle}>
               <View style={{ flex: 1, gap: artworkGap, alignItems: 'center' }}>
                 {coverSize > 0 ? <Artwork item={item} size={coverSize} playing={playing} style={artworkPart.box} /> : null}
                 {controls}
               </View>
-              <View style={{ flex: 1, maxWidth: 520, height: Math.max(0, availableHeight), paddingTop: 8 }}>
+              <View style={{ flex: 1, maxWidth: m.look.sheetPx(520), height: Math.max(0, availableHeight), paddingTop: m.look.sheetPx(8) }}>
                 {tabs}
                 <ScrollView key={list} style={{ flex: 1 }} automaticallyAdjustContentInsets={false}
-                  contentContainerStyle={{ paddingBottom: 16 }}>
-                  <Arrive still={m.look.still} style={{ gap: 2 }}>{listItems}</Arrive>
+                  contentContainerStyle={{ paddingBottom: m.look.sheetPx(16) }}>
+                  <Arrive still={m.look.still} style={{ gap: m.look.sheetPx(2) }}>{listItems}</Arrive>
                 </ScrollView>
               </View>
             </View>
           ) : list === 'lyrics' ? (
             // On a phone the lyrics take the screen, with the title and transport below them.
-            <View style={{ gap: 18 }}>
+            <View style={{ gap: m.look.sheetPx(18) }}>
               {tabs}
               <View style={[{ height: Math.max(0, Math.min(Math.max(260, m.height - 430), availableHeight - controlsHeight - 86)), overflow: 'hidden' }, m.box({ 'mask-image': 'linear-gradient(180deg, transparent 0%, #000 8%, #000 88%, transparent 100%)' })]}><LyricsPanel card={item} large /></View>
               {controls}
@@ -520,7 +521,7 @@ export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualiz
             <View style={{ gap: artworkGap, alignItems: 'center' }}>
               {coverSize > 0 ? <Artwork item={item} size={coverSize} playing={playing} style={artworkPart.box} /> : null}
               {controls}
-              <View style={{ width: '100%', maxWidth: 560 }} onLayout={e => { listTop.current = e.nativeEvent.layout.y + PAGE_TOP - 12; reveal(); }}>{tabs}<Arrive key={list} still={m.look.still} style={{ gap: 2 }}>{listItems}</Arrive></View>
+              <View style={{ width: '100%', maxWidth: m.look.sheetPx(560) }} onLayout={e => { listTop.current = e.nativeEvent.layout.y + pageTop - m.look.sheetPx(12); reveal(); }}>{tabs}<Arrive key={list} still={m.look.still} style={{ gap: m.look.sheetPx(2) }}>{listItems}</Arrive></View>
             </View>
           )}
         </ScrollView>
@@ -536,7 +537,7 @@ const UpNext = memo(function UpNext({ queue, onFocus, overVisualizer }: { queue:
   const next = upNextItemIndices(queue);
   if (!next.length) return <Text style={m.text({ 'font-size': '14px', color: '$ui.inkQuiet', padding: '12px 14px' })}>{msg('media.player.nothingNext')}</Text>;
   return (
-    <View style={{ gap: 2, ...(overVisualizer ? { backgroundColor: alpha(m.ui.page, 0.68), borderRadius: 12 } : {}) }} onFocusCapture={onFocus}>
+    <View style={{ gap: m.look.sheetPx(2), ...(overVisualizer ? { backgroundColor: alpha(m.ui.page, 0.68), borderRadius: m.look.sheetPx(12) } : {}) }} onFocusCapture={onFocus}>
       {next.map((itemIndex, i) => {
         const card = queue.items[itemIndex]!;
         return <ListRow key={`${card.id}-${itemIndex}`} number={number(i + 1)} title={card.name} subtitle={card.media?.byline}

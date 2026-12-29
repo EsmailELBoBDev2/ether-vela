@@ -8,12 +8,13 @@ type FitProps = {
   type: TextStyle;
   fontRevision?: number;
   height?: number;
+  maxLines?: number;
   frame: ReactNode;
   wrap(content: ReactNode): ReactNode;
   render(props: Partial<ComponentProps<typeof Text>>, value: string): ReactNode;
 };
 
-export function FittedTitle({ value, kind, type, fontRevision, height, frame, wrap, render }: FitProps) {
+export function FittedTitle({ value, kind, type, fontRevision, height, maxLines, frame, wrap, render }: FitProps) {
   const { fontScale } = useWindowDimensions();
   if (!value.trim() || (kind === 'card' && fontScale < LARGE_CARD_TEXT_SCALE)) return frame;
   const ceiling = kind === 'hero' || kind === 'wordmark' ? HERO_TEXT_SCALE_LIMIT : kind === 'menuHeading' ? MENU_HEADING_TEXT_SCALE_LIMIT : Infinity;
@@ -23,8 +24,10 @@ export function FittedTitle({ value, kind, type, fontRevision, height, frame, wr
   const lineHeight = Math.max(fontSize * (kind === 'menuHeading' ? 1.25 : 1.1), (type.lineHeight ?? 0) * scale);
   const metrics = { fontFamily: type.fontFamily, fontStyle: type.fontStyle, fontWeight: type.fontWeight,
     fontVariant: type.fontVariant, textTransform: type.textTransform, fontSize, letterSpacing };
+  const naturalLines = kind === 'hero' || kind === 'wordmark' ? 2 : kind === 'card' ? 3 : undefined;
+  const lines = naturalLines === undefined ? undefined : Math.min(naturalLines, maxLines ?? naturalLines);
   return wrap(<MeasuredTitle key={JSON.stringify([value, metrics, fontRevision])} value={value} metrics={metrics} lineHeight={lineHeight}
-    lines={kind === 'hero' || kind === 'wordmark' ? 2 : kind === 'card' ? 3 : undefined}
+    lines={lines}
     wordmark={kind === 'wordmark'} height={fontScale >= LARGE_CARD_TEXT_SCALE ? height : undefined} ceiling={ceiling} render={render} />);
 }
 

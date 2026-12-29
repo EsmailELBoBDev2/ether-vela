@@ -20,6 +20,7 @@ import type { ServerAdapter } from '../adapter';
 import { sameTrickplay, type TrickplayFrame } from '../protocol/trickplay';
 import { TrickplayCache, type OwnThumbnail, type SheetRead } from './trickplay';
 import { publicationOf, publishedSeekCovers, PublishedSeekFence, retainedMediaUnchanged, sameSeekMedia, sendPublishedSeek, type SeekPublication } from './published-seek';
+import { smallerTranscodes } from './recovery-paths';
 import { finalRefusal, serverRefused, startRefusal, startRetry, type StartRefusal } from './start-retry';
 import { audioClockProgress, type AudioClock, bufferedPlaybackContinues, engineCommandAnswered, engineCommandSent, eventsBack, eventsLost, heardEngine, heardServer, mediaPresented, PATIENCE_SECONDS, QUIET_SECONDS, retryStalledSource, stallDeadline, stallReason, stallVerdict, stallWatch, tailDeadline, type StallSample, type StallWatch } from './stall';
 import { liveStatus, type LiveObservation } from '../live/player';
@@ -431,6 +432,7 @@ export class Playback {
   private frameDropLimit?: StreamingLimit;
   private explicitQuality = false;
   private qualitySwitch = 0;
+  private latestPathCommand?: V.SessionCommand;
   private readonly pathSwitches = new Set<{ sessionId: string }>();
   private readonly deferredRefusals = new Map<string, DisplayRefusal>();
   private audio: string | undefined;
@@ -1672,12 +1674,12 @@ export class Playback {
    * watch route's controller). Negotiated first; every plan comes back validated for its server.
    */
   readonly server = {
-    startPlayback: async (request: V.PlaybackRequest, signal?: AbortSignal): Promise<V.PlaybackPlan | V.PlaybackPreparing> => {
-      const connection = await this.session.ready();
+    startPlayback: async (request: V.PlaybackRequest, signal?: AbortSignal, mark?: (event: string) => void): Promise<V.PlaybackPlan | V.PlaybackPreparing> => {
+      const connection = await this.session.ready(mark);
       signal?.throwIfAborted();
-      await this.session.negotiate(connection.adapter);
+      await this.session.negotiate(connection.adapter, mark);
       signal?.throwIfAborted();
-      const reply = await connection.adapter.startPlayback(request, undefined, undefined, signal);
+      const reply = await connection.adapter.startPlayback(request, mark, undefined, signal);
       if (!('sessionId' in reply)) return reply;
       // Its owner stops it through `command`; until then a page being unloaded stops it too.
       const plan = connection.plan(reply);
@@ -1830,11 +1832,11 @@ export class Playback {
    * A player's session command (seek, pause, track change, path switch, fallback, stop). `origin`
    * says whether the viewer asked for it (a quality pick) or the engine sent it on its own (an
    * automatic or recovery switch). A failure never shows the server's words: the viewer's own
-   * command gets viewer copy, and one that lost to a newer generation, or that the engine sent
-   * on its own, is dropped silently (the engine plans again from the newer plan).
+   * command gets viewer copy. Marked recovery commands get a correlated refusal so the engine can
+   * choose another path.
    */
   async command(sessionId: string, command: V.SessionCommand, origin: CommandOrigin = 'viewer', trackCursor?: TrackCursor, refusal?: DisplayRefusal,
-    applyPublishedSeek?: (plan: V.PlaybackPlan) => number): Promise<boolean> {
+    applyPublishedSeek?: (plan: V.PlaybackPlan) => number, onRecoveryRefused?: (smallerPathIds: string[]) => void): Promise<boolean> {
     const current = this.box.get().playback;
     if (sessionId.startsWith('local-')) {
       const plan = current.sessionId === sessionId ? current.plan : null;
@@ -1854,6 +1856,18 @@ export class Playback {
       return true;
     }
     const active = current.plan;
+    const pathCommand = command.kind === 'switch' || command.kind === 'prepare-fallback';
+    const recovery = origin === 'engine' && pathCommand && onRecoveryRefused;
+    const run = this.run;
+    const recoveryPlan = () => {
+      const playing = this.box.get().playback;
+      const plan = playing.plan;
+      return playing.sessionId === sessionId && plan?.sessionId === sessionId && plan.state !== 'ended' &&
+        playing.phase === 'playing' && !this.recovering && this.run === run &&
+        plan.sourceGeneration === command.sourceGeneration && plan.seekGeneration === command.seekGeneration ? plan : undefined;
+    };
+    if (recovery && !recoveryPlan()) return false;
+    if (pathCommand && active?.sessionId === sessionId) this.latestPathCommand = command;
     const engineFallback = command.kind === 'prepare-fallback' || (command.kind === 'switch' && origin === 'engine');
     if (active?.sessionId === sessionId && current.target?.kind === 'title' && !active.live &&
         command.sourceGeneration === active.sourceGeneration && command.seekGeneration === active.seekGeneration) {
@@ -1877,7 +1891,7 @@ export class Playback {
     const watch = origin === 'engine' || command.kind === 'prepare-fallback' ? this.stall : undefined;
     if (watch && current.sessionId === sessionId) this.stall = engineCommandSent(watch);
     const answered = (plan: V.PlaybackPlan | null) => {
-      if (watch && this.stall && current.sessionId === sessionId && this.box.get().playback.sessionId === sessionId) this.stall = engineCommandAnswered(this.stall, plan);
+      if (watch && this.stall && this.run === run && current.sessionId === sessionId && this.box.get().playback.sessionId === sessionId) this.stall = engineCommandAnswered(this.stall, plan);
     };
     const at = current.plan?.sessionId === sessionId ? current.plan : undefined;
     const qualityPath = origin === 'viewer' && current.target?.kind === 'title' && at && !at.live &&
@@ -1885,7 +1899,6 @@ export class Playback {
     const qualitySwitch = qualityPath ? ++this.qualitySwitch : undefined;
     const switching = origin === 'viewer' && command.kind === 'switch' && at ? { sessionId } : undefined;
     if (switching) this.pathSwitches.add(switching);
-    const run = this.run;
     // A stale track command is retried at the generations of a fresh read that proves
     // the session still plays the same file and version. Retry only the kinds still
     // owned by the command and still wanted by the player.
@@ -1938,6 +1951,7 @@ export class Playback {
     let retained: PublishedSeekFence | undefined;
     let reused = false;
     let endedPlan: V.PlaybackPlan | undefined;
+    let sentToAdapter = false;
     try {
       let connection: Connection;
       // A command that never left is no choice sent, as a refused one, unless a report of the player already recorded it.
@@ -1975,6 +1989,11 @@ export class Playback {
         const watermark = this.observationSequence?.sessionId === sessionId ? this.observationSequence.sequence : 0;
         retained = this.publishedSeekFence = new PublishedSeekFence(playing, watermark);
       }
+      if (recovery && (!recoveryPlan() || this.latestPathCommand !== command)) {
+        answered(null);
+        return false;
+      }
+      sentToAdapter = true;
       const reply = retained && command.kind === 'seek'
         ? sendPublishedSeek(command, retained,
           attempt => sendCommand(connection.adapter, sessionId, attempt),
@@ -1997,6 +2016,10 @@ export class Playback {
         throw error;
       });
       if (pick) this.dropPick(pick);
+      if (recovery && (!recoveryPlan() || this.latestPathCommand !== command)) {
+        answered(null);
+        return false;
+      }
       answered(plan);
       if (qualityPath && qualitySwitch === this.qualitySwitch && this.run === run &&
           this.box.get().playback.sessionId === sessionId && plan.selectedPathId === qualityPath.id) {
@@ -2114,7 +2137,9 @@ export class Playback {
       }
       return false;
     } catch (error) {
+      const stillRecovering = recovery && this.latestPathCommand === command ? recoveryPlan() : undefined;
       answered(null);
+      if (recovery && !stillRecovering) return false;
       // A plan published at the target of a seek the server refused did not answer it (a track change at that
       // position), so it goes. A lost reply (no answer from the server) says nothing against that plan: it stays.
       const match = seek?.open.get(seek);
@@ -2125,6 +2150,10 @@ export class Playback {
         else if (this.owns(seek) && [REPORTED, UNPRESENTED, STARTED].includes(this.newest().rank)) this.settling = undefined;
       }
       if (command.kind !== 'stop' && this.failSessionRequest(sessionId, error)) return false;
+      if (recovery && stillRecovering && sentToAdapter &&
+          error instanceof VelaError && error.status >= 400 && !staleGeneration(error)) {
+        recovery(command.kind === 'switch' && 'pathId' in command ? smallerTranscodes(stillRecovering.paths, command.pathId) : []);
+      }
       const words = commandFailure(command, error, origin);
       if (words && this.box.get().playback.sessionId === sessionId) this.patch({ error: words });
       return false;

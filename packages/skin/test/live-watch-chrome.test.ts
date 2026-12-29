@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { Snapshot } from '@vela/player-api';
-import { liveBehind, liveNeedsAttention, liveNotices } from '../src/widgets/guide/live-notices';
+import { liveBehind, liveNeedsAttention, liveNotices, liveWaiting } from '../src/widgets/guide/live-notices';
 import { holdsChrome } from '../src/widgets/player/hold';
 
 type Live = NonNullable<Snapshot['live']>;
@@ -68,4 +68,17 @@ test('a resumed decoded picture clears the reconnect notice without hiding deliv
   expect(liveNotices(retrying, false, { ...picture, videoPresented: false })).toContain(reconnecting);
   expect(liveNotices(retrying, false, { ...picture, seekTarget: 90 })).toContain(reconnecting);
   expect(liveNotices(retrying, false, { ...picture, state: 'recovering' })).toContain(reconnecting);
+});
+
+test('a short wait is loading; only a long one is told as a reconnect', () => {
+  const waiting = { state: 'buffering', videoPresented: true, waiting: true, seekTarget: null } as const;
+  expect(liveNotices(healthy, false, waiting)).toEqual([]);
+  expect(liveNotices(healthy, false, waiting, true)).toEqual(['Reconnecting to the live stream…']);
+  expect(liveWaiting(waiting)).toBe(true);
+  // A start has shown no picture yet, and a seek or pause waits by choice.
+  expect(liveWaiting({ ...waiting, videoPresented: false })).toBe(false);
+  expect(liveWaiting({ ...waiting, seekTarget: 90 })).toBe(false);
+  expect(liveWaiting({ ...waiting, state: 'paused' })).toBe(false);
+  expect(liveWaiting({ ...waiting, state: 'playing' })).toBe(false);
+  expect(liveWaiting(null)).toBe(false);
 });

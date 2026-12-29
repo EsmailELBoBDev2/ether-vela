@@ -36,3 +36,31 @@ export function useLaunchSettled(): boolean {
     launchSettled,
   );
 }
+
+let undrawn = 0;
+
+/** A page's data is here but its first drawing is not. The ident stays up meanwhile, so nobody sees
+ * the page's stand-in between the two. Returns the release. */
+export function holdForDrawing(): () => void {
+  undrawn += 1;
+  notify();
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    undrawn -= 1;
+    notify();
+  };
+}
+
+export function pageDrawn(): boolean {
+  return undrawn === 0;
+}
+
+export function usePageDrawn(): boolean {
+  return useSyncExternalStore(
+    listener => { listeners.add(listener); return () => listeners.delete(listener); },
+    pageDrawn,
+    pageDrawn,
+  );
+}

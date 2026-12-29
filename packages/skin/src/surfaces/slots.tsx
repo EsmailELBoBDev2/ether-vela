@@ -7,7 +7,7 @@ import { View } from 'react-native';
 import { useVelaState } from '@vela/core/react';
 import type { SurfaceContribution } from '@vela/protocol/screen';
 import { surfaceSlot } from '@vela/protocol/experiences';
-import { PX } from '../css';
+import { fixedInterfaceScale } from '../css';
 import { useHost } from '../host';
 import { slotContext, slotSurfaces, surfaceApplies } from './model';
 import { SurfaceView } from './view';
@@ -22,7 +22,7 @@ export function HomeRowSurface({ id, surface: surfaceId }: { id: string; surface
   const context = useMemo(() => ({ server: {} }), []);
   if (!surface) return null;
   return (
-    <View testID={`home-surface-${id}`} style={{ maxHeight: CARD_ROW * 1.5 * PX, overflow: 'hidden' }}>
+    <View testID={`home-surface-${id}`} style={{ maxHeight: CARD_ROW * 1.5 * fixedInterfaceScale(host.viewport), overflow: 'hidden' }}>
       <SurfaceView surface={surface} context={context} host={host} />
     </View>
   );
@@ -38,7 +38,7 @@ export function TitlePanels({ id, kind }: { id: string; kind: string }) {
   const context = useMemo(() => ({ server: { title: itemKey(id) } }), [id]);
   if (!panels.length) return null;
   return (
-    <View testID="title-surfaces" style={{ alignSelf: 'stretch', gap: 24 * PX }}>
+    <View testID="title-surfaces" style={{ alignSelf: 'stretch', gap: 24 * fixedInterfaceScale(host.viewport) }}>
       {panels.map(surface => <SurfaceView key={`${surface.id}|${id}`} surface={surface} context={context} host={host} />)}
     </View>
   );
@@ -54,7 +54,7 @@ export function PluginSlotSurfaces({ slot, context, limit }: { slot: string; con
   const value = useMemo(() => slotContext(context), [key]);
   if (!shown.length) return null;
   return (
-    <View testID={`slot-${slot}`} style={{ alignSelf: 'stretch', gap: 24 * PX }}>
+    <View testID={`slot-${slot}`} style={{ alignSelf: 'stretch', gap: 24 * fixedInterfaceScale(host.viewport) }}>
       {shown.map(surface => <SurfaceView key={`${surface.id}|${key}`} surface={surface} context={value} host={host} />)}
     </View>
   );

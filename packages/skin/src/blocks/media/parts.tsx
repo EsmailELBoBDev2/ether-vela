@@ -1,3 +1,4 @@
+import { useSheetLength } from '../../sheet-styles';
 import { liteRender } from '../../device-tier';
 import { controlHeight } from '../../control-height';
 import { focusTarget } from '../../escape';
@@ -37,10 +38,11 @@ export function useMediaLook(): MediaLook {
   const host = useHost();
   const look = useLook();
   const width = host.viewport.width;
-  const small = width < 640;
+  const tv = host.viewport.tvInterfaceSize !== undefined;
+  const small = !tv && width < 640;
   return {
-    look, ui: look.ui, width, height: host.viewport.height, small, wide: width >= 980, tv: host.env.tv,
-    gutter: small ? 20 : width >= 1600 ? 72 : 48,
+    look, ui: look.ui, width, height: host.viewport.height, small, wide: tv || width >= 980, tv: host.env.tv,
+    gutter: look.sheetPx(small ? 20 : tv ? 48 : width >= 1600 ? 72 : 48),
     text: rows => look.text(rows),
     box: rows => look.box(rows),
   };
@@ -58,6 +60,7 @@ export function alpha(color: string, value: number): string {
 export function Cover({ uri, fit, shape, size, title, byline, accent, lift = 1 }: {
   uri: string; fit?: ArtworkFit; shape: CardShape; size: number; title: string; byline?: string; accent?: string; lift?: number;
 }) {
+  const sheetPx = useSheetLength();
   const host = useHost();
   const { ui, text, box } = useMediaLook();
   const [failed, setFailed] = useState(false);
@@ -79,7 +82,7 @@ export function Cover({ uri, fit, shape, size, title, byline, accent, lift = 1 }
     <View style={{ width: size, height }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" testID="media-cover">
       {book ? (
         // The text block's page edges, peeking out under the cover at the fore-edge and foot.
-        <View style={[{ position: 'absolute', top: 3, left: 4, right: -3, bottom: -3, borderRadius: radius, backgroundColor: '#efe8da' },
+        <View style={[{ position: 'absolute', top: sheetPx(3), left: sheetPx(4), right: sheetPx(-3), bottom: sheetPx(-3), borderRadius: radius, backgroundColor: '#efe8da' },
           box({ 'background-image': 'repeating-linear-gradient(90deg, #f4efe4 0px, #f4efe4 1px, #ddd4c3 2px)' }), shadow]} />
       ) : null}
       <View style={[{ width: size, height, borderRadius: radius, overflow: 'hidden', backgroundColor: ui.raised }, book ? {} : shadow]}>
@@ -90,7 +93,7 @@ export function Cover({ uri, fit, shape, size, title, byline, accent, lift = 1 }
           <View pointerEvents="none" style={[{ position: 'absolute', inset: 0 } as ViewStyle,
             box({ 'background-image': 'linear-gradient(100deg, rgba(255, 255, 255, 0) 55%, rgba(255, 255, 255, 0.08) 72%, rgba(255, 255, 255, 0) 90%)' })]} />
         </> : null}
-        {!round ? <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: radius, borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.08)' }} /> : null}
+        {!round ? <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: radius, borderWidth: sheetPx(1), borderColor: 'rgba(255, 255, 255, 0.08)' }} /> : null}
       </View>
     </View>
   );
@@ -101,66 +104,72 @@ export function PillButton({ label, icon, primary = false, onPress, testID, nati
   label: string; icon?: string; primary?: boolean; onPress(): void; testID?: string; nativeID?: string; disabled?: boolean; compact?: boolean; preferred?: boolean;
   style?: ViewStyle | ((state: { hover: boolean; focus: boolean }) => ViewStyle | undefined); labelStyle?: TextStyle;
 }) {
+  const sheetPx = useSheetLength();
   const { ui, text, box } = useMediaLook();
   const { state, handlers } = useInteraction();
   const claim = useFocusClaim(preferred && !disabled);
   const lit = state.hover || state.focus;
   const ink = primary ? ui.onAccent : ui.ink;
-  const height = compact ? 38 : Math.max(44, Number(ui.controlHeight) || 44);
+  const height = sheetPx(compact ? 38 : Math.max(44, Number(ui.controlHeight) || 44));
   return (
     <Pressable {...handlers} ref={preferred && !disabled ? focusTarget(nativeID) : undefined} hasTVPreferredFocus={claim} onPress={disabled ? undefined : onPress} disabled={disabled} testID={testID} nativeID={nativeID}
       accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }}
       style={[NO_RING, {
-        ...controlHeight(height), paddingHorizontal: compact ? 16 : 24, borderRadius: Math.min(Number(ui.radiusControl) || 999, height / 2), flexDirection: 'row', alignItems: 'center', gap: 9,
+        ...controlHeight(height), paddingHorizontal: sheetPx(compact ? 16 : 24), borderRadius: Math.min(sheetPx(Number(ui.radiusControl) || 999), height / 2), flexDirection: 'row', alignItems: 'center', gap: sheetPx(9),
         backgroundColor: primary ? (lit ? ui.inkHover : ui.accent) : lit ? ui.controlHover : ui.control,
         opacity: disabled ? 0.45 : 1, transform: [{ scale: state.pressed ? 0.97 : 1 }],
       }, state.focus ? box({ 'box-shadow': `0px 0px 0px 3px ${ui.focusHalo}, 0px 0px 0px 1.5px ${primary ? ui.accent : ui.ink}` }) : {},
       web ? ({ transitionProperty: 'background-color, transform', transitionDuration: '160ms' } as ViewStyle) : {}, typeof style === 'function' ? style(state) : style]}>
-      {icon ? <MediaGlyph name={icon} size={compact ? 16 : 18} color={primary && lit ? ui.inkInverse : ink} /> : null}
+      {icon ? <MediaGlyph name={icon} size={sheetPx(compact ? 16 : 18)} color={primary && lit ? ui.inkInverse : ink} /> : null}
       <Text numberOfLines={1} style={[text({ 'font-size': compact ? '13px' : '15px', 'font-weight': '650', color: primary && lit ? ui.inkInverse : ink }), labelStyle]}>{label}</Text>
     </Pressable>
   );
 }
 
 /** A round icon control (shuffle, repeat, back). */
-export function RoundButton({ icon, label, onPress, size = 44, active = false, testID, nativeID, iconSize, preferFocus }: {
+export function RoundButton({ icon, label, onPress, size = 44, active = false, testID, nativeID, iconSize, preferFocus, inPoints = false }: {
   icon: string; label: string; onPress(): void; size?: number; active?: boolean; testID?: string; nativeID?: string; iconSize?: number;
   /** On a TV, take focus when this turns on (once). */
   preferFocus?: boolean;
+  inPoints?: boolean;
 }) {
-  const { ui, box } = useMediaLook();
+  const { ui, box, look } = useMediaLook();
+  const diameter = inPoints ? size : look.sheetPx(size);
+  const glyphSize = iconSize ?? Math.round(size * 0.45);
   const { state, handlers } = useInteraction();
   const claim = useFocusClaim(preferFocus);
   const lit = state.hover || state.focus;
   return (
     <Pressable {...handlers} ref={focusTarget(nativeID)} onPress={onPress} testID={testID} nativeID={nativeID} hasTVPreferredFocus={claim} accessibilityRole="button" accessibilityLabel={label}
       accessibilityState={{ selected: active }}
-      style={[NO_RING, { width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center',
+      style={[NO_RING, { width: diameter, height: diameter, borderRadius: diameter / 2, alignItems: 'center', justifyContent: 'center',
         backgroundColor: lit ? ui.controlHover : ui.control, transform: [{ scale: state.pressed ? 0.94 : 1 }] },
         state.focus ? box({ 'box-shadow': `0px 0px 0px 3px ${ui.focusHalo}, 0px 0px 0px 1.5px ${ui.ink}` }) : {},
         // Android draws no box shadows: a TV shows focus as a ring and a lift.
-        Platform.isTV ? { borderWidth: 3, borderColor: state.focus ? ui.ink : 'transparent', transform: [{ scale: state.focus ? 1.1 : 1 }] } : {}]}>
-      <MediaGlyph name={icon} size={iconSize ?? Math.round(size * 0.45)} color={active ? ui.accent : ui.ink} />
+        Platform.isTV ? { borderWidth: look.sheetPx(3), borderColor: state.focus ? ui.ink : 'transparent', transform: [{ scale: state.focus ? 1.1 : 1 }] } : {}]}>
+      <MediaGlyph name={icon} size={inPoints ? glyphSize : look.sheetPx(glyphSize)} color={active ? ui.accent : ui.ink} />
     </Pressable>
   );
 }
 
 /** A plain text link: an artist under an album title, an author under a book's. */
 export function TextLink({ label, onPress, style, testID }: { label: string; onPress?: () => void; style: TextStyle; testID?: string }) {
+  const sheetPx = useSheetLength();
   const { ui } = useMediaLook();
   const { state, handlers } = useInteraction();
   if (!onPress) return <Text style={style}>{label}</Text>;
   return (
-    <Pressable {...handlers} onPress={onPress} accessibilityRole="link" testID={testID} style={[NO_RING, { alignSelf: 'flex-start', borderRadius: 4 }]}>
+    <Pressable {...handlers} onPress={onPress} accessibilityRole="link" testID={testID} style={[NO_RING, { alignSelf: 'flex-start', borderRadius: sheetPx(4) }]}>
       <Text style={[style, (state.hover || state.focus) ? { color: ui.accent, textDecorationLine: 'underline' } : null]}>{label}</Text>
     </Pressable>
   );
 }
 
 export function SectionHeading({ title, detail }: { title: string; detail?: string }) {
+  const sheetPx = useSheetLength();
   const { text, small } = useMediaLook();
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: small ? 12 : 16, gap: 12 }} accessibilityRole="header">
+    <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: sheetPx(small ? 12 : 16), gap: sheetPx(12) }} accessibilityRole="header">
       <Text style={text({ 'font-family': '$ui.fontDisplay', 'font-size': small ? '24px' : '30px', color: '$ui.ink', 'letter-spacing': '-0.01em' })}>{title}</Text>
       {detail ? <Text style={text({ 'font-size': '13px', color: '$ui.inkQuiet' })}>{detail}</Text> : null}
     </View>
@@ -171,19 +180,20 @@ export function SectionHeading({ title, detail }: { title: string; detail?: stri
 export function ListRow({ number, title, subtitle, trailing, current = false, playing = false, onPress, testID, dim = false }: {
   number: string; title: string; subtitle?: string; trailing?: string; current?: boolean; playing?: boolean; onPress(): void; testID?: string; dim?: boolean;
 }) {
+  const sheetPx = useSheetLength();
   const { ui, text, box, small } = useMediaLook();
   const { state, handlers } = useInteraction();
   const lit = state.hover || state.focus;
   return (
     <Pressable {...handlers} onPress={onPress} testID={testID} accessibilityRole="button"
       accessibilityLabel={[title, subtitle, trailing].filter(Boolean).join(', ')} accessibilityState={{ selected: current }}
-      style={[NO_RING, { flexDirection: 'row', alignItems: 'center', gap: small ? 12 : 18, paddingVertical: small ? 10 : 11, paddingHorizontal: small ? 10 : 14,
-        borderRadius: Math.min(12, Number(ui.radiusCard) || 10), backgroundColor: lit ? ui.control : current ? alpha(ui.accent, 0.12) : 'transparent' },
+      style={[NO_RING, { flexDirection: 'row', alignItems: 'center', gap: sheetPx(small ? 12 : 18), paddingVertical: sheetPx(small ? 10 : 11), paddingHorizontal: sheetPx(small ? 10 : 14),
+        borderRadius: sheetPx(Math.min(12, Number(ui.radiusCard) || 10)), backgroundColor: lit ? ui.control : current ? alpha(ui.accent, 0.12) : 'transparent' },
         state.focus ? box({ 'box-shadow': `inset 0px 0px 0px 1.5px ${ui.ink}` }) : {},
-        Platform.isTV ? { borderWidth: 2, borderColor: state.focus ? ui.ink : 'transparent' } : {}]}>
-      <View style={{ width: 28, alignItems: 'center' }}>
+        Platform.isTV ? { borderWidth: sheetPx(2), borderColor: state.focus ? ui.ink : 'transparent' } : {}]}>
+      <View style={{ width: sheetPx(28), alignItems: 'center' }}>
         {current || lit
-          ? <MediaGlyph name={current && playing && !lit ? 'volume' : current && playing ? 'pause' : 'play'} size={16} color={current ? ui.accent : ui.ink} />
+          ? <MediaGlyph name={current && playing && !lit ? 'volume' : current && playing ? 'pause' : 'play'} size={sheetPx(16)} color={current ? ui.accent : ui.ink} />
           : <Text style={text({ 'font-size': '14px', color: '$ui.inkQuiet', 'font-variant-numeric': 'tabular-nums' })}>{number}</Text>}
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
@@ -199,19 +209,20 @@ export function ListRow({ number, title, subtitle, trailing, current = false, pl
 export function CoverTile({ card, size, subtitle, onPress, testID, progress }: {
   card: Card; size: number; subtitle?: string; onPress(): void; testID?: string; progress?: number;
 }) {
+  const sheetPx = useSheetLength();
   const { ui, text } = useMediaLook();
   const { state, handlers } = useInteraction();
   const lit = state.hover || state.focus;
   const shape = card.shape ?? 'square';
   return (
     <Pressable {...handlers} onPress={onPress} testID={testID} accessibilityRole="button" accessibilityLabel={[card.name, subtitle].filter(Boolean).join(', ')}
-      style={[NO_RING, { width: size, gap: 10, transform: [{ translateY: lit ? -4 : 0 }] },
+      style={[NO_RING, { width: size, gap: sheetPx(10), transform: [{ translateY: sheetPx(lit ? -4 : 0) }] },
         web ? ({ transitionProperty: 'transform', transitionDuration: '220ms' } as ViewStyle) : {}]}>
       <View style={[{ borderRadius: shape === 'round' ? size / 2 : 6 }, state.focus ? { outlineColor: ui.ink, outlineWidth: 2, outlineStyle: 'solid', outlineOffset: 3 } as ViewStyle : {}]}>
         <Cover uri={card.poster} fit={card.posterFit} shape={shape || 'square'} size={size} title={card.name} byline={card.media?.byline} accent={card.accent} lift={lit ? 1.4 : 1} />
       </View>
       {progress !== undefined && progress > 0 ? <Progress fraction={progress} /> : null}
-      <View style={{ gap: 2, alignItems: shape === 'round' ? 'center' : 'flex-start' }}>
+      <View style={{ gap: sheetPx(2), alignItems: shape === 'round' ? 'center' : 'flex-start' }}>
         <Text numberOfLines={2} style={text({ 'font-size': '14px', 'font-weight': '600', color: '$ui.ink', 'text-align': shape === 'round' ? 'center' : 'left' })}>{card.name}</Text>
         {subtitle ? <Text numberOfLines={1} style={text({ 'font-size': '13px', color: '$ui.inkQuiet' })}>{subtitle}</Text> : null}
       </View>
@@ -239,22 +250,24 @@ export function TileGrid({ children, gap }: { children: ReactNode; gap: number }
 export function Segmented({ options, value, onChange, label, testID }: {
   options: { id: string; label: string }[]; value: string; onChange(id: string): void; label: string; testID?: string;
 }) {
+  const sheetPx = useSheetLength();
   const { ui, box } = useMediaLook();
   return (
     <View accessibilityRole="tablist" accessibilityLabel={label} testID={testID}
-      style={[{ flexDirection: 'row', alignSelf: 'flex-start', gap: 4, padding: 4, borderRadius: 999, backgroundColor: ui.control }, box({ border: `1px solid ${ui.glassEdge}` })]}>
+      style={[{ flexDirection: 'row', alignSelf: 'flex-start', gap: sheetPx(4), padding: sheetPx(4), borderRadius: sheetPx(999), backgroundColor: ui.control }, box({ border: `1px solid ${ui.glassEdge}` })]}>
       {options.map(option => <Segment key={option.id} label={option.label} selected={option.id === value} onPress={() => onChange(option.id)} testID={testID ? `${testID}-${option.id}` : undefined} />)}
     </View>
   );
 }
 
 function Segment({ label, selected, onPress, testID }: { label: string; selected: boolean; onPress(): void; testID?: string }) {
+  const sheetPx = useSheetLength();
   const { ui, text, box, tv } = useMediaLook();
   const { state, handlers } = useInteraction();
   const lit = state.hover || state.focus;
   return (
     <Pressable {...handlers} onPress={onPress} testID={testID} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected }}
-      style={[NO_RING, { ...controlHeight(tv ? 44 : 38), paddingHorizontal: tv ? 26 : 20, borderRadius: 999, alignItems: 'center', justifyContent: 'center',
+      style={[NO_RING, { ...controlHeight(sheetPx(tv ? 44 : 38)), paddingHorizontal: sheetPx(tv ? 26 : 20), borderRadius: sheetPx(999), alignItems: 'center', justifyContent: 'center',
         backgroundColor: selected ? ui.ink : lit ? ui.controlHover : 'transparent', transform: [{ scale: state.pressed ? 0.97 : 1 }] },
         state.focus ? box({ 'box-shadow': `0px 0px 0px 3px ${ui.focusHalo}, 0px 0px 0px 1.5px ${selected ? ui.accent : ui.ink}` }) : {},
         web ? ({ transitionProperty: 'background-color, transform', transitionDuration: '160ms' } as ViewStyle) : {}]}>
@@ -268,6 +281,7 @@ function Segment({ label, selected, onPress, testID }: { label: string; selected
 export function VideoTile({ card, size, wide, subtitle, onPress, testID }: {
   card: Card; size: number; wide: boolean; subtitle?: string; onPress(): void; testID?: string;
 }) {
+  const sheetPx = useSheetLength();
   const host = useHost();
   const { ui, text, box } = useMediaLook();
   const { state, handlers } = useInteraction();
@@ -281,19 +295,19 @@ export function VideoTile({ card, size, wide, subtitle, onPress, testID }: {
   const progress = card.durationSeconds > 0 && card.progressSeconds > 0 && !card.played ? card.progressSeconds / card.durationSeconds : 0;
   return (
     <Pressable {...handlers} onPress={onPress} testID={testID} accessibilityRole="button" accessibilityLabel={[card.name, subtitle].filter(Boolean).join(', ')}
-      style={[NO_RING, { width: size, gap: 10, transform: [{ translateY: lit ? -4 : 0 }] },
+      style={[NO_RING, { width: size, gap: sheetPx(10), transform: [{ translateY: sheetPx(lit ? -4 : 0) }] },
         web ? ({ transitionProperty: 'transform', transitionDuration: '220ms' } as ViewStyle) : {}]}>
       <View style={[{ width: size, height, borderRadius: radius, overflow: 'hidden', backgroundColor: card.accent || ui.raised },
         box({ 'box-shadow': `0px ${lit ? 18 : 12}px ${lit ? 40 : 30}px -12px rgba(0, 0, 0, 0.55)` }),
         state.focus ? { outlineColor: ui.ink, outlineWidth: 2, outlineStyle: 'solid', outlineOffset: 3 } as ViewStyle : {}]}>
         {uri && !failed
           ? <Image source={host.image(uri)} contentFit={contentFit} transition={liteRender() ? 0 : 160} onError={() => setFailed(true)} style={frame} accessibilityIgnoresInvertColors />
-          : <View style={{ flex: 1, padding: 12, justifyContent: 'flex-end' }}>
+          : <View style={{ flex: 1, padding: sheetPx(12), justifyContent: 'flex-end' }}>
               <Text numberOfLines={3} style={text({ 'font-family': '$ui.fontDisplay', 'font-size': '16px', color: '#f7f2e8' })}>{card.name}</Text>
             </View>}
-        {progress > 0 ? <View style={{ position: 'absolute', left: 10, right: 10, bottom: 8 }}><Progress fraction={progress} /></View> : null}
+        {progress > 0 ? <View style={{ position: 'absolute', left: sheetPx(10), right: sheetPx(10), bottom: sheetPx(8) }}><Progress fraction={progress} /></View> : null}
       </View>
-      <View style={{ gap: 2 }}>
+      <View style={{ gap: sheetPx(2) }}>
         <Text numberOfLines={2} style={text({ 'font-size': '14px', 'font-weight': '600', color: '$ui.ink' })}>{card.name}</Text>
         {subtitle ? <Text numberOfLines={1} style={text({ 'font-size': '13px', color: '$ui.inkQuiet' })}>{subtitle}</Text> : null}
       </View>

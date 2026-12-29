@@ -1,3 +1,4 @@
+import { useSheetLength } from '../../sheet-styles';
 // The audio app for spoken word: Home with Continue listening, an audiobook (author, narrator,
 // chapters or parts, where the viewer left off), a podcast show (hosts, episodes newest first with
 // played state and resume) and any other container a plugin serves. The shell, the bar, the queue
@@ -76,11 +77,11 @@ export function SpokenHome() {
   return (
     <View testID="spoken-home">
       <Wash accent={accent} height={360} />
-      <View style={{ paddingHorizontal: m.small ? 16 : 20, paddingTop: m.small ? 16 : 28 }}>
-        <Text accessibilityRole="header" style={[m.text({ 'font-family': '$ui.fontDisplay', 'font-size': m.small ? '30px' : '38px', color: '$ui.ink', 'letter-spacing': '-0.01em' }), { marginBottom: m.small ? 14 : 20 }]}>{greeting()}</Text>
+      <View style={{ paddingHorizontal: m.look.sheetPx(m.small ? 16 : 20), paddingTop: m.look.sheetPx(m.small ? 16 : 28) }}>
+        <Text accessibilityRole="header" style={[m.text({ 'font-family': '$ui.fontDisplay', 'font-size': m.small ? '30px' : '38px', color: '$ui.ink', 'letter-spacing': '-0.01em' }), { marginBottom: m.look.sheetPx(m.small ? 14 : 20) }]}>{greeting()}</Text>
         {resume?.items.length ? <ContinueListening row={resume} /> : null}
       </View>
-      <View style={{ paddingHorizontal: m.small ? 4 : 8 }}>
+      <View style={{ paddingHorizontal: m.look.sheetPx(m.small ? 4 : 8) }}>
         {shelves.map(row => <SpokenShelf key={row.id} row={row} />)}
         <Genres />
       </View>
@@ -98,9 +99,9 @@ export function ContinueListening({ row }: { row: Pick<Row, 'name' | 'items'> })
   const tv = musicTV();
   const columns = tv ? 3 : m.width >= 1200 ? 3 : m.width >= 700 ? 2 : 1;
   return (
-    <View style={{ marginBottom: m.small ? 24 : 34 }} testID="spoken-continue">
-      <Text accessibilityRole="header" style={[m.text({ 'font-family': '$ui.fontDisplay', 'font-size': m.small ? '22px' : '26px', color: '$ui.ink' }), { marginBottom: 12 }]}>{row.name || msg('media.ui.continueListening')}</Text>
-      <FocusScope.Provider value="continue"><FocusGroup style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+    <View style={{ marginBottom: m.look.sheetPx(m.small ? 24 : 34) }} testID="spoken-continue">
+      <Text accessibilityRole="header" style={[m.text({ 'font-family': '$ui.fontDisplay', 'font-size': m.small ? '22px' : '26px', color: '$ui.ink' }), { marginBottom: m.look.sheetPx(12) }]}>{row.name || msg('media.ui.continueListening')}</Text>
+      <FocusScope.Provider value="continue"><FocusGroup style={{ flexDirection: 'row', flexWrap: 'wrap', gap: m.look.sheetPx(12) }}>
         {row.items.slice(0, 6).map(card => <ResumeCard key={card.id} card={card} width={`${100 / columns - (columns > 1 ? 1.4 : 0)}%`} />)}
       </FocusGroup></FocusScope.Provider>
     </View>
@@ -120,16 +121,16 @@ function ResumeCard({ card, width }: { card: Card; width: string }) {
   return (
     <Surface onPress={tv ? resume : () => app.go(placeOf(card))} onMenu={(anchor, mode, opener) => app.menu({ card, anchor, mode, opener })} focusId={card.id} testID={`spoken-resume-${card.id}`}
       label={[card.name, from, leftLabel(card)].filter(Boolean).join(', ')}
-      style={(lit, focus) => [{ width: width as never, borderRadius: tv ? 14 : 10, backgroundColor: lit ? m.ui.controlHover : alpha(m.ui.ink, 0.07) },
-        tv ? { borderWidth: 2, borderColor: focus ? m.ui.ink : 'transparent', transform: [{ scale: focus ? 1.03 : 1 }] } : {}, transition('background-color, transform', 140)]}
+      style={(lit, focus) => [{ width: width as never, borderRadius: m.look.sheetPx(tv ? 14 : 10), backgroundColor: lit ? m.ui.controlHover : alpha(m.ui.ink, 0.07) },
+        tv ? { borderWidth: m.look.sheetPx(2), borderColor: focus ? m.ui.ink : 'transparent', transform: [{ scale: focus ? 1.03 : 1 }] } : {}, transition('background-color, transform', 140)]}
       contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 10 }}>
       {() => (
         <>
-          <View pointerEvents="none"><Cover uri={card.poster} fit={card.posterFit} shape="square" size={tv ? 88 : 72} title={card.name} accent={card.accent} lift={0.3} /></View>
-          <View pointerEvents="none" style={{ flex: 1, minWidth: 0, gap: 4 }}>
+          <View pointerEvents="none"><Cover uri={card.poster} fit={card.posterFit} shape="square" size={m.look.sheetPx(tv ? 88 : 72)} title={card.name} accent={card.accent} lift={0.3} /></View>
+          <View pointerEvents="none" style={{ flex: 1, minWidth: 0, gap: m.look.sheetPx(4) }}>
             <Text numberOfLines={1} style={m.text({ 'font-size': tv ? '19px' : '15px', 'font-weight': '700', color: '$ui.ink' })}>{card.name}</Text>
             {from ? <Text numberOfLines={1} style={m.text({ 'font-size': '13px', color: '$ui.inkSecondary' })}>{from}</Text> : null}
-            <View style={{ marginTop: 4 }}><Progress fraction={listenedFraction(card)} height={4} /></View>
+            <View style={{ marginTop: m.look.sheetPx(4) }}><Progress fraction={listenedFraction(card)} height={4} /></View>
             <Text numberOfLines={1} style={m.text({ 'font-size': '12px', color: '$ui.inkQuiet' })}>{leftLabel(card)}</Text>
           </View>
           {tv ? null : <PlayFab playing={playing} size={44} onPress={resume} label={`${msg('media.ui.resume')} ${card.name}`} testID={`spoken-resume-play-${card.id}`} />}
@@ -147,7 +148,7 @@ export function Credits({ card, size = 15 }: { card: Card; size?: number }) {
   const lines = creditLines(card);
   if (!lines.length) return null;
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 6, rowGap: 2 }} testID="spoken-credits">
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: m.look.sheetPx(6), rowGap: m.look.sheetPx(2) }} testID="spoken-credits">
       {lines.map((line, i) => (
         <Text key={line.key} style={m.text({ 'font-size': `${size}px`, color: i === 0 ? '$ui.ink' : '$ui.inkSecondary', 'font-weight': i === 0 ? '700' : '450' })}>
           {i > 0 ? '· ' : ''}{msg(line.key, { name: line.names.map(n => n.name).join(', ') })}
@@ -167,7 +168,7 @@ function Facts({ items }: { items: string[] }) {
 function Underway({ fraction, label }: { fraction: number; label: string }) {
   const m = useMediaLook();
   return (
-    <View style={{ gap: 8, maxWidth: 420, marginTop: 4 }} testID="spoken-progress">
+    <View style={{ gap: m.look.sheetPx(8), maxWidth: m.look.sheetPx(420), marginTop: m.look.sheetPx(4) }} testID="spoken-progress">
       <Progress fraction={fraction} height={5} />
       <Text style={m.text({ 'font-size': '13px', color: '$ui.inkQuiet' })}>{label}</Text>
     </View>
@@ -178,13 +179,13 @@ function About({ card }: { card: Card }) {
   const m = useMediaLook();
   if (!card.summary && !card.media?.facts.length) return null;
   return (
-    <View style={{ paddingVertical: 28, gap: 14, maxWidth: 860 }}>
+    <View style={{ paddingVertical: m.look.sheetPx(28), gap: m.look.sheetPx(14), maxWidth: m.look.sheetPx(860) }}>
       <Text accessibilityRole="header" style={m.text({ 'font-family': '$ui.fontDisplay', 'font-size': '26px', color: '$ui.ink' })}>{msg('music.about')}</Text>
       {card.summary ? <Text style={m.text({ 'font-size': '15px', 'line-height': '1.6', color: '$ui.inkSecondary' })}>{card.summary}</Text> : null}
       {card.media?.facts.length ? (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 28, rowGap: 10 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: m.look.sheetPx(28), rowGap: m.look.sheetPx(10) }}>
           {card.media.facts.map(fact => (
-            <View key={`${fact.label}-${fact.value}`} style={{ gap: 2 }}>
+            <View key={`${fact.label}-${fact.value}`} style={{ gap: m.look.sheetPx(2) }}>
               <Text style={m.text({ 'font-size': '12px', 'font-weight': '700', 'letter-spacing': '0.08em', 'text-transform': 'uppercase', color: '$ui.inkQuiet' })}>{fact.label}</Text>
               <Text style={m.text({ 'font-size': '14px', color: '$ui.inkSecondary' })}>{fact.value}</Text>
             </View>
@@ -367,16 +368,16 @@ function ShowItems({ card }: { card: Card }) {
   const shown = filter === 'unplayed' ? episodes.filter(e => !e.played) : episodes;
   return (
     <>
-      {card.summary ? <Text numberOfLines={3} style={[m.text({ 'font-size': '15px', 'line-height': '1.55', color: '$ui.inkSecondary' }), { maxWidth: 860, marginBottom: 18 }]}>{card.summary}</Text> : null}
+      {card.summary ? <Text numberOfLines={3} style={[m.text({ 'font-size': '15px', 'line-height': '1.55', color: '$ui.inkSecondary' }), { maxWidth: m.look.sheetPx(860), marginBottom: m.look.sheetPx(18) }]}>{card.summary}</Text> : null}
       {show ? (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-          <Text accessibilityRole="header" style={[m.text({ 'font-family': '$ui.fontDisplay', 'font-size': '26px', color: '$ui.ink' }), { marginRight: 12 }]}>{msg('media.ui.episodes')}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: m.look.sheetPx(10), marginBottom: m.look.sheetPx(8) }}>
+          <Text accessibilityRole="header" style={[m.text({ 'font-family': '$ui.fontDisplay', 'font-size': '26px', color: '$ui.ink' }), { marginRight: m.look.sheetPx(12) }]}>{msg('media.ui.episodes')}</Text>
           <Chip label={msg('listening.allEpisodes')} on={filter === 'all'} onPress={() => setFilter('all')} />
           <Chip label={msg('listening.new')} on={filter === 'unplayed'} onPress={() => setFilter('unplayed')} />
         </View>
       ) : null}
       <ItemList role="episode" items={shown} source={source} />
-      {show && loading && !episodes.length ? <View style={{ height: 240 }} /> : null}
+      {show && loading && !episodes.length ? <View style={{ height: m.look.sheetPx(240) }} /> : null}
     </>
   );
 }
@@ -388,8 +389,9 @@ function CollectionItems({ card }: { card: Card }) {
 
 /** A collection whose items do not all play: them as a shelf (else nothing). */
 export function SpokenCollectionShelf({ card }: { card: Card }) {
+  const sheetPx = useSheetLength();
   const { items, playable } = useCollection(card);
-  return playable.length !== items.length && items.length ? <View style={{ paddingHorizontal: 16 }}><Shelf title="">{items.map(item => <MusicTile key={item.id} card={item} size={168} />)}</Shelf></View> : null;
+  return playable.length !== items.length && items.length ? <View style={{ paddingHorizontal: sheetPx(16) }}><Shelf title="">{items.map(item => <MusicTile key={item.id} card={item} size={168} />)}</Shelf></View> : null;
 }
 
 /** About: the summary and the facts table (a show's summary sits above its episodes instead). */
@@ -472,11 +474,11 @@ function ListHead({ title, time }: { title: string; time: string }) {
   if (m.small) return null;
   const head = m.text({ 'font-size': '12px', 'font-weight': '650', 'letter-spacing': '0.08em', 'text-transform': 'uppercase', color: '$ui.inkQuiet' });
   return (
-    <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 16, height: 36, marginBottom: 8 }, m.box({ 'border-bottom': '1px solid $ui.glassEdge' })]}>
-      <Text style={[head, { width: 28, textAlign: 'center' }]}>#</Text>
+    <View style={[{ flexDirection: 'row', alignItems: 'center', gap: m.look.sheetPx(16), paddingHorizontal: m.look.sheetPx(16), height: m.look.sheetPx(36), marginBottom: m.look.sheetPx(8) }, m.box({ 'border-bottom': '1px solid $ui.glassEdge' })]}>
+      <Text style={[head, { width: m.look.sheetPx(28), textAlign: 'center' }]}>#</Text>
       <Text style={[head, { flex: 1 }]}>{title}</Text>
-      <Text style={[head, { width: 76, textAlign: 'right' }]}>{time}</Text>
-      <View style={{ width: 32 }} />
+      <Text style={[head, { width: m.look.sheetPx(76), textAlign: 'right' }]}>{time}</Text>
+      <View style={{ width: m.look.sheetPx(32) }} />
     </View>
   );
 }
@@ -516,17 +518,18 @@ function Row({ number: n, title, subtitle, time, current, playing, dim, label, o
   number: string; title: string; subtitle?: string; time: string; current: boolean; playing: boolean; dim: boolean; label: string;
   onPlay(): void; onMenu: MenuOpen; focusId: string; testID: string; m: ReturnType<typeof useMediaLook>;
 }) {
+  const sheetPx = useSheetLength();
   const tv = musicTV();
   const mouse = useAndroidMouse();
   const touch = !tv && (web ? m.width < 980 : !mouse);
   return (
     <Surface onPress={touch || tv ? onPlay : undefined} onDoubleClick={touch || tv ? undefined : onPlay} onMenu={onMenu} focusId={focusId} testID={testID} selected={current} label={label}
-      style={(lit, focus) => [{ minHeight: tv ? 68 : 52, borderRadius: tv ? 12 : 8, backgroundColor: lit ? m.ui.control : current ? alpha(m.ui.accent, 0.1) : 'transparent', transform: [{ scale: tv && focus ? 1.02 : 1 }] },
-        focus ? (tv ? { borderWidth: 2, borderColor: m.ui.ink } : m.box({ 'box-shadow': `inset 0px 0px 0px 1.5px ${m.ui.ink}` })) : tv ? { borderWidth: 2, borderColor: 'transparent' } : {}, transition('background-color, transform', 120)]}
+      style={(lit, focus) => [{ minHeight: sheetPx(tv ? 68 : 52), borderRadius: sheetPx(tv ? 12 : 8), backgroundColor: lit ? m.ui.control : current ? alpha(m.ui.accent, 0.1) : 'transparent', transform: [{ scale: tv && focus ? 1.02 : 1 }] },
+        focus ? (tv ? { borderWidth: sheetPx(2), borderColor: m.ui.ink } : m.box({ 'box-shadow': `inset 0px 0px 0px 1.5px ${m.ui.ink}` })) : tv ? { borderWidth: sheetPx(2), borderColor: 'transparent' } : {}, transition('background-color, transform', 120)]}
       contentStyle={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: touch ? 12 : 16, paddingHorizontal: touch ? 8 : 16, paddingVertical: 8 }}>
       {lit => (
         <>
-          <View style={{ width: 28, alignItems: 'center' }} pointerEvents="box-none">
+          <View style={{ width: sheetPx(28), alignItems: 'center' }} pointerEvents="box-none">
             {lit && !tv ? (
               <Pressable onPress={onPlay} accessibilityRole="button" accessibilityLabel={playing ? msg('media.player.pause') : `${msg('media.ui.play')} ${title}`} style={NO_RING}>
                 <MediaGlyph name={playing ? 'pause' : 'play'} size={16} color={m.ui.ink} />
@@ -537,10 +540,10 @@ function Row({ number: n, title, subtitle, time, current, playing, dim, label, o
             <Text numberOfLines={1} style={m.text({ 'font-size': tv ? '20px' : '15px', 'font-weight': '550', color: current ? m.ui.accent : '$ui.ink' })}>{title}</Text>
             {subtitle ? <Text numberOfLines={1} style={m.text({ 'font-size': '13px', color: '$ui.inkQuiet' })}>{subtitle}</Text> : null}
           </View>
-          <View pointerEvents="none" style={{ width: 76, alignItems: 'flex-end' }}>
+          <View pointerEvents="none" style={{ width: sheetPx(76), alignItems: 'flex-end' }}>
             <Text style={m.text({ 'font-size': '14px', color: '$ui.inkQuiet', 'font-variant-numeric': 'tabular-nums' })}>{time}</Text>
           </View>
-          {tv ? null : <View style={{ width: 32 }} />}
+          {tv ? null : <View style={{ width: sheetPx(32) }} />}
         </>
       )}
     </Surface>
@@ -562,28 +565,28 @@ function EpisodeRow({ episode, current, playing, state, onPlay }: { episode: Car
   return (
     <Surface onPress={touch || tv ? onPlay : undefined} onDoubleClick={touch || tv ? undefined : onPlay} onMenu={openMenu} focusId={episode.id} testID={`spoken-episode-${episode.id}`} selected={current}
       label={[episode.name, dayLabel(episode), state, episode.durationSeconds ? durationLabel(episode.durationSeconds) : ''].filter(Boolean).join(', ')}
-      style={(lit, focus) => [{ borderRadius: tv ? 12 : 10, backgroundColor: lit ? m.ui.control : current ? alpha(m.ui.accent, 0.1) : 'transparent', transform: [{ scale: tv && focus ? 1.015 : 1 }] },
-        focus ? (tv ? { borderWidth: 2, borderColor: m.ui.ink } : m.box({ 'box-shadow': `inset 0px 0px 0px 1.5px ${m.ui.ink}` })) : tv ? { borderWidth: 2, borderColor: 'transparent' } : {},
+      style={(lit, focus) => [{ borderRadius: m.look.sheetPx(tv ? 12 : 10), backgroundColor: lit ? m.ui.control : current ? alpha(m.ui.accent, 0.1) : 'transparent', transform: [{ scale: tv && focus ? 1.015 : 1 }] },
+        focus ? (tv ? { borderWidth: m.look.sheetPx(2), borderColor: m.ui.ink } : m.box({ 'box-shadow': `inset 0px 0px 0px 1.5px ${m.ui.ink}` })) : tv ? { borderWidth: m.look.sheetPx(2), borderColor: 'transparent' } : {},
         m.box({ 'border-bottom': '1px solid $ui.glassEdge' }), transition('background-color, transform', 120)]}
       contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: m.small ? 12 : 18, paddingHorizontal: m.small ? 8 : 16, paddingVertical: tv ? 16 : 14 }}>
       {lit => (
         <>
-          {m.small ? null : <View pointerEvents="none"><Cover uri={episode.poster} fit={episode.posterFit} shape="square" size={tv ? 96 : 80} title={episode.name} accent={episode.accent} lift={0.3} /></View>}
-          <View pointerEvents="none" style={{ flex: 1, minWidth: 0, gap: 4, opacity: episode.played && !current ? 0.66 : 1 }}>
+          {m.small ? null : <View pointerEvents="none"><Cover uri={episode.poster} fit={episode.posterFit} shape="square" size={m.look.sheetPx(tv ? 96 : 80)} title={episode.name} accent={episode.accent} lift={0.3} /></View>}
+          <View pointerEvents="none" style={{ flex: 1, minWidth: 0, gap: m.look.sheetPx(4), opacity: episode.played && !current ? 0.66 : 1 }}>
             <Text numberOfLines={1} style={m.text({ 'font-size': '12px', 'font-weight': '650', 'letter-spacing': '0.04em', color: '$ui.inkQuiet' })}>
               {joinMeta([dayLabel(episode), !episode.played && !underway(episode) ? msg('listening.new') : ''])}
             </Text>
             <Text numberOfLines={2} style={m.text({ 'font-size': tv ? '21px' : '16px', 'font-weight': '700', color: current ? m.ui.accent : '$ui.ink' })}>{episode.name}</Text>
             {episode.summary ? <Text numberOfLines={2} style={m.text({ 'font-size': '13px', 'line-height': '1.45', color: lit ? '$ui.inkSecondary' : '$ui.inkQuiet' })}>{episode.summary}</Text> : null}
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4 }}>
-              {fraction > 0 ? <View style={{ width: 96 }}><Progress fraction={fraction} height={4} /></View> : null}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: m.look.sheetPx(10), marginTop: m.look.sheetPx(4) }}>
+              {fraction > 0 ? <View style={{ width: m.look.sheetPx(96) }}><Progress fraction={fraction} height={4} /></View> : null}
               <Text style={m.text({ 'font-size': '12px', 'font-weight': episode.played ? '700' : '450', color: '$ui.inkQuiet', 'font-variant-numeric': 'tabular-nums' })}>
                 {joinMeta([state || '', !state && episode.durationSeconds ? durationLabel(episode.durationSeconds) : ''])}
               </Text>
             </View>
           </View>
           {tv ? <View pointerEvents="none">{playing ? <Meter /> : null}</View> : (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }} pointerEvents="box-none">
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: m.look.sheetPx(6) }} pointerEvents="box-none">
               {m.small || !favoritesAllowed ? null : <View style={{ opacity: lit || app.liked(episode.id) ? 1 : 0 }} pointerEvents={lit || app.liked(episode.id) ? 'box-none' : 'none'}><Heart card={episode} size={34} iconSize={18} /></View>}
               <View ref={more} style={{ opacity: lit || touch ? 1 : 0 }} pointerEvents={lit || touch ? 'box-none' : 'none'}>
                 <IconButton symbol="more" label={msg('cardMenu.actionsFor', { title: episode.name })} size={34} iconSize={18} testID={`spoken-episode-more-${episode.id}`}

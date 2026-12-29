@@ -85,7 +85,7 @@ test('fresh presses replace stale repeats and retain all twenty paced steps in o
 test('releasing held Right discards the repeat blocked on listings and keeps outline, details and accessibility aligned', async () => {
   const programme = (id: string, name: string, at: number, startLabel: string): GuideProgramme => ({
     id, name, at, span: 30, startLabel, endLabel: '', summary: '', airing: false, ended: false, startsInLabel: '',
-    leftId: '', rightId: '', upId: '', downId: '', progress: 0, remainingLabel: '', durationLabel: '',
+    progress: 0, remainingLabel: '', durationLabel: '',
     startsLabel: '', episode: '', rating: '', genre: '', tone: -1, art: '', replay: '',
   });
   const first = programme('first', 'First programme', 0, '7:00 PM');
@@ -95,7 +95,7 @@ test('releasing held Right discards the repeat blocked on listings and keeps out
   const channel: GuideChannel = {
     id: 'channel', number: '5', name: 'Five', favorite: false, logo: '', group: '',
     listed: true, listingsLoaded: true, guideIds: [], now: '', next: '', nowId: first.id,
-    nowProgress: 0, nowRemaining: '', nextLabel: '', nowArt: '', nowEpisode: '', nowGenre: '',
+    nowProgress: 0, nowRemaining: '', nextLabel: '', nowArt: '', nowEpisode: '', nowEnds: '', nowGenre: '',
     programmes: [first, next, tomorrow], archiveDays: 0, nowStartOver: false,
   };
   let ranges = [{ from: 0, to: 60 }, { from: 1440, to: 1470 }];

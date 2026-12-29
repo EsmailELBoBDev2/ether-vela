@@ -93,11 +93,25 @@ test('Home previews can be turned off, dwell, fade inside the poster, expand the
   const beforeFrame = await geometry();
   expect(beforeFrame.width).toBe(baseline.width);
   expect(beforeFrame.opacity).toBe(0);
-  await page.evaluate(() => { delete document.documentElement.dataset.holdPreviewFrames; });
-  await expect.poll(async () => {
-    const { width, opacity, muted } = await geometry();
-    return width === baseline.width && opacity > 0.02 && opacity < 0.98 && muted;
-  }, { timeout: 45_000, interval: 40 }).toBe(true);
+  // The fade lasts a few hundred milliseconds: the page itself watches every frame, so a busy
+  // machine cannot miss it between two polls.
+  await target.evaluate((button, width) => {
+    const card = button.parentElement!;
+    const watch = () => {
+      const video = card.querySelector('video');
+      let opacity = video ? 1 : 0;
+      for (let element = video?.parentElement; element && element !== card; element = element.parentElement) {
+        opacity *= Number(getComputedStyle(element).opacity);
+      }
+      if (video?.muted && card.offsetWidth === width && opacity > 0.02 && opacity < 0.98) {
+        document.documentElement.dataset.previewFaded = 'true';
+      } else requestAnimationFrame(watch);
+    };
+    watch();
+    delete document.documentElement.dataset.holdPreviewFrames;
+  }, baseline.width);
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.previewFaded === 'true'),
+    { timeout: 45_000 }).toBe(true);
   expect(requests[0]! - start >= 790).toBe(true);
 
   await expect.poll(async () => {

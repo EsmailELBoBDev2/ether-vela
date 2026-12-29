@@ -1,3 +1,4 @@
+import { useSheetLength } from '../../sheet-styles';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Modal, Platform, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { Image } from 'expo-image';
@@ -160,7 +161,7 @@ function PhotoButton({ id, icon, label, onPress, visible = true, disabled = fals
     return focusTarget(id)(target);
   }, [id, label]);
   const lit = state.focus || state.hover;
-  const size = m.tv ? 50 : 44;
+  const size = m.look.sheetPx(m.tv ? 50 : 44);
   return (
     <FocusPressable ref={connect} {...handlers} nativeID={id} testID={id} accessibilityRole="button" accessibilityLabel={label}
       accessibilityState={{ selected: active, disabled }} disabled={disabled} onPress={onPress}
@@ -168,10 +169,10 @@ function PhotoButton({ id, icon, label, onPress, visible = true, disabled = fals
       onBlur={() => { handlers.onBlur(); report?.(id, false); }}
       style={[NO_RING, {
         width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center',
-        backgroundColor: lit ? m.ui.controlHover : m.ui.page, borderWidth: state.focus ? 2 : 1,
+        backgroundColor: lit ? m.ui.controlHover : m.ui.page, borderWidth: m.look.sheetPx(state.focus ? 2 : 1),
         borderColor: state.focus ? m.ui.ink : m.ui.glassEdge, opacity: visible || state.focus ? 1 : 0,
       }, control.box]}>
-      <MediaGlyph name={icon} size={m.tv ? 23 : 20} color={active ? m.ui.accent : m.ui.ink} />
+      <MediaGlyph name={icon} size={m.look.sheetPx(m.tv ? 23 : 20)} color={active ? m.ui.accent : m.ui.ink} />
     </FocusPressable>
   );
 }
@@ -179,12 +180,13 @@ function PhotoButton({ id, icon, label, onPress, visible = true, disabled = fals
 function PhotoDisplayControls({ navigation, back, reveal, titleBar }: {
   navigation: PhotoNavigation; back?: () => void; reveal?: () => void; titleBar?: boolean;
 }) {
+  const sheetPx = useSheetLength();
   const { info, fullscreen, setFullscreen, setInfo } = navigation;
   const transport = usePart('photoViewer.transport');
   const reportChrome = useContext(TitleChromeLayout);
   const bar = useRef<ComponentRef<typeof View>>(null);
   return (
-    <View ref={bar} testID="gallery-photo-controls" style={[{ flexDirection: 'row', alignItems: 'center', gap: 8 }, transport.box]}
+    <View ref={bar} testID="gallery-photo-controls" style={[{ flexDirection: 'row', alignItems: 'center', gap: sheetPx(8) }, transport.box]}
       onLayout={titleBar && reportChrome ? () => bar.current?.measureInWindow((_x, y, _width, height) => {
         if (height > 0 && y >= 0) reportChrome('gallery-photo-controls', y + height);
       }) : undefined}>
@@ -209,7 +211,7 @@ function PhotoArrows({ navigation, pointerInside, reveal, embedded }: {
         if (height > 0 && y >= 0) reportChrome('gallery-photo-edges', y + height);
       }) : undefined}
       style={{
-      position: 'absolute', left: 10, right: 10, top: '50%', transform: [{ translateY: m.tv ? -25 : -22 }],
+      position: 'absolute', left: m.look.sheetPx(10), right: m.look.sheetPx(10), top: '50%', transform: [{ translateY: m.look.sheetPx(m.tv ? -25 : -22) }],
       flexDirection: 'row', justifyContent: 'space-between',
     }}>
       <View pointerEvents="box-none">
@@ -283,12 +285,12 @@ function PhotoInfo({ card, style }: { card: Card; style?: ViewStyle }) {
   const withFacts = card.media ? { ...card, media: { ...card.media, facts: entries } } : card;
   return (
     <ScrollView testID="gallery-photo-info-panel" style={[
-      { position: 'absolute', top: 12, right: 12, width: Math.min(320, m.width - (m.small ? 64 : 100)), maxWidth: '92%', maxHeight: '86%',
-        borderRadius: 12, backgroundColor: m.ui.page, borderColor: m.ui.glassEdge, borderWidth: 1 }, style,
-    ]} contentContainerStyle={{ padding: m.tv ? 22 : 16, gap: 8 }}>
+      { position: 'absolute', top: m.look.sheetPx(12), right: m.look.sheetPx(12), width: Math.min(320, m.width - (m.small ? 64 : 100)), maxWidth: '92%', maxHeight: '86%',
+        borderRadius: m.look.sheetPx(12), backgroundColor: m.ui.page, borderColor: m.ui.glassEdge, borderWidth: m.look.sheetPx(1) }, style,
+    ]} contentContainerStyle={{ padding: m.look.sheetPx(m.tv ? 22 : 16), gap: m.look.sheetPx(8) }}>
       <Text accessibilityRole="header" style={m.text({ 'font-size': m.tv ? '24px' : '20px', 'font-weight': '650', color: '$ui.ink' })}>{card.name}</Text>
       {date ? <Facts items={[date]} /> : null}
-      <FactList card={withFacts} style={{ marginTop: 4, marginBottom: 0, ...facts.box }} />
+      <FactList card={withFacts} style={{ marginTop: m.look.sheetPx(4), marginBottom: 0, ...facts.box }} />
     </ScrollView>
   );
 }

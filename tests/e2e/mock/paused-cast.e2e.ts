@@ -128,7 +128,8 @@ for (const layout of [
               bubble.style.pointerEvents = pointerEvents;
             }
           }, { fraction, track });
-          const settled = { atTarget: true, inViewport: true, onTop: true, belowCast: true, hasBacking: true };
+          // On a TV the preview and the paused row share one band: the row gives way.
+          const settled = { atTarget: true, inViewport: true, onTop: true, belowCast: layout.name !== 'ten-foot', hasBacking: layout.name !== 'ten-foot' };
           await expect.poll(probe, { timeout: 45_000 }).toEqual(settled);
           await app.screenshot(`scrub-${layout.name}-${fraction}`);
           // WebKit can re-run the layout pass while the screenshot is taken: read the settled state again.
@@ -139,7 +140,7 @@ for (const layout of [
         await page.mouse.up();
       }
       expect(results).toEqual(Array.from({ length: 3 }, () => ({
-        atTarget: true, inViewport: true, onTop: true, belowCast: true, hasBacking: true,
+        atTarget: true, inViewport: true, onTop: true, belowCast: layout.name !== 'ten-foot', hasBacking: layout.name !== 'ten-foot',
       })));
     } finally {
       await app.open('/vela/');

@@ -10,7 +10,7 @@ import { heroResumeDetail } from './restart-action';
 import { ScreenActive } from './screen-active';
 import { EpisodeNavigation } from './episode-navigation';
 import { inheritText as inheritFrom } from './text-inheritance';
-import { declaredPageTop, PageHeaderBottom, pageViewport, usePageTopForRows } from './page-header';
+import { PageHeaderBottom, pageViewport, usePageTopForRows } from './page-header';
 import { Image } from 'expo-image';
 import { BackdropImage } from './widgets/common/backdrop-image';
 import { use, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -124,6 +124,7 @@ export function TextNode({ node, ctx }: { node: Extract<RNode, { kind: 'text' }>
   const fittedKind = menuHeading ? 'menuHeading' : ctx.networkWordmark && node.titleText === 'card' ? 'wordmark' : node.titleText;
   if (!fittedKind || avatar || actionLabel || (multilineLabel && !menuHeading) || spans?.length) return placed;
   return <FittedTitle kind={fittedKind} value={value} type={{ ...drawn.style, fontSize: text.fontSize }} frame={placed} fontRevision={host.fontRevision}
+    maxLines={node.testId === 'detail-heading' ? drawn.numberOfLines : undefined}
     height={ctx.hero && env.route === 'home' && env.small ? Math.max(60, host.viewport.height * 0.2) : undefined}
     wrap={content => <Frame style={[style as ViewStyle, parentDirection === 'column'
       ? { alignSelf: 'stretch', minWidth: 0, flexShrink: 1 } : { flexGrow: 1, flexShrink: 1, minWidth: 0 }]}>
@@ -211,7 +212,7 @@ export function ImageNode({ node, ctx, artwork: availability, renderNode: SkinNo
   const fit = node.artworkFitBinding && !ctx.screen ? VOCABULARY[node.artworkFitBinding]?.(ctx, host.env) : '';
   const contain = fit === 'contain';
   const defaultFit = fx.contentFit ?? (node.artworkFitBinding && !ctx.screen ? 'cover' : 'fill');
-  const { frame, contentFit } = artworkPresentation(contain || fit === 'cover' ? fit : undefined, defaultFit);
+  const { frame, inset, contentFit } = artworkPresentation(contain || fit === 'cover' ? fit : undefined, defaultFit);
   const Tile = host.tileArtwork?.View;
   if (!failed && Tile && host.env.route === 'home' && ctx.row && ctx.card && hidden && !node.fallback
     && !fx.imageBlur && (src === ctx.card.poster || src === ctx.card.backdrop)
@@ -228,12 +229,24 @@ export function ImageNode({ node, ctx, artwork: availability, renderNode: SkinNo
     </Frame>;
   }
   const Picture = node.detailBackdrop && !contain ? BackdropImage : Image;
+  // Windowed posters can leave and reenter the tree during a scroll. Use the
+  // browser's decoded image cache without remounting a crossfade for each tile.
+  const browserPoster = web && !host.env.small && !host.env.landscapePhone
+    && !failed && !probe && !fx.imageBlur && !node.detailBackdrop && !ctx.screen && ctx.card
+    && (host.env.route === 'home' || host.env.route === 'library' || host.env.route === 'search')
+    && (src === ctx.card.poster || src === ctx.card.backdrop)
+    && typeof source === 'object' && !source.headers ? source.uri : undefined;
   // The box carries the node's style and motion; the image fills it.
   const image = (
     <Frame style={style as ViewStyle} pointerEvents="none" accessible={!replacement && !hidden} accessibilityLabel={replacement || hidden ? undefined : alt} accessibilityRole={!replacement && !hidden ? 'image' : undefined}
       accessibilityElementsHidden={hidden && !replacement || undefined} importantForAccessibility={hidden && !replacement ? 'no-hide-descendants' : undefined}
       {...(web && hidden && !replacement ? { 'aria-hidden': true } : {})}>
-      {replacement ? <SkinNode node={replacement} ctx={replacementContext} /> : !failed ? (
+      {replacement ? <SkinNode node={replacement} ctx={replacementContext} /> : browserPoster ? (
+        <img src={browserPoster} alt={hidden ? '' : alt} aria-hidden={Boolean(hidden) || undefined} draggable={false} decoding="async"
+          onError={() => fail(browserPoster)}
+          style={{ ...frame, width: inset ? `calc(100% - ${inset * 2}px)` : '100%',
+            height: inset ? `calc(100% - ${inset * 2}px)` : '100%', objectFit: contentFit }} />
+      ) : !failed ? (
         <Picture
           key={Picture === BackdropImage ? src : undefined}
           source={source}
@@ -338,7 +351,7 @@ export function Slot({ node, ctx }: { node: Extract<RNode, { kind: 'slot' }>; ct
     (total, value) => total + (typeof value === 'number' ? value : 0), 0);
   const pageTop = header?.height
     ? Math.max(0, Math.max(header.overlayBottom, overlap) - slotTop)
-    : declaredPageTop(host);
+    : null;
   return (
     <Inherited.Provider value={text}>
       {/* Extend Home under an in-flow bar while keeping adjacent rails and the bar itself in place. */}

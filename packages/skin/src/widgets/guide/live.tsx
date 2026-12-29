@@ -14,19 +14,22 @@ import {
   type ReactNode,
 } from 'react';
 import { AccessibilityInfo, AppState, Platform } from 'react-native';
-import type { LiveController, LiveView, Surface } from './controller';
-import type { NativeGuideProps } from './native-grid';
+import { sameGuideChrome, type LiveController, type LiveView, type Surface } from './controller';
+import type { NativeGuideSurface } from './native-grid';
 import type { GuideRowDrawingProps } from './drawing';
 
 interface LiveContextValue {
   controller: LiveController;
   /** Draws a session's picture; absent until the app has a player view, and then the tile stays off. */
   Player?: ComponentType<VelaPlayerViewProps>;
+  /** The ambient player presents its first decoded buffer without waiting for a JS snapshot. */
+  nativeFirstPicture?: boolean;
   GuideRow?: ComponentType<GuideRowDrawingProps>;
-  GuideSurface?: ComponentType<NativeGuideProps>;
+  GuideSurface?: NativeGuideSurface;
 }
 
 const LiveContext = createContext<LiveContextValue | null>(null);
+const LivePendingContext = createContext(false);
 
 /** Save-Data, where the platform reports it (the web's Network Information API). */
 function saveData(): boolean {
@@ -38,15 +41,18 @@ function saveData(): boolean {
 interface ProviderProps {
   /** The signed-in server's controller; null while signed out or where the server has no live TV. */
   controller: LiveController | null;
+  /** The controller may still come: whoever would start a channel without it waits. */
+  pending?: boolean;
   Player?: ComponentType<VelaPlayerViewProps>;
+  nativeFirstPicture?: boolean;
   GuideRow?: ComponentType<GuideRowDrawingProps>;
-  GuideSurface?: ComponentType<NativeGuideProps>;
+  GuideSurface?: NativeGuideSurface;
   children: ReactNode;
 }
 
 /** Wraps the app (always, so the tree never remounts when a controller arrives). It follows the
  * foreground, reduced motion and Save-Data for the controller it is given. */
-export function LiveProvider({ controller, Player, GuideRow, GuideSurface, children }: ProviderProps) {
+export function LiveProvider({ controller, pending = false, Player, nativeFirstPicture, GuideRow, GuideSurface, children }: ProviderProps) {
   useEffect(() => {
     controller?.setCanPreview(Player !== undefined);
   }, [controller, Player]);
@@ -74,8 +80,16 @@ export function LiveProvider({ controller, Player, GuideRow, GuideSurface, child
     return () => sub.remove();
   }, [controller]);
 
-  const value = useMemo(() => (controller ? { controller, Player, GuideRow, GuideSurface } : null), [controller, Player, GuideRow, GuideSurface]);
-  return <LiveContext.Provider value={value}>{children}</LiveContext.Provider>;
+  const value = useMemo(() => (controller ? { controller, Player, nativeFirstPicture, GuideRow, GuideSurface } : null),
+    [controller, Player, nativeFirstPicture, GuideRow, GuideSurface]);
+  return <LivePendingContext.Provider value={pending && !controller}>
+    <LiveContext.Provider value={value}>{children}</LiveContext.Provider>
+  </LivePendingContext.Provider>;
+}
+
+/** Whether this session's live controller is still being made. */
+export function useLivePending(): boolean {
+  return useContext(LivePendingContext);
 }
 
 /** The app's live controller and player, or null where the server has no live TV. */
@@ -97,35 +111,43 @@ const IDLE: LiveView = {
 const none = () => () => {};
 
 /** The live view, re-rendering on every change; idle where there is no controller. */
-export function useLiveView(active = true): LiveView {
+export function useLiveView(active = true, chromeOnly = false): LiveView {
   const live = useContext(LiveContext);
   const controller = live?.controller;
   const retained = useRef({ controller, view: controller?.view() ?? IDLE });
   // Never keep another connection's data, even while the screen is covered.
   if (retained.current.controller !== controller) retained.current = { controller, view: controller?.view() ?? IDLE };
   const read = useCallback(() => {
-    if (active) retained.current.view = controller?.view() ?? IDLE;
+    if (active) {
+      const next = controller?.view() ?? IDLE;
+      if (!chromeOnly || controller?.guideView.filter === 'listed' || !sameGuideChrome(retained.current.view, next, true)) {
+        retained.current.view = next;
+      }
+    }
     return retained.current.view;
-  }, [active, controller]);
+  }, [active, chromeOnly, controller]);
   return useSyncExternalStore(active ? controller?.subscribe ?? none : none, read, read);
 }
 
 /** Skin bindings read the monitor's visible state and the guide, without subscribing to playback plans. */
-export function useLiveBindings(): LiveEnv['live'] {
+export function useLiveBindings(active = true): LiveEnv['live'] {
   const controller = useLiveContext()?.controller;
+  const retained = useRef<{ controller: typeof controller; value: LiveEnv['live'] }>({ controller, value: undefined });
+  if (retained.current.controller !== controller) retained.current = { controller, value: undefined };
   const read = useMemo(() => {
-    let previous: LiveEnv['live'];
     return () => {
       if (!controller) return undefined;
+      const previous = retained.current.value;
+      if (!active) return previous;
       const { load, guide, tunedId, zapping, clock, tile: { state, muted } } = controller.view();
       if (!previous || load !== previous.load || guide !== previous.guide || tunedId !== previous.tunedId
         || zapping !== previous.zapping || clock !== previous.clock || state !== previous.tile.state || muted !== previous.tile.muted) {
-        previous = { load, guide, tunedId, zapping, clock, tile: { state, muted } };
+        retained.current.value = { load, guide, tunedId, zapping, clock, tile: { state, muted } };
       }
-      return previous;
+      return retained.current.value;
     };
-  }, [controller]);
-  return useSyncExternalStore(controller?.subscribe ?? none, read, read);
+  }, [controller, active]);
+  return useSyncExternalStore(active ? controller?.subscribe ?? none : none, read, read);
 }
 
 /** Guide cache/clock changes cannot cause native player prop commits. */

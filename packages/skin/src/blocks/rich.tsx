@@ -202,7 +202,7 @@ function BarBlock({ props, ctx, press }: { props: Props; ctx: Ctx; press?(p: Scr
     for (const p of barPresses(which, queueFlag, soundFlag, state)) press?.({ action: p.action, arg: p.flag, args: {}, control: `bar-${which}` });
   };
   return (
-    <View style={[{ height: NOW_PLAYING_BAR_HEIGHT, backgroundColor: m.ui.raised }, root.box]} testID="listen-bar">
+    <View style={[{ height: m.look.sheetPx(NOW_PLAYING_BAR_HEIGHT), backgroundColor: m.ui.raised }, root.box]} testID="listen-bar">
       <NowPlayingBar queueOpen={queueOpen} onQueue={() => send('queue')} soundOpen={soundOpen} onSound={props.bool('sound') ? () => send('sound') : undefined} panel={panel} onPanel={setPanel} />
       <BarPanelView panel={panel} onClose={() => setPanel('')} />
     </View>
@@ -321,10 +321,11 @@ function NowPlayingBlock({ props, press, background }: { props: Props; press?(p:
 }
 
 function PlayerRichBlock({ props, press }: { props: Props; press?(p: ScreenPress): void }) {
+  const m = useMediaLook();
   const flag = props.text('openFlag');
   const open = () => (flag && press ? press({ action: 'open', arg: flag, args: {}, control: 'mini-player-open' }) : openNowPlaying());
   return (
-    <View style={{ height: MINI_PLAYER_HEIGHT + 4 }} pointerEvents="box-none" testID="listen-player">
+    <View style={{ height: m.look.sheetPx(MINI_PLAYER_HEIGHT + 4) }} pointerEvents="box-none" testID="listen-player">
       <MiniPlayer onOpen={open} bottom={0} />
     </View>
   );

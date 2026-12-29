@@ -845,7 +845,9 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     skipMemory.current.ranges.add(skipChoice.key);
     seek(skipChoice.action.toSeconds, false, false);
   });
-  const skip = skipChoice?.mode === 'button' ? skipChoice.action : null;
+  // On TV the scrub preview, Skip and paused accessories share a single band.
+  const scrubPreviewUp = idle.visible && !failed && !opened && previewClearance > 0;
+  const skip = skipChoice?.mode === 'button' && !(look.tenFoot && scrubPreviewUp) ? skipChoice.action : null;
   // A plugin's bottom band stands between the bar and the bottom inset; else the inset is under it.
   const barInset = surfaces.lift ? 0 : watchFrames(viewport).chrome.bottom;
   const barPadding = bottomBarPadding(look, barInset);
@@ -974,7 +976,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     rowHeight: pausedRowHeight,
     activeTab: pausedActiveTab,
   } = pausedAccessoryBounds(
-    look, controlsTop - scrubClearance, frame.top, headerAnchor, !!skip, resolvedPausedTab,
+    look, controlsTop - scrubClearance, frame.top, headerAnchor, !!skip, look.tenFoot && (skip || scrubPreviewUp) ? null : resolvedPausedTab,
   );
   const activeCardCount = pausedActiveTab === 'chapters'
     ? view.chapters.length
@@ -1153,6 +1155,17 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     toggleFullscreen, openInfo, openRowInfo, recoverRowInfo, restoreRowInfo,
     onNextIntent: idle.stir,
     stepFrom: recentStep, seek, seekBy, toggle, closeMenu, popMenu,
+    nativeActivity: () => idle.stir(),
+    nativeSeek: (seconds: number) => {
+      state.nativeSeekIntent?.(seconds);
+      if (state.nextEpisode) {
+        clearTimeout(seekTimer.current);
+        setSettlingSeek(true);
+        seekTimer.current = setTimeout(() => setSettlingSeek(false), STEP_MEMORY_MS);
+      }
+      lastStep.current = { seconds, at: Date.now(), source: seekSource };
+      upNext.activity();
+    },
     timelineFocus: (focused: boolean) => { if (focused) setStageKept(false); },
     onTimelineNode: (tag: number | undefined) => setTimelineNode(previous => (previous === tag ? previous : tag)),
     onPausedRowNode: (tag: number | undefined) => setPausedRowNode(previous => (previous === tag ? previous : tag)),
@@ -1283,9 +1296,12 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
           but a control's focus bubbles to its bar (and counts only while the chrome stands). */}
       <View style={styles.top} pointerEvents="box-none" onFocus={tv ? idle.stir : undefined}
         onLayout={event => setTopBarHeight(event.nativeEvent.layout.height)}>
-        <TopBar menuOpen={!!opened} facts={view.facts} closeButton={closeButton} openInfo={failed ? undefined : steady.openInfo} look={look}
-          title={pauseHeading?.name || state.title} logo={pauseHeading?.logo}
-          episode={(pausedActiveTab !== 'info' || !pausedEpisodeFits) && pauseHeading?.showName ? pauseHeading.episode : undefined}
+        <TopBar Layer={state.NativeControlsLayer} Button={state.NativeControlsButton}
+          armed={state.routeFocused !== false && !blocked && !opened && !info}
+          menuOpen={!!opened} facts={view.facts} closeButton={closeButton} openInfo={failed ? undefined : steady.openInfo} look={look}
+          channel={live.heading?.channel}
+          title={pauseHeading?.name || live.heading?.programme || state.title} logo={pauseHeading?.logo}
+          episode={(pausedActiveTab !== 'info' || !pausedEpisodeFits) && pauseHeading?.showName ? pauseHeading.episode : live.heading?.details}
           visible={idle.visible || !!failed} onClose={state.close}
           bleed={bleeds.top} fadeTrim={Math.max(0, topBarHeight - topBoundary)} />
       </View>
@@ -1293,10 +1309,12 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
       <PlayerToasts active={state.routeFocused !== false} keysBlocked={opened !== null} look={look} top={chromeUp ? headerAnchor : look.small ? 18 : look.size(30)} playingChannelId={live.live ? live.channelId : ''}
         right={info && !failed && !look.small ? look.gutter + look.size(300) + look.size(14) : undefined}
         onBounds={steady.measureToasts} />
-      <View style={[styles.bottom, { bottom: surfaces.lift }, opened === 'quality' && (state.plan?.versions?.length ?? 0) > 1 && styles.menuAboveStatus,
+      {/* The same layer for every menu: Android drops the open dialog when this row's layer changes under it,
+          so Quality opened from More stayed invisible. */}
+      <View style={[styles.bottom, { bottom: surfaces.lift }, opened !== null && styles.menuAboveStatus,
         transportLayer]}
         pointerEvents="box-none" onFocus={tv ? idle.stir : undefined} >
-        <BottomBar rowOrigin={rowOrigin} rowControls={rowControls} closeButton={closeButton} rowInfoAvailable={rowInfoAvailable}
+        <BottomBar infoOpen={info} onInputActivity={steady.nativeActivity} noteNativeSeek={steady.nativeSeek} rowOrigin={rowOrigin} rowControls={rowControls} closeButton={closeButton} rowInfoAvailable={rowInfoAvailable}
           openRowInfo={steady.openRowInfo} recoverRowInfo={steady.recoverRowInfo} openInfo={steady.openInfo}
           look={look}
           state={controlsState}

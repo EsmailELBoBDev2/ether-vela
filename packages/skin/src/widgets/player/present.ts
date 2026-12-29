@@ -5,7 +5,7 @@
 import { hasResumePosition, type PlaybackState, type PlaybackTarget, languageLabel, localeContext, msg, number, playingRelease } from '@vela/core';
 import { QUALITY_HEADROOM, videoInfo, type VideoInfo } from '../../../../../modules/vela-player/web/engine/video-info';
 import type { Command, PlaybackPlan, PlaybackSound, Snapshot } from '@vela/player-api';
-import { activeAutomaticVersion, isAutomaticVersion, selectedVersion, sizeChip, sourceVersionLabel } from '../versions';
+import { activeAutomaticVersion, isAutomaticVersion, selectedVersion, versionReplaced, sizeChip, sourceVersionLabel } from '../versions';
 import { barFacts, belongs, resolutionClass, type BarFacts } from './bar-facts';
 import { formatLines, type FormatLines } from './format';
 import { performanceReadings, rate } from './performance';
@@ -584,11 +584,17 @@ function qualityExplanation(plan: PlaybackPlan | null, path: Path | undefined, s
   const original = path.originalVideo ?? siblings(plan, path).find(candidate => candidate.originalVideo)?.originalVideo;
   const originalSize = original?.width && original.height
     ? resolutionClass({ width: original.width, height: original.height }) : '';
-  const requested = version?.resolution || labelResolution(version?.label ?? '') || labelResolution(release?.label ?? '') || originalSize;
+  const chosen = version?.resolution || labelResolution(version?.label ?? '') || labelResolution(release?.label ?? '') || originalSize;
   const delivered = resolutionClass(video);
-  if (sourceHeight(delivered) >= sourceHeight(requested) || widthIs(video.width, requested)) return { text: '' };
+  if (sourceHeight(delivered) >= sourceHeight(chosen) || widthIs(video.width, chosen)) return { text: '' };
+  // Another release can stand in for the chosen one: a conversion is then made from that release.
+  const standIn = version && release && versionReplaced(version, release.versionId)
+    ? selectedVersion(plan.versions, release.versionId)?.resolution || labelResolution(release.label) : '';
+  if (path.kind === 'direct' || (standIn && (sourceHeight(delivered) >= sourceHeight(standIn) || widthIs(video.width, standIn)))) {
+    return { text: msg('player.quality.playingLowerSource', { resolution: delivered, requested: chosen }) };
+  }
+  const requested = standIn || chosen;
   const sizes = { resolution: delivered, requested };
-  if (path.kind === 'direct') return { text: msg('player.quality.playingLowerSource', sizes) };
   const limit = plan.qualityLimitations?.find(candidate => candidate.height === sourceHeight(requested));
   const decision = path.decisionReason?.trim();
   const playingBecause = (reason: string) => msg('player.quality.playingBecause', { resolution: delivered, reason });

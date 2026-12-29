@@ -1,7 +1,7 @@
 // What the player says when a session command fails. The server's own words ("stale generation",
 // "not available") and error codes never reach the screen: a command the viewer asked for gets
 // viewer copy, and one the engine sent on its own (an automatic quality or recovery switch, a
-// fallback it prepares) fails silently, because the engine plans again from the next plan.
+// fallback it prepares) stays out of viewer action errors. Playback recovery handles its own refusals.
 import type * as V from '../wire';
 import { VelaError } from '../adapter/errors';
 import { catchUpErrorMessage } from '../live/timeshift';

@@ -88,7 +88,7 @@ export function ImportCover({ size }: { size: number }) {
   return (
     <View style={[{ width: size, height: size, borderRadius: size > 100 ? 8 : 4, alignItems: 'center', justifyContent: 'center' },
       m.box({ 'background-image': `linear-gradient(135deg, #1b5e4b 0%, ${m.ui.accent} 58%, #1d283a 100%)`, ...(size > 100 ? { 'box-shadow': '0px 22px 48px -16px rgba(0,0,0,0.7)' } : {}) })]}>
-      <Glyph symbol="playlist-add" size={size * 0.4} color="#ffffff" />
+      <Glyph inPoints symbol="playlist-add" size={size * 0.4} color="#ffffff" />
     </View>
   );
 }

@@ -2,15 +2,15 @@ import type { Env } from './vocabulary';
 
 /** Detail-like routes always begin at their top; ordinary routes retain their own scroll policy. */
 export function opensAtTop(route: string): boolean {
-  return route === 'title' || route === 'screen';
+  return route === 'title' || route === 'person' || route === 'screen';
 }
 
 /** Whether a route opening puts focus on its first action (route-focus.ts): always on a TV, and in
- * a browser for a detail page (a keyboard reaches its Resume at once). Native touch leaves focus to
+ * a browser for a page with an action at its top (a keyboard reaches its Resume at once). Native touch leaves focus to
  * the viewer: a phone given focus drew the focus ring on a game page's Watch chip and its row
  * scrolled to that chip, past the first. */
 export function opensWithFocus(route: string, tv: boolean, os: string): boolean {
-  return tv || (os === 'web' && opensAtTop(route));
+  return tv || (os === 'web' && (route === 'title' || route === 'screen'));
 }
 
 /** Keep native focus from pulling an opening detail page down during its entrance/focus settle. */

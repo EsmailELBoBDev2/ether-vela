@@ -495,6 +495,9 @@ public final class VelaPlayerModule: Module {
             Prop("sound") { (view: VelaPlayerView, sound: [String: Any]?) in
                 view.setSound(sound)
             }
+            Prop("recoveryRefusal") { (view: VelaPlayerView, refusal: [String: Any]?) in
+                view.setRecoveryRefusal(refusal)
+            }
             Prop("command") { (view: VelaPlayerView, command: [String: Any]?) in
                 view.setCommand(command)
             }

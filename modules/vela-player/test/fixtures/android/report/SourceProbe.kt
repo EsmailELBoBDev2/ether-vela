@@ -1,8 +1,8 @@
 package app.ether.vela.player
 
-private fun plan(path: String, generation: Int, seek: Int = 1, fileURL: String = "https://media.example/original") = checkNotNull(PlaybackPlan.from(mapOf(
+private fun plan(path: String, generation: Int, seek: Int = 1, fileURL: String = "https://media.example/original", playing: String? = null) = checkNotNull(PlaybackPlan.from(mapOf(
   "sessionId" to "test", "revision" to generation + seek, "sourceGeneration" to generation, "seekGeneration" to seek,
-  "selectedPathId" to path, "selectedAudioTrackId" to "english",
+  "selectedPathId" to path, "selectedVersionId" to "picked", "playingVersionId" to playing, "selectedAudioTrackId" to "english",
   "paths" to listOf(
     mapOf("id" to "file", "kind" to "direct", "transport" to "file", "readiness" to "ready", "url" to fileURL),
     mapOf("id" to "pending", "kind" to "transcode", "transport" to "hls", "readiness" to "preparing"),
@@ -100,4 +100,13 @@ fun main() {
   report.publish(replacement, null)
   check(observations.last()["positionSeconds"] == 42.3)
   check(observations.last()["state"] == "paused")
+
+  // Another copy takes over under the same selection: its own tracks are reported, not the viewer's pick from the first file.
+  report.adopt(plan("file", 3, playing = "picked"), newSession = true)
+  report.audioTrackId = "spanish"
+  report.audioClientOnly = true
+  report.adopt(plan("file", 3, seek = 2, playing = "picked"), newSession = false)
+  check(report.audioTrackId == "spanish")
+  report.adopt(plan("file", 4, seek = 2, playing = "stand-in"), newSession = false)
+  check(report.audioTrackId == "english")
 }

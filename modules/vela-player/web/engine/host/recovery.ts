@@ -3,7 +3,7 @@ import { ReadRetryBudget, mediaHttpError, transientMediaHttpStatus, transientRea
 import { playbackMark } from '../timing';
 import { decoderRetry } from '../universal/retry';
 import { timeRanges } from '../gap-jump';
-import type { Failure, Rendition } from '../model';
+import type { Failure, RecoveryRefusal, Rendition } from '../model';
 import { delay, type Generation } from '../session';
 import { PlaybackFault } from '../pipeline';
 import type { HostContext } from './state';
@@ -12,13 +12,14 @@ import { detachMedia } from './native-events';
 import { resetMedia, activateSource, releaseOriginal } from './media';
 import { emitHostEvent, publishHostState } from './events';
 import { hlsBackend } from '../hls-route';
-import { hlsRouteFacts, routeKey, candidateSources, startupFallbackSource } from './quality';
-import { requestSwitch } from './authorizations';
+import { hlsRouteFacts, routeKey, candidateSources, supportsSource } from './quality';
+import { requestFallback, requestSwitch } from './authorizations';
 export function failPlayback(context: HostContext, failure: Failure) {
   const position = readPosition(context);
   const duration = readDuration(context);
   const metrics = readFrameMetrics(context);
   context.session.pendingSeek = undefined;
+  context.session.pendingSwitch = undefined;
   context.playback.failure = failure;
   context.playback.status = 'failed';
   context.session.controller.cancel();
@@ -63,7 +64,7 @@ function diagnosticRenditions(snapshot: ReturnType<typeof adaptiveVodSnapshot>) 
 
 export async function recoverPlayback(context: HostContext, error: unknown, token: Generation,
   snapshot = adaptiveVodSnapshot(context)) {
-  if (!context.session.controller.current(token) || context.recovery.active) return;
+  if (!context.session.controller.current(token) || context.recovery.active || context.session.pendingSwitch?.recovery) return;
   context.recovery.active = true;
   const http = mediaHttpError(error);
   const kind =
@@ -203,44 +204,73 @@ export async function recoverPlayback(context: HostContext, error: unknown, toke
     }
     const session = context.session.current;
     const currentSource = context.media.source;
-    const startupFallback = session?.serverControlled && !context.watchdog.everPlayed &&
-      currentSource?.strategy === 'direct' && currentSource.id === session.selectedSourceId
-      ? startupFallbackSource(context)
-      : undefined;
-    if (startupFallback) {
-      context.recovery.attempted.add(startupFallback.id);
-      requestSwitch(context, startupFallback, position, true);
+    if (session?.serverControlled) {
+      const startup = !context.watchdog.everPlayed && currentSource?.strategy === 'direct' &&
+        currentSource.id === session.selectedSourceId;
+      if (!requestRecovery(context, position, [], startup)) failPlayback(context, failure);
       return;
     }
-    const source = candidateSources(context).find(
-      (s) =>
-        !context.recovery.attempted.has(s.id) &&
-        s.recoveryAllowed !== false &&
-        (!session?.serverControlled || s.boundaries?.some(at => at <= position)) &&
-        s.timeline === context.media.source?.timeline &&
-        s.edition === context.media.source?.edition &&
-        (!context.tracks.audio || s.audioTrackId === context.tracks.audio),
-    );
+    const source = compatibleRecoverySources(context).find(s => !context.recovery.attempted.has(s.id));
     if (!source) {
-      const pending = context.session.current?.onDemandSources?.find(
-        (s) => !context.recovery.attempted.has(s.id),
-      );
-      if (pending && context.session.current?.serverControlled) {
-        context.recovery.attempted.add(pending.id);
-        requestSwitch(context, pending, position, true);
-        return;
-      }
-      failPlayback(context, { ...failure, recoverable: true });
+      failPlayback(context, failure);
       return;
     }
     // Release the guard before activation so a failed replacement can advance again.
     context.recovery.active = false;
-    if (context.session.current?.serverControlled) requestSwitch(context, source, position, true);
-    else await activateSource(context, source, position, true);
+    await activateSource(context, source, position, true);
   } catch (e) {
     if (context.session.controller.current(token))
       failPlayback(context, { kind, message: String(e), recoverable: false });
   } finally {
     context.recovery.active = false;
   }
+}
+
+function compatibleRecoverySources(context: HostContext) {
+  return candidateSources(context).filter(s => s.recoveryAllowed !== false &&
+    s.timeline === context.media.source?.timeline && s.edition === context.media.source?.edition &&
+    (!context.tracks.audio || s.audioTrackId === context.tracks.audio));
+}
+
+function requestRecovery(context: HostContext, position: number, smaller: string[], startup: boolean, prepared = false) {
+  const session = context.session.current!;
+  const preparedPath = prepared && session.sources.find(source => source.id === session.fallback?.pathId && supportsSource(context, source));
+  const candidates = [
+    ...(preparedPath ? [{ id: preparedPath.id, onDemand: true as const }] : []),
+    ...(startup ? (session.startupFallbackSources ?? []).filter(path =>
+      session.sources.some(source => source.id === path.id && supportsSource(context, source)) ||
+      session.onDemandSources?.some(source => source.id === path.id)) : []),
+    ...compatibleRecoverySources(context).filter(s => s.boundaries?.some(at => at <= position)),
+    ...(session.onDemandSources ?? []),
+  ].filter(source => source.id !== session.selectedSourceId && !context.recovery.attempted.has(source.id));
+  const source = smaller.map(id => candidates.find(candidate => candidate.id === id)).find(Boolean) ?? candidates[0];
+  if (source) requestSwitch(context, source, position, true);
+  else if (!context.recovery.prepared && session.fallback?.state === 'idle') requestFallback(context, position);
+  else return false;
+  return true;
+}
+
+export function failRecovery(context: HostContext) {
+  failPlayback(context, { kind: 'unsupported', message: 'The player could not switch to a compatible playback source.', recoverable: false });
+}
+
+export function refuseRecovery(context: HostContext, result: RecoveryRefusal) {
+  const pending = context.session.pendingSwitch;
+  if (!pending?.recovery || result.idempotencyKey !== pending.idempotencyKey || result.sessionId !== pending.sessionId ||
+      result.sourceGeneration !== pending.source || result.seekGeneration !== pending.seek ||
+      result.sessionId !== context.session.current?.id || result.sourceGeneration !== context.session.controller.source ||
+      result.seekGeneration !== context.session.controller.seek || context.playback.status !== 'recovering') return;
+  context.session.pendingSwitch = undefined;
+  if (pending.preparing || !requestRecovery(context, pending.position, result.smallerPathIds, !context.watchdog.everPlayed))
+    failRecovery(context);
+}
+
+export function advancePreparedRecovery(context: HostContext) {
+  const pending = context.session.pendingSwitch;
+  if (!pending?.preparing) return;
+  const state = context.session.current?.fallback?.state;
+  if (state === 'idle' || state === 'preparing') return;
+  context.session.pendingSwitch = undefined;
+  if (state !== 'ready' || !requestRecovery(context, pending.position, [], !context.watchdog.everPlayed, true))
+    failRecovery(context);
 }

@@ -57,9 +57,6 @@ export const playedBadge: Node = {
   ],
 };
 
-// A scrim over the art behind the progress bar: dark in every document, unlike a fade to the page.
-const progressFoot = 'linear-gradient(0deg, $ui.scrim 0%, color-mix(in srgb, $ui.scrim 0%, transparent) 100%)';
-
 const posterMetadata = (season = false): BoxNode => ({
   type: 'box',
   style: {
@@ -232,6 +229,7 @@ const posterCard = (season: boolean): BoxNode => ({
         },
         cardPreview,
         playedBadge,
+        // On the poster's edge: servers print ratings and labels just above its foot.
         {
           type: 'box',
           when: [{ test: 'card.hasProgress' }, { test: 'card.played', not: true }],
@@ -240,28 +238,14 @@ const posterCard = (season: boolean): BoxNode => ({
             left: '0px',
             right: '0px',
             bottom: '0px',
-            height: '36px',
-            'background-image': progressFoot,
-          },
-        },
-        {
-          type: 'box',
-          when: [{ test: 'card.hasProgress' }, { test: 'card.played', not: true }],
-          style: {
-            position: 'absolute',
-            left: '10px',
-            right: '10px',
-            bottom: '10px',
-            height: '3px',
-            'border-radius': '2px',
-            'background-color': '$ui.trackStrong',
-            'overflow-x': 'hidden',
-            'overflow-y': 'hidden',
+            height: '4px',
+            'background-color': '$ui.scrim',
+            'background-image': 'linear-gradient(0deg, $ui.trackStrong 0%, $ui.trackStrong 100%)',
           },
           children: [
             {
               type: 'box',
-              style: { height: '3px', width: '{card.progressPct}%', 'background-color': '$ui.accent' },
+              style: { height: '4px', width: '{card.progressPct}%', 'background-color': '$ui.accent' },
             },
           ],
         },

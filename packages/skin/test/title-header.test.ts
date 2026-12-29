@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { detailModel } from '@vela/core';
 import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
-import { holds, resolveDocument, type RNode } from '../src/resolve';
+import { fill, holds, resolveDocument, type RNode } from '../src/resolve';
 import { accessor, type Env } from '../src/vocabulary';
 
 test('short title layouts depend on height at desktop and phone widths', () => {
@@ -44,4 +44,20 @@ test('season actions share one row with Play or Episodes according to the viewpo
       ? child.kind === 'text' && child.role === 'heading' && child.level === 2
       : child.testId === 'detail-play')).toBe(true);
   }
+});
+
+
+test('the inherited title uses the fitted synopsis and title limits in a tight sheet', () => {
+  const route = resolveDocument(cinematicDoc, 960).routes.title!;
+  const ctx = { index: 0 };
+  const summary = { route: 'title', isTV: true, titleFrameRoom: 500, load: 'ready' } as Env;
+  const spacious = { ...summary, titleFrameRoom: 737 };
+  const visit = (node: RNode): RNode[] => node.kind === 'box' ? [node, ...node.children.flatMap(visit)] : [node];
+  const nodes = visit(route);
+  const heading = nodes.find(n => n.testId === 'detail-heading')!;
+  const synopsis = nodes.find(n => n.kind === 'text' && n.summary && n.states.length > 0)!;
+  const rows = (node: RNode, env: Env) => node.states.find(state => holds(state.when, ctx, env))?.layer.style ?? node.base.style;
+  expect(fill(rows(heading, summary)['line-clamp'], ctx, summary)).toBe('1');
+  expect(fill(rows(synopsis, summary)['line-clamp'], ctx, summary)).toBe('2');
+  expect(fill(rows(synopsis, spacious)['line-clamp'], ctx, spacious)).toBe('3');
 });

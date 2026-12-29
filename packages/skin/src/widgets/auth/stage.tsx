@@ -60,7 +60,7 @@ export function Stage({ children, branding }: { children: ReactNode; branding?: 
   const [waiting, setWaiting] = useState(false);
   const [back, setBack] = useState<{ label: string; onPress(): void } | null>(null);
   const [profileMode, setProfileMode] = useState(false);
-  const immersive = tv && profileMode;
+  const immersive = (tv || viewport.tvInterfaceSize !== undefined) && profileMode;
   const [deep, setDeep] = useState(false);
   // The mark draws once, the first time the stage has somewhere to put it.
   const [first, setFirst] = useState(true);
@@ -137,7 +137,7 @@ export function Stage({ children, branding }: { children: ReactNode; branding?: 
       </Animated.View>
       {/* Align Back with the control column so the remote can move between them vertically. */}
       {back && !immersive ? <BackButton label={back.label} onPress={back.onPress} preferred={waiting}
-        top={viewport.insets.top + (layout.compact ? 6 : 16)}
+        top={viewport.insets.top + look.sheetPx(layout.compact ? 6 : 16)}
         left={tv ? (width + sideLeft - sideRight - layout.contentWidth) / 2 : sideLeft + (layout.compact ? 12 : 24)} /> : null}
       </Frame>
     </View>

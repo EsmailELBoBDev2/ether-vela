@@ -2,6 +2,12 @@ import type { ImageSource } from 'expo-image';
 
 type YRange = { y: number; height: number };
 
+/** As many cards as fit at their least width, sharing the whole row. */
+export function pickerCardWidth(row: number, least: number, gap: number): number {
+  const columns = Math.max(1, Math.floor((row + gap) / (least + gap)));
+  return Math.floor((row - gap * (columns - 1)) / columns);
+}
+
 /** Scroll just enough to reveal a card and its surrounding space. */
 export function pickerRevealOffset(card: YRange, viewport: YRange, padding: number): number {
   const top = Math.max(0, card.y - padding);

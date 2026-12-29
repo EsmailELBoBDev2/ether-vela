@@ -20,6 +20,7 @@ import type { ComponentRef } from 'react';
 import { TextField } from '../common/text-field';
 import { shouldReflowLibraryToolbar, tabOverflow, toolbarFrame } from './toolbar-layout';
 import { tenFootUnit } from './jump-model';
+import { tvInterfaceMultiplier } from '../../tv-pixel-scale';
 import { Button, control, controlText } from './toolbar-controls';
 import { FiltersPanel, JumpPanel, SortPanel, type Anchor } from './filters';
 import { activeJumpBucket, useJumpFocus } from './jump';
@@ -123,7 +124,8 @@ export function LibraryTabStrip({ tabs, activeId, select, compact = false }: {
   const back = tabs.length > 1 && pinned ? region : null;
   // Down from the selected tab returns to the card Back left (the web does this in the region).
   const returning = useSyncExternalStore(back?.subscribe ?? noSubscription, () => back?.returning());
-  const returnDown = Platform.OS !== 'web' && returning?.node ? findNodeHandle(returning.node as never) ?? undefined : undefined;
+  const returnDown = Platform.OS !== 'web' && returning?.nativeNode
+    ? findNodeHandle(returning.nativeNode as never) ?? undefined : undefined;
   const tabRef = useMemo(() => {
     let unregister: (() => void) | undefined;
     // React Native Web's merged refs forward null on detach and discard returned cleanups.
@@ -374,7 +376,8 @@ export function LibraryToolbar(props: WidgetProps) {
   const lead = tabsInShell && !page?.facetTitle ? null : <LibraryTabs />;
   if (!lead && !hasFilters) return null;
   // Native TV only: ten-foot web draws its documents unscaled at any viewport, so its frame stays as is.
-  const frame = toolbarFrame(isTvFocus() ? tenFootUnit(host.viewport.width, host.viewport.height) : 1);
+  const { width, height, tvInterfaceSize } = host.viewport;
+  const frame = toolbarFrame(isTvFocus() ? tenFootUnit(width, height, tvInterfaceSize) : tvInterfaceMultiplier(tvInterfaceSize));
   // A collections, people or live tab carries only its search (and live's filters): it shares the
   // tabs' row, the tabs scrolling inside their own strip when space runs short. On a phone the
   // tabs take their own row and the search fills the one under it, live's filters wrapping after

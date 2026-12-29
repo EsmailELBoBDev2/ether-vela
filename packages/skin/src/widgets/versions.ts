@@ -261,6 +261,11 @@ export function versionRowStatus(version: VersionItem, playingVersionId: string 
   return version.id === playingVersionId ? msg('player.version.playing') : availability;
 }
 
+/** Whether the server plays another release in place of this chosen one. Auto picks its release itself. */
+export function versionReplaced(chosen: VersionItem, playingVersionId: string | null | undefined): boolean {
+  return playingVersionId !== undefined && playingVersionId !== chosen.id && !isAutomaticVersion(chosen);
+}
+
 /** The release playing when no row of the menu is it (Auto resolving to a release it does not
  * list), for a line under the rows: '' when a row is it or the server does not say. */
 export function playingElsewhere(versions: VersionItem[] | undefined, playingVersionId: string | null | undefined, playingLabel: string): string {

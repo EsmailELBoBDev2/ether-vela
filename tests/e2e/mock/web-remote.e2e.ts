@@ -174,7 +174,7 @@ function installPlace() {
     while (scroller && !['auto', 'scroll'].includes(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
     const row = active?.closest<HTMLElement>('[data-vela-grid-row]');
     const kept = (window as typeof window & { velaKept?: string }).velaKept;
-    const box = kept ? Array.from(document.querySelectorAll<HTMLElement>(`[data-testid="${kept}"]`)).map(card => card.getBoundingClientRect()).find(rect => rect.width > 0) : undefined;
+    const box = kept ? Array.from(document.querySelectorAll<HTMLElement>(`[data-vela-library-grid] [data-testid="${kept}"]`)).map(card => card.getBoundingClientRect()).find(rect => rect.width > 0) : undefined;
     const body = scroller?.getBoundingClientRect();
     return {
       card: active && row ? `${active.dataset.testid}@${row.dataset.velaGridRow}:${Array.from(row.querySelectorAll('[data-testid^="title-"]')).indexOf(active)}` : '',

@@ -4,10 +4,10 @@
 import type { ImageSource } from 'expo-image';
 import { createContext, use, useCallback, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { Action } from '@vela/protocol/skin';
-import { PX, type Measure, type Viewport } from './css';
+import type { Measure, Viewport } from './css';
 import type { ResolvedDocument } from './resolve';
 import { textStyle } from './translate';
-import type { InheritedText } from './text-inheritance';
+import { ROOT_TEXT, type InheritedText } from './text-inheritance';
 import type { Ctx, Env } from './vocabulary';
 import { HostReader, HostSource } from './host-source';
 import type { groupLookStore } from './group-look';
@@ -24,6 +24,9 @@ export interface TileArtwork {
  * view) by augmenting this interface from their own files. */
 export interface SkinHost {
   tileArtwork?: TileArtwork;
+  pagePaint?: import('./page-paint').PagePaintSurface;
+  nativeCollections?: import('./collection/contract').NativeCollections;
+  collectionDiagnostics?: boolean;
   doc: ResolvedDocument;
   /** Native font registration changes styles even when the document and viewport match. */
   fontRevision?: number;
@@ -97,7 +100,10 @@ export interface GroupState {
 
 /** A route tree's host as its nodes read it (TrackedHost); any other provider gives a plain host. */
 export const HostContext = createContext<SkinHost | HostSource | null>(null);
-export const InheritedContext = createContext<InheritedText>({ rows: {}, fontSize: 16 * PX });
+/** The app's viewport is available to chrome outside a resolved skin route. */
+export const AppViewportContext = createContext<Viewport | null>(null);
+
+export const InheritedContext = createContext<InheritedText>(ROOT_TEXT);
 export const GroupContext = createContext<ReturnType<typeof groupLookStore> | null>(null);
 
 /** Subscribe only to the interaction used by a node's authored look. */

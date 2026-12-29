@@ -25,7 +25,8 @@ export function EqBlock({ bands, on, onBand, tv = false }: { bands: number[]; on
   const [preview, setPreview] = useState<{ band: number; gain: number } | null>(null);
   const shownBands = preview ? bands.map((gain, i) => (i === preview.band ? preview.gain : gain)) : bands;
   const column = width / bands.length;
-  const y = (gain: number) => BAND_HEIGHT / 2 - (gain / EQ_RANGE_DB) * (BAND_HEIGHT / 2 - 8);
+  const height = m.sheetPx(BAND_HEIGHT);
+  const y = (gain: number) => height / 2 - (gain / EQ_RANGE_DB) * (height / 2 - m.sheetPx(8));
   const points = shownBands.map((gain, i) => ({ x: column * (i + 0.5), y: y(gain) }));
   // A smooth curve through the handles (Catmull-Rom as cubic Béziers), carried flat to both edges.
   let curve = points.length ? `M0 ${points[0]!.y} L${points[0]!.x} ${points[0]!.y}` : '';
@@ -36,13 +37,13 @@ export function EqBlock({ bands, on, onBand, tv = false }: { bands: number[]; on
   if (points.length) curve += ` L${width} ${points[points.length - 1]!.y}`;
   const ink = on ? m.ui.accent : m.ui.inkQuiet;
   return (
-    <View style={{ marginTop: 8, opacity: on ? 1 : 0.55 }} testID="sound-eq-bands">
-      <Text style={[m.text({ 'font-size': '11px', color: '$ui.inkQuiet' }), { marginBottom: 4 }]}>{msg('sound.db', { value: `+${EQ_RANGE_DB}` })}</Text>
-      <View onLayout={e => setWidth(e.nativeEvent.layout.width)} style={{ height: BAND_HEIGHT }}>
+    <View style={{ marginTop: m.sheetPx(8), opacity: on ? 1 : 0.55 }} testID="sound-eq-bands">
+      <Text style={[m.text({ 'font-size': '11px', color: '$ui.inkQuiet' }), { marginBottom: m.sheetPx(4) }]}>{msg('sound.db', { value: `+${EQ_RANGE_DB}` })}</Text>
+      <View onLayout={e => setWidth(e.nativeEvent.layout.width)} style={{ height }}>
         {width > 0 ? (
-          <Svg width={width} height={BAND_HEIGHT} style={{ position: 'absolute', left: 0, top: 0 } as never} pointerEvents="none">
-            <Line x1={0} x2={width} y1={BAND_HEIGHT / 2} y2={BAND_HEIGHT / 2} stroke={alpha(m.ui.ink, 0.18)} strokeWidth={1} strokeDasharray="3 4" />
-            <Path d={`${curve} L${width} ${BAND_HEIGHT} L0 ${BAND_HEIGHT} Z`} fill={alpha(ink, 0.12)} />
+          <Svg width={width} height={height} style={{ position: 'absolute', left: 0, top: 0 } as never} pointerEvents="none">
+            <Line x1={0} x2={width} y1={height / 2} y2={height / 2} stroke={alpha(m.ui.ink, 0.18)} strokeWidth={1} strokeDasharray="3 4" />
+            <Path d={`${curve} L${width} ${height} L0 ${height} Z`} fill={alpha(ink, 0.12)} />
             <Path d={curve} stroke={ink} strokeWidth={2.5} fill="none" strokeLinecap="round" />
           </Svg>
         ) : null}
@@ -57,11 +58,11 @@ export function EqBlock({ bands, on, onBand, tv = false }: { bands: number[]; on
         {EQ_BANDS_HZ.map(hz => <Text key={hz} style={[m.text({ 'font-size': '11px', 'font-weight': '600', color: '$ui.inkQuiet', 'font-variant-numeric': 'tabular-nums' }), { flex: 1, textAlign: 'center' }]}>{bandLabel(hz)}</Text>)}
       </View>
       {tv ? (
-        <FocusGroup style={{ flexDirection: 'row', marginTop: 6 }}>
+        <FocusGroup style={{ flexDirection: 'row', marginTop: m.sheetPx(6) }}>
           {bands.map((gain, i) => {
             const label = msg('sound.band', { frequency: bandLabel(EQ_BANDS_HZ[i]!) });
             return (
-              <View key={EQ_BANDS_HZ[i]} style={{ flex: 1, alignItems: 'center', gap: 4 }}>
+              <View key={EQ_BANDS_HZ[i]} style={{ flex: 1, alignItems: 'center', gap: m.sheetPx(4) }}>
                 <RoundIcon name="plus" label={`${label} +`} onPress={() => onBand(i, gain + 1)} size={34} iconSize={14} tv />
                 <RoundIcon name="minus" label={`${label} −`} onPress={() => onBand(i, gain - 1)} size={34} iconSize={14} tv />
               </View>
@@ -78,13 +79,13 @@ function Band({ index, gain, y, onChange, onPreview, tv }: { index: number; gain
   // Where the press began, inside the band and on the page: a move is the press point plus how far the
   // finger has gone, so nothing waits on a measurement.
   const press = useRef({ location: 0, page: 0 });
-  const height = useRef(BAND_HEIGHT);
+  const height = useRef(m.sheetPx(BAND_HEIGHT));
   const [drag, setDragState] = useState<number | null>(null);
   const setDrag = (value: number | null) => { setDragState(value); onPreview(value); };
   const [focus, setFocus] = useState(false);
   const shown = drag ?? gain;
   const at = (pageY: number) => {
-    const fraction = (press.current.location + pageY - press.current.page - 8) / Math.max(1, height.current - 16);
+    const fraction = (press.current.location + pageY - press.current.page - m.sheetPx(8)) / Math.max(1, height.current - m.sheetPx(16));
     return Math.round((1 - Math.min(1, Math.max(0, fraction)) * 2) * EQ_RANGE_DB);
   };
   const label = msg('sound.band', { frequency: bandLabel(EQ_BANDS_HZ[index]!) });
@@ -105,11 +106,11 @@ function Band({ index, gain, y, onChange, onPreview, tv }: { index: number; gain
       } } as object : {})}
       testID={`sound-band-${index}`}
       style={[NO_RING, { flex: 1, alignItems: 'center' }, web && !tv ? ({ cursor: 'ns-resize' } as unknown as ViewStyle) : {}]}>
-      <View pointerEvents="none" style={{ position: 'absolute', top: 8, bottom: 8, width: 2, borderRadius: 1, backgroundColor: alpha(m.ui.ink, lit ? 0.22 : 0.1) }} />
-      <View pointerEvents="none" style={[{ position: 'absolute', top: y(shown) - 8, width: 16, height: 16, borderRadius: 8, backgroundColor: m.ui.ink, borderWidth: 3, borderColor: m.ui.page,
+      <View pointerEvents="none" style={{ position: 'absolute', top: m.sheetPx(8), bottom: m.sheetPx(8), width: m.sheetPx(2), borderRadius: m.sheetPx(1), backgroundColor: alpha(m.ui.ink, lit ? 0.22 : 0.1) }} />
+      <View pointerEvents="none" style={[{ position: 'absolute', top: y(shown) - m.sheetPx(8), width: m.sheetPx(16), height: m.sheetPx(16), borderRadius: m.sheetPx(8), backgroundColor: m.ui.ink, borderWidth: m.sheetPx(3), borderColor: m.ui.page,
         transform: [{ scale: lit ? 1.2 : 1 }] }, lit ? m.box({ 'box-shadow': `0px 0px 0px 3px ${m.ui.focusHalo}` }) : {}]} />
       {lit ? (
-        <View pointerEvents="none" style={{ position: 'absolute', left: '50%', width: 60, marginLeft: -30, top: Math.max(0, y(shown) - 30), alignItems: 'center' }}>
+        <View pointerEvents="none" style={{ position: 'absolute', left: '50%', width: m.sheetPx(60), marginLeft: m.sheetPx(-30), top: Math.max(0, y(shown) - m.sheetPx(30)), alignItems: 'center' }}>
           <Text numberOfLines={1} style={m.text({ 'font-size': '11px', 'font-weight': '700', color: '$ui.ink', 'font-variant-numeric': 'tabular-nums' })}>{decibels(shown)}</Text>
         </View>
       ) : null}

@@ -13,8 +13,9 @@ import { publishHostState, emitHostEvent } from './events';
 import { retainedSeekPosition, seekRetainedSource } from './file-retention';
 import { mediaAttachmentKey } from '@vela/player-api';
 import { readPosition, readDuration, readFrameMetrics } from './position';
-import { failPlayback } from './recovery';
+import { advancePreparedRecovery, failPlayback, failRecovery } from './recovery';
 import { requestSwitch, sendQueuedSeek } from './authorizations';
+import { liveJoinPosition, usesLivePlaylistStart } from './live-join';
 import { applySubtitle, describeAddedSubtitles } from './subtitles';
 import { applyNativeAudio } from './platform';
 import { playMedia, pauseMedia, retirePlayIntent } from './transport';
@@ -110,7 +111,7 @@ export async function loadSession(context: HostContext, session: PlaybackSession
   }
   const pending = context.session.pendingSwitch ?? context.session.droppedSwitch;
   const handoff =
-    pending &&
+    pending && !pending.preparing &&
     pending.sessionId === session.id &&
     pending.sourceId === session.selectedSourceId &&
     session.sourceGeneration !== undefined &&
@@ -122,18 +123,12 @@ export async function loadSession(context: HostContext, session: PlaybackSession
     (session.sourceGeneration > pending.source || session.seekGeneration > pending.seek);
   const previousRung = pipeline?.adaptiveVod && !context.quality.manual && !pending ? pipeline.current : undefined;
   const newSession = session.id !== context.session.current?.id;
-  const initialLiveSeek = newSession && session.timeshift && (session.seekGeneration ?? 0) > 0;
   const at = handoff ? Math.max(pending.position, readPosition(context)) : (session.position ?? 0);
-  // Go live can name the published edge even when it opens a new source on the same session.
-  // Start with the live latency target buffered instead of waiting at the unplayable boundary.
-  const joinAtEdge = initialLiveSeek || (intentionalLiveSeek && !session.startOver);
-  // A fresh tune can carry a position below the window (a server that starts viewers
-  // at zero): that segment has already slid out of the playlist, so joining there
-  // parks at the window's start. Join at the edge instead, as an at-edge position does.
-  const belowWindow = session.liveWindowStart !== undefined && at < session.liveWindowStart && !session.startOver;
-  const position = joinAtEdge && session.liveEdge !== undefined && (at >= session.liveEdge || belowWindow)
-    ? Math.max(session.liveWindowStart ?? 0, session.liveEdge - context.live.targetSeconds)
-    : at;
+  const firstLiveLoad = context.session.presentedLiveSession !== session.id && !handoff;
+  const joinsLive = usesLivePlaylistStart(session, at, firstLiveLoad);
+  const initialLiveSeek = newSession && session.live && !session.startOver && !joinsLive;
+  const position = liveJoinPosition(session, at, context.live.targetSeconds,
+    initialLiveSeek || (intentionalLiveSeek && !session.startOver), firstLiveLoad);
   const recovery = !!handoff && pending.recovery;
   context.session.pendingSwitch = undefined;
   context.session.droppedSwitch = undefined;
@@ -189,7 +184,11 @@ export async function loadSession(context: HostContext, session: PlaybackSession
   applyServerState(context, session.serverState, previousServerState, false);
   context.media.source = undefined;
   context.playback.failure = null;
-  context.recovery.attempted.clear();
+  if (context.recovery.attemptedSession !== session.id || !session.serverControlled) {
+    context.recovery.attemptedSession = session.id;
+    context.recovery.attempted.clear();
+    context.recovery.prepared = false;
+  }
   context.recovery.active = false;
   adaptLive(context);
   const preferred = context.tracks.audioPreference;
@@ -209,11 +208,17 @@ export async function loadSession(context: HostContext, session: PlaybackSession
     : undefined;
   if (startupFallback) {
     context.media.source = selected;
-    context.recovery.attempted.add(startupFallback.id);
     resetProgress(context, position);
     context.playback.status = 'recovering';
     requestSwitch(context, startupFallback, position, true);
     publishHostState(context);
+    return;
+  }
+  if (session.serverControlled && selected && !supportsSource(context, selected) && context.recovery.attempted.size) {
+    // The server kept a path this browser cannot play after being asked to leave it. Its other paths are not started.
+    context.media.source = selected;
+    resetProgress(context, position);
+    failRecovery(context);
     return;
   }
   const candidates = candidateSources(context);
@@ -245,7 +250,8 @@ export async function loadSession(context: HostContext, session: PlaybackSession
   if (intentionalLiveSeek) {
     context.session.pendingSeek = { position, startedAt: performance.now(), authorized: true };
   }
-  await activateSource(context, resumeVodRung(previous, session, previousRung, source), position, recovery, true);
+  await activateSource(context, resumeVodRung(previous, session, previousRung, source), position, recovery, true, undefined,
+    joinsLive);
 }
 export function updateSession(context: HostContext, session: PlaybackSession) {
   if (session.id !== context.session.current?.id) throw new Error('Cannot update a different session');
@@ -279,6 +285,10 @@ export function updateSession(context: HostContext, session: PlaybackSession) {
   }
   const previousState = context.session.current?.serverState;
   context.session.current = session;
+  if (session.serverState !== 'ended' && context.session.pendingSwitch?.preparing) {
+    advancePreparedRecovery(context);
+    return;
+  }
   describeAddedSubtitles(context, session);
   if (
     context.tracks.pendingTracks &&
@@ -382,6 +392,7 @@ export function endPlayback(context: HostContext, position?: number) {
     ...readFrameMetrics(context),
   };
   context.session.pendingSeek = undefined;
+  context.session.pendingSwitch = undefined;
   releaseOriginal(context);
   detachMedia(context);
   context.playback.status = 'ended';

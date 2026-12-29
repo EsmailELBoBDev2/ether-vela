@@ -49,12 +49,12 @@ export function NowPlayingBar({ queueOpen, onQueue, soundOpen = false, onSound, 
   const time = usePart('bar.time').text;
   const actions = usePart('bar.actions');
   return (
-    <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10 }} testID="now-playing-bar" accessibilityRole="toolbar" accessibilityLabel={msg('media.player.nowPlaying')}>
-      <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+    <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: m.look.sheetPx(10) }} testID="now-playing-bar" accessibilityRole="toolbar" accessibilityLabel={msg('media.player.nowPlaying')}>
+      <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: m.look.sheetPx(14) }}>
         {item ? (
           <>
             <Pressable {...menu} onPress={() => openNowPlaying()} accessibilityRole="button" accessibilityLabel={msg('media.player.open')} style={[NO_RING, cover.box]} testID="bar-cover">
-              <Cover uri={item.poster} fit={item.posterFit} shape="square" size={58} title={item.name} accent={item.accent} lift={0.5} />
+              <Cover uri={item.poster} fit={item.posterFit} shape="square" size={m.look.sheetPx(58)} title={item.name} accent={item.accent} lift={0.5} />
             </Pressable>
             <View style={{ minWidth: 0, flexShrink: 1 }}>
               {audio.unreleased || (audio.phase === 'failed' && audio.reason) ? <>
@@ -73,8 +73,8 @@ export function NowPlayingBar({ queueOpen, onQueue, soundOpen = false, onSound, 
           </>
         ) : null}
       </View>
-      <View style={[{ flex: 1.3, maxWidth: 720, alignItems: 'center', gap: 4 }, transport.box]}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+      <View style={[{ flex: 1.3, maxWidth: m.look.sheetPx(720), alignItems: 'center', gap: m.look.sheetPx(4) }, transport.box]}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: m.look.sheetPx(14) }}>
           {spoken ? <>
             <RateButton rate={audio.rate} active={audio.rate !== 1 || panel === 'speed'} onPress={() => onPanel(panel === 'speed' ? '' : 'speed')} />
             <IconButton symbol="back15" label={msg('media.player.back15')} onPress={() => store.audio.skip(-15)} size={34} iconSize={20} testID="bar-back15" />
@@ -83,7 +83,7 @@ export function NowPlayingBar({ queueOpen, onQueue, soundOpen = false, onSound, 
             <Transport icon="previous" label={msg('media.player.previous')} onPress={() => store.audio.previous()} />
           </>}
           {audio.unreleased ? null : <Pressable onPress={() => store.audio.toggle()} disabled={!item} accessibilityRole="button" accessibilityLabel={playing ? msg('media.player.pause') : msg('media.player.play')} testID="bar-toggle"
-            style={[NO_RING, { width: 40, height: 40, borderRadius: 20, backgroundColor: m.ui.ink, alignItems: 'center', justifyContent: 'center', opacity: item ? 1 : 0.5 }, toggle.box]}>
+            style={[NO_RING, { width: m.look.sheetPx(40), height: m.look.sheetPx(40), borderRadius: m.look.sheetPx(20), backgroundColor: m.ui.ink, alignItems: 'center', justifyContent: 'center', opacity: item ? 1 : 0.5 }, toggle.box]}>
             <MediaGlyph name={playing ? 'pause' : 'play'} size={18} color={m.ui.inkInverse} />
           </Pressable>}
           {spoken ? <>
@@ -94,19 +94,19 @@ export function NowPlayingBar({ queueOpen, onQueue, soundOpen = false, onSound, 
             <IconButton symbol={repeat === 'one' ? 'repeat-one' : 'repeat'} label={msg('media.player.repeat')} onPress={() => store.audio.cycleRepeat()} active={repeat !== 'off'} size={34} iconSize={18} testID="bar-repeat" />
           </>}
         </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, alignSelf: 'stretch' }}>
-          <Text style={[m.text({ 'font-size': '12px', color: '$ui.inkQuiet', 'font-variant-numeric': 'tabular-nums' }), { width: 40, textAlign: 'right' }, time]}>{clock(audio.positionSeconds)}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: m.look.sheetPx(10), alignSelf: 'stretch' }}>
+          <Text style={[m.text({ 'font-size': '12px', color: '$ui.inkQuiet', 'font-variant-numeric': 'tabular-nums' }), { width: m.look.sheetPx(40), textAlign: 'right' }, time]}>{clock(audio.positionSeconds)}</Text>
           <Slider value={audio.durationSeconds > 0 ? audio.positionSeconds / audio.durationSeconds : 0} onChange={f => store.audio.seek(f * audio.durationSeconds)} label={msg('media.player.seek')} testID="bar-seek" part="bar.scrubber" />
-          <Text style={[m.text({ 'font-size': '12px', color: '$ui.inkQuiet', 'font-variant-numeric': 'tabular-nums' }), { width: 40 }, time]}>{clock(audio.durationSeconds)}</Text>
+          <Text style={[m.text({ 'font-size': '12px', color: '$ui.inkQuiet', 'font-variant-numeric': 'tabular-nums' }), { width: m.look.sheetPx(40) }, time]}>{clock(audio.durationSeconds)}</Text>
         </View>
       </View>
-      <View style={[{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4 }, actions.box]}>
+      <View style={[{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: m.look.sheetPx(4) }, actions.box]}>
         {spoken ? (audio.chapters.length ? <IconButton symbol="chapters" label={msg('media.player.chapters')} onPress={() => openNowPlaying()} size={34} iconSize={18} testID="bar-chapters" /> : null)
           : store.music.lyricsAvailable ? <IconButton symbol="lyrics" label={msg('music.lyrics')} onPress={() => openNowPlaying('lyrics')} size={34} iconSize={18} testID="bar-lyrics" /> : null}
         {onSound ? <IconButton symbol="sound" label={msg('music.sound')} onPress={onSound} active={soundOpen} size={34} iconSize={18} testID="bar-sound" /> : null}
         <IconButton symbol="queue" label={msg('music.queue')} onPress={onQueue} active={queueOpen} size={34} iconSize={18} testID="bar-queue" />
         <IconButton symbol={audio.muted || audio.volume === 0 ? 'speaker-mute' : 'speaker'} label={msg('music.mute')} onPress={() => store.audio.toggleMute()} size={34} iconSize={18} testID="bar-mute" />
-        {barVolumeSlider(m.width) ? <View style={{ width: 110 }}><Slider value={audio.muted ? 0 : audio.volume} onChange={v => store.audio.setVolume(v)} label={msg('music.volume')} testID="bar-volume" /></View> : null}
+        {barVolumeSlider(m.width) ? <View style={{ width: m.look.sheetPx(110) }}><Slider value={audio.muted ? 0 : audio.volume} onChange={v => store.audio.setVolume(v)} label={msg('music.volume')} testID="bar-volume" /></View> : null}
         <IconButton symbol="expand" label={msg('media.player.open')} onPress={() => openNowPlaying()} size={34} iconSize={17} testID="bar-expand" />
       </View>
     </View>
@@ -126,7 +126,7 @@ function RateButton({ rate, active, onPress }: { rate: number; active: boolean; 
   const [hover, setHover] = useState(false);
   return (
     <Pressable onPress={onPress} onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)} accessibilityRole="button" accessibilityLabel={`${msg('media.player.speed')}: ${rateLabel(rate)}`} testID="bar-speed"
-      style={[NO_RING, { minWidth: 44, height: 26, paddingHorizontal: 8, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: hover ? m.ui.control : 'transparent', borderWidth: 1, borderColor: active ? m.ui.accent : m.ui.glassEdge }]}>
+      style={[NO_RING, { minWidth: m.look.sheetPx(44), height: m.look.sheetPx(26), paddingHorizontal: m.look.sheetPx(8), borderRadius: m.look.sheetPx(13), alignItems: 'center', justifyContent: 'center', backgroundColor: hover ? m.ui.control : 'transparent', borderWidth: m.look.sheetPx(1), borderColor: active ? m.ui.accent : m.ui.glassEdge }]}>
       <Text style={m.text({ 'font-size': '12px', 'font-weight': '700', color: active ? m.ui.accent : hover ? '$ui.ink' : '$ui.inkSecondary', 'font-variant-numeric': 'tabular-nums' })}>{rateLabel(rate)}</Text>
     </Pressable>
   );
@@ -142,11 +142,11 @@ export function BarPanelView({ panel, onClose }: { panel: BarPanel; onClose(): v
   const sleeping = audio.sleep.mode !== 'off';
   const pick = (then: () => void) => () => { then(); onClose(); };
   return (
-    <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: NOW_PLAYING_BAR_HEIGHT + 10, alignItems: 'center' }}>
+    <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: m.look.sheetPx(NOW_PLAYING_BAR_HEIGHT + 10), alignItems: 'center' }}>
       <View testID={`bar-panel-${panel}`} accessibilityRole="radiogroup" accessibilityLabel={panel === 'speed' ? msg('media.player.speed') : msg('media.player.sleep')}
-        style={[{ maxWidth: 560, padding: 14, borderRadius: 16, gap: 10 }, m.box({ 'background-color': '$ui.popover', border: '1px solid $ui.glassEdge', 'box-shadow': '0px 18px 48px -12px rgba(0,0,0,0.6)' }), part.box]}>
+        style={[{ maxWidth: m.look.sheetPx(560), padding: m.look.sheetPx(14), borderRadius: m.look.sheetPx(16), gap: m.look.sheetPx(10) }, m.box({ 'background-color': '$ui.popover', border: '1px solid $ui.glassEdge', 'box-shadow': '0px 18px 48px -12px rgba(0,0,0,0.6)' }), part.box]}>
         <Text style={m.text({ 'font-size': '13px', 'font-weight': '700', color: '$ui.inkSecondary' })}>{panel === 'speed' ? msg('media.player.speed') : msg('media.player.sleep')}</Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: m.look.sheetPx(8) }}>
           {panel === 'speed'
             ? AUDIO_RATES.map(rate => <Chip key={rate} label={rateLabel(rate)} on={audio.rate === rate} onPress={pick(() => store.audio.setRate(rate))} />)
             : <>
@@ -164,7 +164,7 @@ function Transport({ icon, label, onPress }: { icon: string; label: string; onPr
   const m = useMediaLook();
   const [hover, setHover] = useState(false);
   return (
-    <Pressable onPress={onPress} onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)} accessibilityRole="button" accessibilityLabel={label} style={[NO_RING, { padding: 6 }]}>
+    <Pressable onPress={onPress} onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)} accessibilityRole="button" accessibilityLabel={label} style={[NO_RING, { padding: m.look.sheetPx(6) }]}>
       <MediaGlyph name={icon} size={18} color={hover ? m.ui.ink : m.ui.inkSecondary} />
     </Pressable>
   );
@@ -210,11 +210,11 @@ export function Slider({ value, onChange, label, testID, part: name }: { value: 
       {...(web ? { onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false), onKeyDown: (e: { key: string; preventDefault(): void }) => {
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); onChange(Math.min(1, Math.max(0, value + (e.key === 'ArrowLeft' ? -0.05 : 0.05)))); }
       } } as object : {})}
-      style={[NO_RING, { flex: 1, height: 16, justifyContent: 'center' }, web ? ({ cursor: 'pointer' } as ViewStyle) : {}]}>
-      <View style={[{ height: 4, borderRadius: 2, backgroundColor: m.ui.track, overflow: 'hidden' }, part.box]}>
+      style={[NO_RING, { flex: 1, height: m.look.sheetPx(16), justifyContent: 'center' }, web ? ({ cursor: 'pointer' } as ViewStyle) : {}]}>
+      <View style={[{ height: m.look.sheetPx(4), borderRadius: m.look.sheetPx(2), backgroundColor: m.ui.track, overflow: 'hidden' }, part.box]}>
         <View style={[{ width: `${shown * 100}%`, height: '100%', backgroundColor: fill ?? (lit ? m.ui.accent : m.ui.ink) }, transition('background-color', 120)]} />
       </View>
-      <View pointerEvents="none" style={[{ position: 'absolute', left: `${shown * 100}%`, marginLeft: -6, width: 12, height: 12, borderRadius: 6, backgroundColor: m.ui.ink, opacity: lit ? 1 : 0 } as ViewStyle, transition('opacity', 120)]} />
+      <View pointerEvents="none" style={[{ position: 'absolute', left: `${shown * 100}%`, marginLeft: m.look.sheetPx(-6), width: m.look.sheetPx(12), height: m.look.sheetPx(12), borderRadius: m.look.sheetPx(6), backgroundColor: m.ui.ink, opacity: lit ? 1 : 0 } as ViewStyle, transition('opacity', 120)]} />
     </View>
   );
 }

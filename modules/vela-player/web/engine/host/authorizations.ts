@@ -100,10 +100,28 @@ export function requestSwitch(
       ? position
       : source.boundaries?.filter((at) => at <= position).sort((a, b) => b - a)[0];
   if (boundary === undefined) throw new Error('No independent switch boundary offered by server');
+  if (recovery) context.recovery.attempted.add(source.id);
+  requestReplacement(context, source.id, position, recovery, { kind: 'switch', pathId: source.id, atSeconds: boundary });
+}
+
+export function requestFallback(context: HostContext, position: number) {
+  context.recovery.prepared = true;
+  requestReplacement(context, context.session.current!.selectedSourceId!, position, true, {
+    kind: 'prepare-fallback', maxBitrate: 20_000_000,
+  });
+}
+
+function requestReplacement(
+  context: HostContext, sourceId: string, position: number, recovery: boolean,
+  fields: { kind: 'switch'; pathId: string; atSeconds: number } | { kind: 'prepare-fallback'; maxBitrate: number },
+) {
+  const idempotencyKey = randomId();
   context.session.pendingSwitch = {
+    idempotencyKey,
+    preparing: fields.kind === 'prepare-fallback',
     startedAt: performance.now(),
     sessionId: context.session.current!.id,
-    sourceId: source.id,
+    sourceId,
     source: context.session.controller.source,
     seek: context.session.controller.seek,
     position,
@@ -112,13 +130,12 @@ export function requestSwitch(
   emitHostEvent(context, {
     type: 'session-command',
     sessionId: context.session.current!.id,
+    recovery,
     command: {
-      kind: 'switch',
-      pathId: source.id,
-      atSeconds: boundary,
+      ...fields,
       sourceGeneration: context.session.controller.source,
       seekGeneration: context.session.controller.seek,
-      idempotencyKey: randomId(),
+      idempotencyKey,
     },
   });
 }

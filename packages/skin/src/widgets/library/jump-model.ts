@@ -1,7 +1,7 @@
 // Pure helpers for the library letter strip and Jump panel.
 import type { LibraryJumpBucket } from '@vela/core';
 import type { GridLane } from '../../render-shared';
-import { tvPixelScale } from '../../tv-pixel-scale';
+export { tenFootUnit } from '../../tv-pixel-scale';
 import type { LibraryPage } from './model';
 import { toolbarLayout } from './toolbar-model';
 
@@ -56,13 +56,6 @@ export function bucketAt(buckets: readonly LibraryJumpBucket[], index: number): 
 
 /** Row heights for one strip: the comfortable one and the smallest still usable for the input. */
 export interface LetterRows { preferred: number; minimum: number }
-
-/** Ten-foot letter sizes are authored on tvOS's 1080-line canvas in points. A density-scaled TV
- * canvas (Android TV's 960×540 dp) scales them as the guide does, so the strip takes the same share
- * of the screen on both. */
-export function tenFootUnit(width: number, height: number): number {
-  return tvPixelScale(width, height) / 1.25;
-}
 
 /** The letters with titles: an empty bucket never takes a row. */
 export function populatedLetters(buckets: readonly LibraryJumpBucket[]): readonly LibraryJumpBucket[] {

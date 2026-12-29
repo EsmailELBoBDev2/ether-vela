@@ -7,9 +7,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Text, View } from 'react-native';
 import { MOTION, Presence, useLast } from '../../presence';
-import { catchUpPictureTime, clock, LIVE_SLACK_SECONDS, msg, pictureTime, timeshiftWindow, type TimeshiftWindow } from '@vela/core';
+import { catchUpPictureTime, clock, guideClockChannelById, guideProgrammeAt, LIVE_SLACK_SECONDS, msg, pictureTime, timeshiftWindow, type TimeshiftWindow } from '@vela/core';
 import type { PlaybackPlan, Snapshot } from '@vela/player-api';
-import { liveBehind, liveNotices, liveWatchKey, MiniGuide, useLiveContext, useLiveView } from '../guide';
+import { liveBehind, liveNotices, liveWaiting, liveWatchKey, LONG_WAIT_MS, MiniGuide, useLiveContext, useLiveView } from '../guide';
 import { ChromeButton } from './button';
 import { useMultiview } from '../multiview/context';
 import type { ChromeTarget, CommandInput } from './context';
@@ -18,7 +18,11 @@ import { backToLiveLeft } from './live-focus';
 import type { PlayerLook } from './look';
 import { insetMargin } from './phone-layout';
 
+export interface LiveHeading { channel: string; programme: string; details: string }
+
 export interface LiveWatch {
+  /** The channel and the programme on the picture; null without a guide entry for that moment. */
+  heading: LiveHeading | null;
   /** The session plays a channel. */
   live: boolean;
   /** The channel being watched ('' for a live library or a film). */
@@ -85,6 +89,17 @@ function useSecondClock(on: boolean): number {
   return Date.now();
 }
 
+/** Whether `on` has held without a break for `ms`. */
+function useHeldFor(on: boolean, ms: number): boolean {
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (!on) return;
+    const timer = setTimeout(() => setHeld(true), ms);
+    return () => { clearTimeout(timer); setHeld(false); };
+  }, [on, ms]);
+  return on && held;
+}
+
 export function useLiveWatchChrome(plan: PlaybackPlan | null, snapshot: Snapshot | null, target?: ChromeTarget, send?: (command: CommandInput) => void, seekingTo?: number, seeking = false): LiveWatch {
   const context = useLiveContext();
   const view = useLiveView();
@@ -119,7 +134,8 @@ export function useLiveWatchChrome(plan: PlaybackPlan | null, snapshot: Snapshot
   // Behind live on purpose, the edge's publication waits are not the picture's business either.
   const liveForNotices = rewindable && live ? { ...live, canCatchUp: false,
     ...(window!.delayed || seeking ? { delivery: 'available' as const, reconnecting: false } : {}) } : live;
-  const notices = liveNotices(liveForNotices, jumpingToLive, snapshot ?? undefined);
+  const longWait = useHeldFor(!!live && !seeking && !window?.delayed && liveWaiting(snapshot), LONG_WAIT_MS);
+  const notices = liveNotices(liveForNotices, jumpingToLive, snapshot ?? undefined, longWait);
   if (rewindable && window!.delayed) notices.push(msg('catchUp.behindLive', { delay: clock(behindSeconds) }));
   // Start over plays its programme from the beginning: an engine joins a growing stream at its edge,
   // so the session is placed at its start once, when the engine itself reports the window (a seek
@@ -135,10 +151,20 @@ export function useLiveWatchChrome(plan: PlaybackPlan | null, snapshot: Snapshot
     send?.({ type: 'seek', seconds: placeAt });
   }, [placeAt, plan?.sessionId]);
   const windowStartAt = Number.isFinite(archiveStart) ? archiveStart : windowEdgeAt - ((window?.edge ?? 0) - (window?.start ?? 0)) * 1000;
-  const guideChannel = channelId ? view.guide?.channels.find(c => c.id === channelId) : undefined;
+  const guideChannel = channelId ? guideClockChannelById(view.guide, channelId) : undefined;
   const offer = controller?.catchUpOffer;
   const canStartOver = !archived && isLive && !window?.delayed && !seeking && !!offer?.archive && !!guideChannel?.nowStartOver && !!guideChannel.nowId;
+  // Listings start on the minute, and a second's step must not look the guide up again.
+  const pictureMinute = Math.floor(pictureAt / 60_000) * 60_000;
+  const onPicture = useMemo(() => guideProgrammeAt(view.guide, channelId, pictureMinute), [view.guide, channelId, pictureMinute]);
+  const heading = guideChannel && onPicture ? {
+    channel: [guideChannel.number, guideChannel.name].filter(Boolean).join(' · '),
+    programme: onPicture.name,
+    // The end first: a narrow bar cuts a long episode name, not the time.
+    details: [onPicture.endLabel && msg('player.pause.endsAt', { time: onPicture.endLabel }), onPicture.episode].filter(Boolean).join(' · '),
+  } : null;
   return {
+    heading,
     live: isLive,
     channelId,
     canZap: !!controller && !!channelId,

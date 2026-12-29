@@ -5,12 +5,12 @@
 <h2 align="center">The 4K remux your browser was never supposed to play.<br />Playing. Original file, no transcode, in a tab.</h2>
 
 <p align="center">
-  Vela is the home-media client for <b>Ether</b>, <b>Jellyfin</b>, <b>Emby</b> and <b>Plex</b>. It demuxes MKV, decodes HEVC, TrueHD and DTS, tone-maps HDR on the GPU and renders ASS and PGS subtitles <b>inside the browser</b>. It plays DVD and Blu-ray discs with their <b>original menus</b>, runs a Live TV guide that stays smooth at <b>12,000 channels</b>, and it lets you <b>reskin the entire app</b>, from a printed catalogue to an old CRT in a dark room.
+  Vela is the home-media client for <b>Ether</b>, <b>Jellyfin</b>, <b>Emby</b>, <b>Plex</b> and <b>Silo</b>. It demuxes MKV, decodes HEVC, TrueHD and DTS, tone-maps HDR on the GPU and renders ASS and PGS subtitles <b>inside the browser</b>. It plays DVD and Blu-ray discs with their <b>original menus</b>, runs a Live TV guide that stays smooth at <b>12,000 channels</b>, and it lets you <b>reskin the entire app</b>, from a printed catalogue to an old CRT in a dark room.
 </p>
 
 <p align="center">
   <img alt="Runs on" src="https://img.shields.io/badge/runs%20on-Web%20%7C%20Apple%20TV%20%7C%20iOS%20%7C%20Android%20%7C%20Fire%20TV%20%7C%20Roku%20%7C%20LG%20webOS%20%7C%20Windows%20%7C%20macOS%20%7C%20Linux-555" />
-  <img alt="Servers" src="https://img.shields.io/badge/servers-Ether%20%7C%20Jellyfin%20%7C%20Emby%20%7C%20Plex-1f6feb" />
+  <img alt="Servers" src="https://img.shields.io/badge/servers-Ether%20%7C%20Jellyfin%20%7C%20Emby%20%7C%20Plex%20%7C%20Silo-1f6feb" />
   <img alt="Player" src="https://img.shields.io/badge/web%20player-WebCodecs%20%2B%20WebGPU%20%2B%20WASM-7c3aed" />
   <img alt="Skins" src="https://img.shields.io/badge/skins-9%20built%20in-dcb998" />
   <a href="LICENSE"><img alt="GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-555" /></a>
@@ -49,7 +49,7 @@ Vela refuses all three.
 | **The original file plays.** MKV, HEVC, 4K, lossless audio, styled subtitles: decoded by your device, in the tab, straight from the server's bytes. | A server pegged at 100% transcoding one stream, image subtitles forcing a burn-in, TrueHD quietly becoming stereo AAC. |
 | **A guide that holds a cable company.** 12,000 channels, a week of listings, scrolling at 60 fps. | Guides that page in twenty channels at a time, or freeze while they load the lot. |
 | **An app that looks like yours.** Nine complete skins, each a different app, switchable in a click. | One layout for everyone, forever. |
-| **One app for every server.** Ether, Jellyfin, Emby and Plex, with a server switcher. | A different client, account and remote for each server. |
+| **One app for every server.** Ether, Jellyfin, Emby, Plex and Silo, with a server switcher. | A different client, account and remote for each server. |
 | **Playback that recovers.** A failed decoder, path or audio track degrades one step at a time instead of ending the movie. | "Playback error. Try again." |
 
 ---
@@ -201,7 +201,7 @@ A Vela skin isn't a colour theme. It's the **whole app**: the layout of home, ti
 
 ## The Ether protocol
 
-Vela speaks Jellyfin, Emby and Plex, but it was designed around **Vela protocol v0**, the API [Ether](https://github.com/braedonsaunders/ether) serves at `/vela/v0`. Most media APIs were built for a server that transcodes everything. This one was built for a client that might not need to. ([Reference](packages/protocol/README.md) · [wire types](packages/protocol/types.ts))
+Vela speaks Jellyfin, Emby, Plex and Silo, but it was designed around **Vela protocol v0**, the API [Ether](https://github.com/braedonsaunders/ether) serves at `/vela/v0`. Most media APIs were built for a server that transcodes everything. This one was built for a client that might not need to. ([Reference](packages/protocol/README.md) · [wire types](packages/protocol/types.ts))
 
 * **Playback plans, not stream URLs.** The server answers Play with a plan: ranked `direct`, `remux` and `transcode` paths over `file` or `hls`, each with its own readiness (`ready`, `preparing`, `on-demand`). Switching between paths requires proof that they share a timeline, so a fallback lands on the same frame with the same audio.
 * **Original-file negotiation.** The client declares exactly which demuxers and decoders it has, whether it supports byte ranges and whether it has WebGPU. The server returns the probed facts of the original. Capabilities are never mistaken for proof that something decodes.
@@ -219,6 +219,7 @@ Vela speaks Jellyfin, Emby and Plex, but it was designed around **Vela protocol 
 | **Ether** | Everything, including personalised home and search by feeling | Original direct, remux, transcode and audio-only fallback | Yes | Full guide | Password, quick connect, device codes |
 | **Jellyfin / Emby** | Libraries, collections, detail, search | Direct or HLS via PlaybackInfo | Reported to the server | Yes, without live seeking | Password or Quick Connect |
 | **Plex** | Libraries, detail, search | Direct or universal transcode | Timeline reports | DVR channels | plex.tv PIN at `plex.tv/link`, preferring HTTPS, non-relay connections |
+| **Silo** | Home, libraries, collections, detail, search | Original direct, remux or transcode | Reported to the server | No | Password or device code, with viewer profiles |
 
 Add servers from **Profile › Add a server** and switch between them in one tap. Vela detects what's on the other end, and credentials stay in platform storage. Skins never see them.
 
@@ -232,15 +233,15 @@ Add servers from **Profile › Add a server** and switch between them in one tap
   ┌────────┴─────────────────────────┴─────────── VELA ──────────────┴──────────────────────────┴────────┐
   │  Skins               9 built-in documents · one React renderer · portability checker                 │
   │  App                 Expo Router screens · home · title · library · search · Live TV · player chrome │
-  │  Core                Sessions · Ether / Jellyfin / Emby / Plex adapters · search lanes · live guide  │
+  │  Core                Sessions · Ether/Jellyfin/Emby/Plex/Silo adapters · search lanes · live guide   │
   │  Player contract     One view API for every platform                                                │
   │  Web engine          Range source · MKV/MP4 demux · WebCodecs + WASM video · WebGPU render + HDR    │
   │                      WASM TrueHD/DTS/E-AC-3 + 46-codec FFmpeg audio · libass · PGS · MSE HLS + ABR  │
   │  Native engines      AetherEngine (Apple) · Media3 ExoPlayer (Android) · libmpv (Windows, Linux)    │
   └──────────────────────────────────────────────┬──────────────────────────────────────────────────────┘
-                                                 │  Vela protocol v0 · Jellyfin · Emby · Plex
+                                                 │  Vela protocol v0 · Jellyfin · Emby · Plex · Silo
                                                  ▼
-                                   Ether  ·  Jellyfin  ·  Emby  ·  Plex
+                               Ether  ·  Jellyfin  ·  Emby  ·  Plex  ·  Silo
 ```
 
 | Path | What lives there |
@@ -288,7 +289,7 @@ Releases are signed inventories. Ether installs them atomically, can roll back, 
 
 1. Run [Ether](https://github.com/braedonsaunders/ether) and create a viewer account.
 2. Open `/vela` on your Ether server in a current Chrome or Edge.
-3. Sign in, then add Jellyfin, Emby or Plex servers from **Profile › Add a server** if you have them.
+3. Sign in, then add Jellyfin, Emby, Plex or Silo servers from **Profile › Add a server** if you have them.
 
 Vela includes no media and no provider accounts. Your servers supply the catalogue and the streams.
 

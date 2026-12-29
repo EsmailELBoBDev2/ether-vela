@@ -1,3 +1,4 @@
+import { useSheetStyles } from '../../sheet-styles';
 import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
@@ -5,7 +6,8 @@ import qrcode from 'qrcode-generator';
 import { useLook } from '../common/look';
 
 export function CompanionPairingCode({ url }: { url: string }) {
-  const { text } = useLook();
+  const { text, sheetPx: px } = useLook();
+  const styles = useSheetStyles(pairingStyles);
   const { path, size } = useMemo(() => {
     const code = qrcode(0, 'M');
     code.addData(url);
@@ -21,7 +23,7 @@ export function CompanionPairingCode({ url }: { url: string }) {
   }, [url]);
   return (
     <View style={styles.container} testID="companion-pairing-code">
-      <Svg width={256} height={256} viewBox={`0 0 ${size} ${size}`} accessibilityLabel="Controller pairing QR code">
+      <Svg width={px(256)} height={px(256)} viewBox={`0 0 ${size} ${size}`} accessibilityLabel="Controller pairing QR code">
         <Rect width={size} height={size} fill="#fff" />
         <Path d={path} fill="#000" />
       </Svg>
@@ -30,7 +32,7 @@ export function CompanionPairingCode({ url }: { url: string }) {
   );
 }
 
-const styles = StyleSheet.create({
+const pairingStyles = StyleSheet.create({
   container: { alignItems: 'center', gap: 8 },
   url: { textAlign: 'center', maxWidth: 288 },
 });

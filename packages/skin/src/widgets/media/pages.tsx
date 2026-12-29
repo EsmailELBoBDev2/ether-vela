@@ -86,13 +86,13 @@ function AlbumPage({ card, detail: _detail }: { card: Card; detail: DetailModel 
           <PillButton icon="shuffle" label={msg('media.ui.shuffle')} onPress={() => play(0, true)} disabled={tracks.length < 2} testID="media-shuffle" />
         </Buttons>
       </Hero>
-      <View style={{ gap: 2, marginBottom: 40 }} testID="media-tracklist">
+      <View style={{ gap: m.look.sheetPx(2), marginBottom: m.look.sheetPx(40) }} testID="media-tracklist">
         {children?.load === 'loading' && !tracks.length ? <ListSkeleton rows={Math.min(10, count || 8)} /> : null}
         {children?.load === 'failed' && !tracks.length ? <ChildrenFailed id={card.id} /> : null}
         {tracks.map((track, i) => (
           <View key={track.id}>
             {discs.size > 1 && (i === 0 || tracks[i - 1]!.media?.disc !== track.media?.disc)
-              ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingTop: i ? 22 : 4, paddingBottom: 8 }}>
+              ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: m.look.sheetPx(10), paddingHorizontal: m.look.sheetPx(14), paddingTop: m.look.sheetPx(i ? 22 : 4), paddingBottom: m.look.sheetPx(8) }}>
                   <Text style={m.text({ 'font-size': '13px', 'font-weight': '700', 'letter-spacing': '0.14em', 'text-transform': 'uppercase', color: '$ui.inkQuiet' })}>{msg('media.ui.disc', { disc: number(track.media?.disc || 1) })}</Text>
                 </View> : null}
             <ListRow number={track.media?.index ? number(track.media.index) : number(i + 1)} title={track.name}
@@ -103,7 +103,7 @@ function AlbumPage({ card, detail: _detail }: { card: Card; detail: DetailModel 
           </View>
         ))}
       </View>
-      {card.summary ? <View style={{ marginBottom: 40 }}><Summary text={card.summary} /></View> : null}
+      {card.summary ? <View style={{ marginBottom: m.look.sheetPx(40) }}><Summary text={card.summary} /></View> : null}
       <FactList card={card} />
       {artist ? <MoreBy artistId={artist.id} name={artist.name} exclude={card.id} /> : null}
     </View>
@@ -114,7 +114,7 @@ function ChildrenFailed({ id, role }: { id: string; role?: string }) {
   const m = useMediaLook();
   const store = useVela();
   return (
-    <View style={{ paddingVertical: 24, gap: 14, alignItems: 'flex-start' }} accessibilityRole="alert">
+    <View style={{ paddingVertical: m.look.sheetPx(24), gap: m.look.sheetPx(14), alignItems: 'flex-start' }} accessibilityRole="alert">
       <Text style={m.text({ 'font-size': '15px', color: '$ui.inkSecondary' })}>{msg('media.ui.loadFailed')}</Text>
       <PillButton compact label={msg('media.ui.retry')} onPress={() => void store.media.children(id, true, role)} testID="media-children-retry" />
     </View>
@@ -123,7 +123,7 @@ function ChildrenFailed({ id, role }: { id: string; role?: string }) {
 
 function ListSkeleton({ rows }: { rows: number }) {
   const m = useMediaLook();
-  return <>{Array.from({ length: rows }, (_, i) => <View key={i} style={{ height: 44, marginVertical: 3, borderRadius: 10, backgroundColor: i % 2 ? m.ui.skeleton : m.ui.skeletonLight }} />)}</>;
+  return <>{Array.from({ length: rows }, (_, i) => <View key={i} style={{ height: m.look.sheetPx(44), marginVertical: m.look.sheetPx(3), borderRadius: m.look.sheetPx(10), backgroundColor: i % 2 ? m.ui.skeleton : m.ui.skeletonLight }} />)}</>;
 }
 
 function MoreBy({ artistId, name, exclude }: { artistId: string; name: string; exclude: string }) {
@@ -135,7 +135,7 @@ function MoreBy({ artistId, name, exclude }: { artistId: string; name: string; e
   if (!albums.length) return null;
   const { size, gap } = tilesPerRow(m, m.small ? 140 : 190, m.small ? width : undefined);
   return (
-    <View style={{ marginBottom: 32 }} onLayout={m.small ? ({ nativeEvent: { layout } }) => {
+    <View style={{ marginBottom: m.look.sheetPx(32) }} onLayout={m.small ? ({ nativeEvent: { layout } }) => {
       // React Native Web rounds the layout width to the nearest pixel.
       if (layout.width > 0) setWidth(layout.width - (Platform.OS === 'web' ? 0.5 : 0));
     } : undefined}>
@@ -207,9 +207,9 @@ function ArtistPage({ card }: { card: Card }) {
         </Buttons> : null}
       </Hero>
       {top.length ? (
-        <View style={{ marginBottom: 44 }}>
+        <View style={{ marginBottom: m.look.sheetPx(44) }}>
           <SectionHeading title={msg('media.ui.songs')} detail={newest?.name} />
-          <View style={{ gap: 2 }}>
+          <View style={{ gap: m.look.sheetPx(2) }}>
             {top.map((track, i) => (
               <ListRow key={track.id} number={number(i + 1)} title={track.name} subtitle={track.media?.parent?.name}
                 trailing={track.media?.clockLabel} current={actions.nowPlaying?.id === track.id} playing={actions.nowPlaying?.playing}
@@ -220,18 +220,18 @@ function ArtistPage({ card }: { card: Card }) {
         </View>
       ) : null}
       {sections.length > 1 ? (
-        <View style={{ marginBottom: 40, gap: m.small ? 16 : 22 }}>
+        <View style={{ marginBottom: m.look.sheetPx(40), gap: m.look.sheetPx(m.small ? 16 : 22) }}>
           <Segmented label={msg('media.ui.sections')} value={section} onChange={setChosen} testID="media-sections"
             options={sections.map(key => ({ id: key, label: childSectionLabel(key) }))} />
           {sectionGrid}
         </View>
       ) : albums.length || videoSection ? (
-        <View style={{ marginBottom: 40 }}>
+        <View style={{ marginBottom: m.look.sheetPx(40) }}>
           <SectionHeading title={childSectionLabel(videoSection ?? 'album')} />
           {sectionGrid}
         </View>
       ) : null}
-      {card.summary ? <View style={{ marginBottom: 40 }}><SectionHeading title={msg('media.ui.details')} /><Summary text={card.summary} /></View> : null}
+      {card.summary ? <View style={{ marginBottom: m.look.sheetPx(40) }}><SectionHeading title={msg('media.ui.details')} /><Summary text={card.summary} /></View> : null}
     </View>
   );
 }
@@ -249,7 +249,7 @@ function VideoGrid({ id, role, load }: { id: string; role: string; load: Loadabl
   if (!items.length && load?.load === 'failed') return <ChildrenFailed id={id} role={role} />;
   if (!items.length && (!load || load.load === 'loading' || load.load === 'idle')) return (
     <TileGrid gap={gap}>
-      {[0, 1, 2].map(i => <View key={i} style={{ width: size, height: Math.round(size * 9 / 16), borderRadius: 10, backgroundColor: i % 2 ? m.ui.skeleton : m.ui.skeletonLight }} />)}
+      {[0, 1, 2].map(i => <View key={i} style={{ width: size, height: Math.round(size * 9 / 16), borderRadius: m.look.sheetPx(10), backgroundColor: i % 2 ? m.ui.skeleton : m.ui.skeletonLight }} />)}
     </TileGrid>
   );
   return (
@@ -319,7 +319,7 @@ function AudiobookPage({ card, detail }: { card: Card; detail: DetailModel }) {
         <Facts items={[total ? durationLabel(total) : '', parts.length ? msg(`media.count.parts.${plural(parts.length)}`, { count: number(parts.length) })
           : chapters.length ? msg(`media.count.chapters.${plural(chapters.length)}`, { count: number(chapters.length) }) : '', card.genres[0] ?? '']} />
         {resumable && total ? (
-          <View style={{ gap: 8, maxWidth: 420, marginTop: 4 }} testID="media-listen-progress">
+          <View style={{ gap: m.look.sheetPx(8), maxWidth: m.look.sheetPx(420), marginTop: m.look.sheetPx(4) }} testID="media-listen-progress">
             <Progress fraction={position / total} height={5} />
             <Text style={m.text({ 'font-size': '13px', color: '$ui.inkQuiet' })}>{joinMeta([msg('media.ui.left', { time: durationLabel(Math.max(0, total - position)) }), chapter?.name])}</Text>
           </View>
@@ -330,16 +330,16 @@ function AudiobookPage({ card, detail }: { card: Card; detail: DetailModel }) {
         </Buttons>
         {!canListen ? <Text style={m.text({ 'font-size': '13px', color: '$ui.inkQuiet' })}>{msg('media.ui.cannotListen')}</Text> : null}
       </Hero>
-      {card.summary ? <View style={{ marginBottom: 44 }}><Summary text={card.summary} serif /></View> : null}
+      {card.summary ? <View style={{ marginBottom: m.look.sheetPx(44) }}><Summary text={card.summary} serif /></View> : null}
       {parts.length ? (
-        <View style={{ marginBottom: 40 }}>
+        <View style={{ marginBottom: m.look.sheetPx(40) }}>
           <SectionHeading title={msg('media.ui.parts')} />
           {parts.map((part, i) => <ListRow key={part.id} number={number(part.media?.index || i + 1)} title={part.name} trailing={part.durationSeconds ? durationLabel(part.durationSeconds) : ''}
             current={actions.nowPlaying?.id === part.id} playing={actions.nowPlaying?.playing} dim={part.played}
             onPress={() => actions.play({ items: parts, index: i, source, picked: true })} testID={`media-part-${part.id}`} />)}
         </View>
       ) : chapters.length ? (
-        <View style={{ marginBottom: 40 }}>
+        <View style={{ marginBottom: m.look.sheetPx(40) }}>
           <SectionHeading title={msg('media.ui.chapters')} detail={total ? durationLabel(total) : undefined} />
           {chapters.map((c, i) => <ListRow key={c.id} number={number(i + 1)} title={c.name} trailing={clock(c.startSeconds)}
             current={actions.nowPlaying?.id === card.id && chapter?.id === c.id} playing={actions.nowPlaying?.playing} dim={c.startSeconds < position && chapter?.id !== c.id}
@@ -379,7 +379,7 @@ function PodcastPage({ card, marked }: { card: Card; marked: string }) {
           style={m.text({ 'font-size': '19px', 'font-weight': '600', color: '$ui.ink' })} /> : null}
         <Facts items={[show && count ? msg(`media.count.episodes.${plural(count)}`, { count: number(count) }) : '', !show && card.durationSeconds ? durationLabel(card.durationSeconds) : '', card.genres[0] ?? '']} />
         {left ? (
-          <View style={{ gap: 8, maxWidth: 420, marginTop: 4 }} testID="media-listen-progress">
+          <View style={{ gap: m.look.sheetPx(8), maxWidth: m.look.sheetPx(420), marginTop: m.look.sheetPx(4) }} testID="media-listen-progress">
             <Progress fraction={card.progressSeconds / card.durationSeconds} height={5} />
             <Text style={m.text({ 'font-size': '13px', color: '$ui.inkQuiet' })}>{msg('media.ui.left', { time: durationLabel(left) })}</Text>
           </View>
@@ -391,9 +391,9 @@ function PodcastPage({ card, marked }: { card: Card; marked: string }) {
         </Buttons>
         {!canListen ? <Text style={m.text({ 'font-size': '13px', color: '$ui.inkQuiet' })}>{msg('media.ui.cannotPlayPodcast')}</Text> : null}
       </Hero>
-      {card.summary ? <View style={{ marginBottom: 44 }}><Summary text={card.summary} /></View> : null}
+      {card.summary ? <View style={{ marginBottom: m.look.sheetPx(44) }}><Summary text={card.summary} /></View> : null}
       {show ? (
-        <View style={{ gap: 2, marginBottom: 40 }} testID="media-episodes">
+        <View style={{ gap: m.look.sheetPx(2), marginBottom: m.look.sheetPx(40) }} testID="media-episodes">
           <SectionHeading title={msg('media.ui.episodes')} />
           {children?.load === 'loading' && !episodes.length ? <ListSkeleton rows={Math.min(10, count || 8)} /> : null}
           {children?.load === 'failed' && !episodes.length ? <ChildrenFailed id={card.id} /> : null}

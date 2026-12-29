@@ -3,6 +3,7 @@ import type { TVFocusGuideView, ViewProps } from 'react-native';
 
 import type { LibraryDirectionPress } from './widgets/library/jump-model';
 import type { FocusAwareClipping } from './viewport-clipping';
+import { tvInterfaceMultiplier, type TvInterfaceSize } from './tv-pixel-scale';
 
 export interface LibraryPressScopeProps extends ViewProps {
   enabled: boolean;
@@ -284,8 +285,9 @@ export function supportsOutsetFocusShadow(): boolean {
 
 /** On a TV, a focused control's outline, drawn outside it so a filled control still shows it; Android
  * TV draws no box shadows. Null elsewhere, and when not focused. */
-export function tvFocusOutline(focused: boolean, color: string) {
-  return isTvFocus() && focused ? { outlineColor: color, outlineWidth: 2, outlineStyle: 'solid' as const, outlineOffset: 3 } : null;
+export function tvFocusOutline(focused: boolean, color: string, size?: TvInterfaceSize) {
+  const scale = tvInterfaceMultiplier(size);
+  return isTvFocus() && focused ? { outlineColor: color, outlineWidth: 2 * scale, outlineStyle: 'solid' as const, outlineOffset: 3 * scale } : null;
 }
 
 /** True when the host uses Vela's built-in D-pad TV keyboard. */

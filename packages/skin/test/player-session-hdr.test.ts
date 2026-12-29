@@ -16,6 +16,7 @@ test('the player hands a terminal decoder refusal to core', () => {
 
 test('the player passes the display refusal alongside the engine switch', () => {
   const { displayRefusal, command, decoder, commands } = handoff('switch');
-  expect(commands).toEqual([[displayRefusal.sessionId, command, 'engine', null, displayRefusal]]);
+  // Neither a published seek nor a marked recovery comes with it.
+  expect(commands).toEqual([[displayRefusal.sessionId, command, 'engine', null, displayRefusal, null, null]]);
   expect(decoder).toEqual([]);
 });

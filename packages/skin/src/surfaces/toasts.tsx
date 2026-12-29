@@ -207,6 +207,7 @@ function Toast({ alert, surface, look, maxHeight, playingChannelId, onDismiss }:
     };
   }, [alert, held, total]);
   const context = useMemo(() => toastContext(alert, playingChannelId), [alert, playingChannelId]);
+  const shade = look.size(SHADE);
   return (
     <View
       accessibilityLiveRegion="polite"
@@ -216,7 +217,7 @@ function Toast({ alert, surface, look, maxHeight, playingChannelId, onDismiss }:
       onFocus={() => setFocus(true)}
       onBlur={() => setFocus(false)}
       // Clipped to its box, with room beside it for its shadow.
-      style={{ margin: -SHADE, padding: SHADE, maxHeight: maxHeight + SHADE * 2, overflow: 'hidden' }}
+      style={{ margin: -shade, padding: shade, maxHeight: maxHeight + shade * 2, overflow: 'hidden' }}
     >
       {surface ? <SurfaceView surface={surface} context={context} host={host} overPicture dismiss={onDismiss} unfocusable={Platform.isTV} /> : <Plain alert={alert} look={look} />}
     </View>
