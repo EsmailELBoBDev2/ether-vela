@@ -153,6 +153,13 @@ export function remainingAppSettings(patch: AppSettingsPatch, sent: AppSettingsP
   return out as AppSettingsPatch;
 }
 
+/** The viewer whose choices the device shows, as a key; '' when nobody is signed in. Offline is still the
+ * same viewer: what they change then waits for the server. */
+export function appSettingsScope(auth: { phase: string; serverId: string; viewerId: string }): string {
+  const known = auth.phase === 'signed-in' || auth.phase === 'offline';
+  return known && auth.serverId && auth.viewerId ? JSON.stringify([auth.serverId, auth.viewerId]) : '';
+}
+
 /** What the sync keeps on the device for one viewer of one server. */
 export interface AppSettingsSyncState {
   /** This device already sent its own choices once (or took the server's). */
@@ -163,11 +170,13 @@ export interface AppSettingsSyncState {
 }
 
 export interface AppSettingsSyncHost {
-  /** The server's copy; null when the server keeps none. Throws when the server cannot be reached. */
+  /** The server's copy; null when the server keeps none. Throws when the server cannot be reached, or
+   * when the device now has another viewer signed in. */
   fetch(): Promise<ServerAppSettings | null>;
   /** Saves a change for this viewer; null when the server keeps none. Throws when it cannot be
-   * reached, or when the device now has another viewer signed in. */
-  save(change: AppSettingsPatch): Promise<ServerAppSettings | null>;
+   * reached, or when the device now has another viewer signed in. A first upload is taken only while
+   * the server keeps nothing yet; otherwise it answers what it has. */
+  save(change: AppSettingsPatch, firstUpload: boolean): Promise<ServerAppSettings | null>;
   /** The device's current choices. */
   local(): AppSettings;
   /** Puts the server's choices on the device (its offline copy included). */
@@ -203,6 +212,10 @@ export class AppSettingsSync {
   private applying = false;
   private stopped = false;
   private sending = false;
+  /** Counts the saves the server answered: a read that was out meanwhile may be older than them. */
+  private saved = 0;
+  /** The start under way: only one asks the server at a time. */
+  private startUnderWay: Promise<void> | undefined;
   /** The device's choices as last accounted for: what a new change is measured against. */
   private shown: AppSettings;
 
@@ -210,8 +223,24 @@ export class AppSettingsSync {
     this.shown = host.local();
   }
 
-  /** Reads the server's copy and settles where the choices live. */
-  async start(): Promise<void> {
+  /** Reads the server's copy and settles where the choices live. A second call joins the one under way. */
+  start(): Promise<void> {
+    this.startUnderWay ??= this.ask().finally(() => { this.startUnderWay = undefined; });
+    return this.startUnderWay;
+  }
+
+  /** Vela came back to the foreground: another device may have changed something since. A change still
+   * waiting here goes first, and its answer brings the server's copy along. */
+  resume(): void {
+    if (this.stopped || this.sending) return;
+    this.clear('timer');
+    this.clear('retry');
+    if (this.mode === 'server' && !emptyPatch(this.host.readState().pending)) void this.send();
+    else void this.start();
+  }
+
+  private async ask(): Promise<void> {
+    const saved = this.saved;
     let reply: ServerAppSettings | null;
     try {
       reply = await this.host.fetch();
@@ -222,23 +251,27 @@ export class AppSettingsSync {
       return;
     }
     if (this.stopped) return;
-    this.failures = 0;
     if (!reply) {
+      this.failures = 0;
       this.mode = 'device';
       return;
     }
     this.mode = 'server';
+    // A save was answered, or is out, since this read began: its answer is the newer one.
+    if (this.sending || saved !== this.saved) return;
     const state = this.host.readState();
     if (!reply.stored && !state.uploaded) {
       // This device's first sign-in to a server that keeps none yet: all its choices go up once.
-      this.host.writeState({ uploaded: false, pending: mergeAppSettings(this.host.local(), state.pending ?? {}) });
-      await this.send();
+      await this.send(true);
       return;
     }
     // The server's copy, with this device's unsent changes still on top until the server has them.
-    this.put(mergeAppSettings(reply.settings, state.pending ?? {}));
-    this.host.writeState({ uploaded: true, ...(emptyPatch(state.pending) ? {} : { pending: state.pending }) });
-    if (!emptyPatch(state.pending)) await this.send();
+    // What it already has is not sent again: the answer to an earlier save may have been lost.
+    const pending = remainingAppSettings(state.pending ?? {}, reply.settings);
+    this.put(mergeAppSettings(reply.settings, pending));
+    this.host.writeState({ uploaded: true, ...(emptyPatch(pending) ? {} : { pending }) });
+    if (emptyPatch(pending)) this.failures = 0;
+    else await this.send();
   }
 
   /** The viewer changed something on this device. */
@@ -250,17 +283,17 @@ export class AppSettingsSync {
     if (emptyPatch(change) || this.mode === 'device') return;
     const state = this.host.readState();
     this.host.writeState({ ...state, pending: mergeAppSettings(state.pending ?? {}, change) });
-    if (this.mode === 'offline') {
-      // Someone is here: ask again now rather than at the next wait.
-      this.clear('retry');
-      void this.start();
-      return;
-    }
-    if (this.mode !== 'server') return; // `starting` sends it once the server answers.
+    if (this.mode === 'starting') return; // Sent once the server answers.
     this.clear('timer');
     this.timer = this.set(() => {
       this.timer = undefined;
-      void this.send();
+      if (this.mode === 'offline') {
+        // Someone is here: ask again now rather than at the next wait.
+        this.clear('retry');
+        void this.start();
+      } else {
+        void this.send();
+      }
     }, APP_SETTINGS_SAVE_DELAY_MS);
   }
 
@@ -274,28 +307,34 @@ export class AppSettingsSync {
     this.stopped = true;
   }
 
-  private async send(): Promise<void> {
+  private async send(firstUpload = false): Promise<void> {
     if (this.sending) return;
-    const sent = this.host.readState().pending;
+    const { pending } = this.host.readState();
+    const sent = firstUpload ? mergeAppSettings(this.host.local(), pending ?? {}) : pending;
     if (emptyPatch(sent)) return;
     this.sending = true;
     let reply: ServerAppSettings | null;
     try {
-      reply = await this.host.save(sent!);
+      reply = await this.host.save(sent!, firstUpload);
     } catch {
-      // Kept with this viewer; tried again after a wait, and at the next start in any case.
-      if (!this.stopped) this.later(() => void this.send());
+      // Kept with this viewer; tried again after a wait, and at the next start in any case. The save
+      // may have arrived and only its answer got lost, so the server is asked first.
+      if (this.stopped) return;
+      this.mode = 'offline';
+      this.later(() => void this.start());
       return;
     } finally {
       this.sending = false;
     }
     this.failures = 0;
+    this.saved += 1;
     if (!reply) {
       if (!this.stopped) this.mode = 'device';
       return;
     }
-    // A change made while this one was on its way is still to be sent.
-    const left = remainingAppSettings(this.host.readState().pending ?? {}, sent!);
+    // A change made while this one was on its way is still to be sent. A first upload may have been
+    // answered with settings someone saved just before: those stand, except for what was changed here.
+    const left = remainingAppSettings(this.host.readState().pending ?? {}, firstUpload ? reply.settings : sent!);
     this.host.writeState({ uploaded: true, ...(emptyPatch(left) ? {} : { pending: left }) });
     if (this.stopped) return;
     // The server's answer holds other devices' changes and what it refused (brain rot for a Kids

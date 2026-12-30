@@ -1,7 +1,11 @@
-import { expect, test } from 'bun:test';
-import { appSettingsChanges, appSettingsFrom, appSettingsParts, AppSettingsSync, mergeAppSettings, remainingAppSettings, serverAppSettings, type AppSettings, type AppSettingsPatch, type AppSettingsSyncHost, type AppSettingsSyncState, type ServerAppSettings } from '../src/app-settings';
+import { afterEach, expect, test } from 'bun:test';
+import { EtherAdapter } from '../src/adapter/ether';
+import { appSettingsChanges, appSettingsFrom, appSettingsParts, appSettingsScope, AppSettingsSync, mergeAppSettings, remainingAppSettings, serverAppSettings, type AppSettings, type AppSettingsPatch, type AppSettingsSyncHost, type AppSettingsSyncState, type ServerAppSettings } from '../src/app-settings';
 import { DEFAULT_SIDE_CLIP } from '../src/side-clip';
 import { storedPlayerSettings } from '../src/store/player-settings';
+import { FakeCredentials, restoreFetch, routeFetch, tokens } from './helpers';
+
+afterEach(restoreFetch);
 
 const defaults = (): AppSettings => {
   const { player, clip } = appSettingsParts({});
@@ -309,4 +313,187 @@ test('changes, merges and what is left are measured field by field', () => {
   expect(mergeAppSettings(a, appSettingsChanges(a, b))).toEqual(b);
   const sent: AppSettingsPatch = { autoplayNext: false, brainRot: { url: 'a' } };
   expect(remainingAppSettings({ autoplayNext: false, brainRot: { url: 'ab', show: 'corner' } }, sent)).toEqual({ brainRot: { url: 'ab', show: 'corner' } });
+});
+
+test('someone offline is the same viewer, someone signed out is not', () => {
+  const viewer = { serverId: 'home', viewerId: 'anna' };
+  const signedIn = appSettingsScope({ phase: 'signed-in', ...viewer });
+  expect(signedIn).not.toBe('');
+  expect(appSettingsScope({ phase: 'offline', ...viewer })).toBe(signedIn);
+  expect(appSettingsScope({ phase: 'signed-in', ...viewer, viewerId: 'ben' })).not.toBe(signedIn);
+  for (const phase of ['starting', 'redeeming', 'signed-out']) expect(appSettingsScope({ phase, ...viewer })).toBe('');
+  expect(appSettingsScope({ phase: 'offline', serverId: 'home', viewerId: '' })).toBe('');
+});
+
+test('Skip intro changed after an offline start is sent on reconnect, not replaced', async () => {
+  const srv = server({ settings: { ...defaults(), skipIntro: 'off', autoplayNext: false }, stored: true });
+  srv.reachable(false);
+  const d = device(srv, defaults(), { uploaded: true });
+  const sync = new AppSettingsSync(d.host);
+  await sync.start();
+  d.local = { ...d.local, skipIntro: 'automatic' };
+  sync.changed();
+  srv.reachable(true);
+  sync.resume();
+  await d.settle();
+  expect(srv.saves).toEqual([{ skipIntro: 'automatic' }]);
+  expect(srv.remote!.settings).toEqual({ ...defaults(), skipIntro: 'automatic', autoplayNext: false });
+  expect(d.local).toEqual(srv.remote!.settings);
+  expect(d.state).toEqual({ uploaded: true });
+  expect(d.timers.size).toBe(0);
+});
+
+test('back in the foreground it takes what changed elsewhere, its own waiting change first', async () => {
+  const srv = server({ settings: defaults(), stored: true });
+  const d = device(srv, defaults(), { uploaded: true });
+  const sync = new AppSettingsSync(d.host);
+  await sync.start();
+  await srv.save({ autoplayNext: false });
+  sync.resume();
+  await d.settle();
+  expect(d.local.autoplayNext).toBe(false);
+
+  await srv.save({ skipRecap: 'off' });
+  d.local = { ...d.local, skipIntro: 'automatic' };
+  sync.changed();
+  let asked = 0;
+  const { fetch } = d.host;
+  d.host.fetch = () => { asked += 1; return fetch(); };
+  sync.resume();
+  await d.settle();
+  expect(asked).toBe(0);
+  expect(srv.saves.at(-1)).toEqual({ skipIntro: 'automatic' });
+  expect(d.local).toEqual({ ...defaults(), autoplayNext: false, skipRecap: 'off', skipIntro: 'automatic' });
+  expect(d.timers.size).toBe(0);
+  sync.stop();
+  sync.resume();
+  await d.settle();
+  expect(asked).toBe(0);
+});
+
+test('a read that was out while a change was saved does not bring the old value back', async () => {
+  const srv = server({ settings: defaults(), stored: true });
+  const d = device(srv, defaults(), { uploaded: true });
+  const sync = new AppSettingsSync(d.host);
+  await sync.start();
+  let answer!: () => void;
+  const { fetch } = d.host;
+  d.host.fetch = async () => {
+    const old = await fetch();
+    await new Promise<void>(resolve => { answer = resolve; });
+    return old;
+  };
+  sync.resume();
+  await d.settle();
+  d.local = { ...d.local, skipIntro: 'off' };
+  sync.changed();
+  await d.fire();
+  answer();
+  await d.settle();
+  expect(d.local.skipIntro).toBe('off');
+  expect(srv.saves).toEqual([{ skipIntro: 'off' }]);
+});
+
+test('a first upload says so, and the device follows an answer that differs', async () => {
+  const srv = server({ settings: defaults(), stored: false });
+  const d = device(srv, { ...defaults(), skipCredits: 'off' });
+  const owners = { ...defaults(), stillWatching: 5 as const, hideSpoilers: { stills: true, summaries: true, names: true } };
+  const uploads: [AppSettingsPatch, boolean][] = [];
+  // The owner saves something between this device's read and its upload.
+  d.host.save = async (change, firstUpload) => {
+    uploads.push([change, firstUpload]);
+    return { settings: owners, stored: true };
+  };
+  await new AppSettingsSync(d.host).start();
+  expect(uploads).toEqual([[{ ...defaults(), skipCredits: 'off' }, true]]);
+  expect(d.local).toEqual(owners);
+  expect(d.state).toEqual({ uploaded: true });
+  expect(d.timers.size).toBe(0);
+});
+
+test('a first upload that failed never overwrites what was saved meanwhile', async () => {
+  const srv = server({ settings: defaults(), stored: false });
+  const d = device(srv, { ...defaults(), skipCredits: 'off' });
+  const { save } = d.host;
+  d.host.save = async () => { throw new Error('offline'); };
+  await new AppSettingsSync(d.host).start();
+  d.host.save = save;
+  await srv.save({ stillWatching: 5 });
+  await d.fire();
+  expect(srv.saves).toEqual([{ stillWatching: 5 }]);
+  expect(d.local).toEqual({ ...defaults(), stillWatching: 5 });
+});
+
+test('a save whose answer got lost is not sent again', async () => {
+  const srv = server({ settings: defaults(), stored: true });
+  const d = device(srv, defaults(), { uploaded: true });
+  const sync = new AppSettingsSync(d.host);
+  await sync.start();
+  const { save } = d.host;
+  d.host.save = async (change, firstUpload) => { await save(change, firstUpload); throw new Error('no answer'); };
+  d.local = { ...d.local, skipIntro: 'off' };
+  sync.changed();
+  await d.fire();
+  expect(d.state.pending).toEqual({ skipIntro: 'off' });
+  d.host.save = save;
+  // Another device changes something else before the retry.
+  await srv.save({ autoplayNext: false });
+  await d.fire();
+  expect(srv.saves).toEqual([{ skipIntro: 'off' }, { autoplayNext: false }]);
+  expect(d.local).toEqual({ ...defaults(), skipIntro: 'off', autoplayNext: false });
+  expect(d.state).toEqual({ uploaded: true });
+  expect(d.timers.size).toBe(0);
+});
+
+const appSettingsRoutes = {
+  'GET /vela/v0/capabilities': { features: { appSettings: { available: true } } },
+  'GET /vela/v0/app-settings': { settings: {}, stored: false },
+  'PUT /vela/v0/app-settings': { settings: {}, stored: true },
+};
+
+test('a profile switch while a save waits: the change does not go out with the other login', async () => {
+  const seen = routeFetch(appSettingsRoutes);
+  const credentials = new FakeCredentials(tokens('annas-login', 'anna'));
+  const ether = new EtherAdapter('https://ether.example', credentials, 'app-settings-test');
+  await ether.saveAppSettings('anna', { skipIntro: 'off' }, true);
+  expect(seen.at(-1)?.headers.get('Authorization')).toBe('Bearer annas-login');
+  expect(seen.at(-1)?.body).toMatchObject({ settings: { skipIntro: 'off' }, firstUpload: true });
+  await ether.saveAppSettings('anna', { skipIntro: 'off' });
+  expect(seen.at(-1)?.body).not.toHaveProperty('firstUpload');
+
+  // The next viewer's login is in place; the app still shows Anna.
+  credentials.current = tokens('bens-login', 'ben');
+  const before = seen.length;
+  await expect(ether.saveAppSettings('anna', { skipIntro: 'automatic' })).rejects.toThrow('Another viewer');
+  await expect(ether.appSettings('anna')).rejects.toThrow('Another viewer');
+  expect(seen).toHaveLength(before);
+});
+
+test('an answer that arrives after a profile switch is not used', async () => {
+  const credentials = new FakeCredentials(tokens('annas-login', 'anna'));
+  routeFetch({ ...appSettingsRoutes, 'GET /vela/v0/app-settings': () => {
+    credentials.current = tokens('bens-login', 'ben');
+    return { settings: {}, stored: true };
+  } });
+  const ether = new EtherAdapter('https://ether.example', credentials, 'app-settings-test');
+  await expect(ether.appSettings('anna')).rejects.toThrow('Another viewer');
+});
+
+test('an expired login is refreshed, unless the refresh finds another viewer', async () => {
+  const credentials = new FakeCredentials(tokens('old', 'anna'));
+  let next = tokens('new', 'anna');
+  const seen = routeFetch({ ...appSettingsRoutes,
+    'PUT /vela/v0/app-settings': ({ headers }: { headers: Headers }) => headers.get('Authorization') === 'Bearer old'
+      ? Response.json({ error: { class: 'auth', code: 'unauthorized', message: 'Expired', retry: { allowed: false } } }, { status: 401 })
+      : { settings: {}, stored: true },
+    'POST /vela/v0/auth/refresh': () => next,
+  });
+  const ether = new EtherAdapter('https://ether.example', credentials, 'app-settings-test');
+  await ether.saveAppSettings('anna', { skipIntro: 'off' });
+  expect(seen.at(-1)?.headers.get('Authorization')).toBe('Bearer new');
+
+  credentials.current = tokens('old', 'anna');
+  next = tokens('bens-login', 'ben');
+  await expect(ether.saveAppSettings('anna', { skipIntro: 'off' })).rejects.toThrow('Another viewer');
+  expect(seen.filter(request => request.method === 'PUT' && request.headers.get('Authorization') === 'Bearer bens-login')).toHaveLength(0);
 });

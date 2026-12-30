@@ -1,17 +1,12 @@
 // The viewer's Settings choices follow them across devices: an Ether server with app settings keeps
 // them (the owner can change them from the console too), and this device keeps the last copy for
-// offline use. The server's copy wins when Vela starts or the viewer changes; the first sign-in to a
-// server that has none sends this device's choices once. A server without app settings (an older
-// Ether, Plex, Jellyfin) leaves them on this device, as before. See AppSettingsSync in @vela/core.
+// offline use. The server's copy wins when Vela starts, comes back to the foreground or changes
+// viewer; the first sign-in to a server that has none sends this device's choices once. A server
+// without app settings (an older Ether, Plex, Jellyfin) leaves them on this device, as before. See AppSettingsSync in @vela/core.
 import { useEffect } from 'react';
-import { appSettingsFrom, appSettingsParts, AppSettingsSync, storedPlayerSettings, type AppSettingsSyncState, type Vela } from '@vela/core';
-
-/** The signed-in viewer of the store, as a key; '' when nobody is. */
-function viewerScope(store: Vela): string {
-  const { auth } = store.getState();
-  return auth.phase === 'signed-in' && auth.serverId && auth.viewerId ? JSON.stringify([auth.serverId, auth.viewerId]) : '';
-}
+import { appSettingsFrom, appSettingsScope, appSettingsParts, AppSettingsSync, storedPlayerSettings, type AppSettingsSyncState, type Vela } from '@vela/core';
 import { preferences } from './data/preferences';
+import { watchViewerVisibility } from './data/viewer-visibility';
 import { readSideClip, sideClipScope, subscribeSideClip, writeSideClip } from './side-clip-preference';
 
 const SYNC_STATE = 'app-settings-sync';
@@ -31,15 +26,19 @@ export function useAppSettingsSync(store: Vela): void {
     let scope = '';
     let sync: AppSettingsSync | null = null;
     let player: unknown;
+    let phase = '';
     const update = () => {
       const { auth, playerSettings } = store.getState();
-      const next = viewerScope(store);
+      const next = appSettingsScope(auth);
+      const reconnected = phase === 'offline' && auth.phase === 'signed-in';
+      phase = auth.phase;
       if (next === scope) {
         // Most store updates (player ticks above all) leave the settings alone.
         if (playerSettings !== player) {
           player = playerSettings;
           sync?.changed();
         }
+        if (reconnected) sync?.resume();
         return;
       }
       player = playerSettings;
@@ -48,15 +47,13 @@ export function useAppSettingsSync(store: Vela): void {
       scope = next;
       if (!next) return;
       const clipScope = sideClipScope(auth.serverId, auth.viewerId);
+      const viewer = { serverId: auth.serverId, viewerId: auth.viewerId };
       const stateKey = `${SYNC_STATE}.${next}`;
       const started = new AppSettingsSync({
-        fetch: () => store.playerSettings.serverAppSettings(),
-        // A change goes only to the viewer who made it: after a profile switch the session belongs
-        // to someone else, and the change waits for this viewer's next start instead.
-        save: async change => {
-          if (viewerScope(store) !== next) throw new Error('Another viewer is signed in.');
-          return store.playerSettings.saveServerAppSettings(change);
-        },
+        // Both go out with this viewer's login or not at all: after a profile switch the session belongs
+        // to someone else, and a change waits for this viewer's next start instead.
+        fetch: () => store.playerSettings.serverAppSettings(viewer),
+        save: (change, firstUpload) => store.playerSettings.saveServerAppSettings(viewer, change, firstUpload),
         local: () => appSettingsFrom(storedPlayerSettings(store.getState().playerSettings), readSideClip(clipScope)),
         apply: settings => {
           const { player, clip } = appSettingsParts(settings);
@@ -73,9 +70,15 @@ export function useAppSettingsSync(store: Vela): void {
     update();
     const unsubscribe = store.subscribe(update);
     const unsubscribeClip = subscribeSideClip(() => sync?.changed());
+    let away: boolean | undefined;
+    const stopWatching = watchViewerVisibility(value => {
+      if (away && !value) sync?.resume();
+      away = value;
+    });
     return () => {
       unsubscribe();
       unsubscribeClip();
+      stopWatching();
       sync?.stop();
     };
   }, [store]);
