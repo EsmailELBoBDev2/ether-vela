@@ -6,19 +6,42 @@ internal class PathRecovery {
   private val refused = mutableSetOf<String>()
   private val requested = mutableSetOf<String>()
   private var prepared = false
+  private data class Pending(val key: String, val source: Int, val seek: Int, val prepare: Boolean)
+  private var pending: Pending? = null
+
+  fun waiting(plan: PlaybackPlan) = session == plan.sessionId &&
+    pending?.source == plan.sourceGeneration && pending?.seek == plan.seekGeneration
+
+  fun preparing(plan: PlaybackPlan) = waiting(plan) && pending?.prepare == true
+
+  fun retire() { pending = null }
+
+  fun refuse(result: Map<String, Any?>, plan: PlaybackPlan): List<String>? {
+    val request = pending ?: return null
+    if (!waiting(plan) || result["idempotencyKey"] != request.key || result["sessionId"] != session ||
+      result.int("sourceGeneration") != request.source || result.int("seekGeneration") != request.seek) return null
+    retire()
+    return (result["smallerPathIds"] as? List<*>)?.filterIsInstance<String>().orEmpty()
+  }
+
+  private fun request(fields: Map<String, Any?>, plan: PlaybackPlan, prepare: Boolean = false): Map<String, Any?> {
+    val key = java.util.UUID.randomUUID().toString()
+    pending = Pending(key, plan.sourceGeneration, plan.seekGeneration, prepare)
+    return fields + ("idempotencyKey" to key)
+  }
   private var liveRecoveryAt = Long.MIN_VALUE
 
-  fun next(plan: PlaybackPlan, position: Double): Map<String, Any?>? {
+  fun next(plan: PlaybackPlan, position: Double, smaller: List<String> = emptyList()): Map<String, Any?>? {
     adopt(plan)
     refused.add(plan.selectedPathId)
-    val path = alternate(plan)
+    val path = alternate(plan, smaller)
     if (path != null) {
       requested.add(path.id)
-      return mapOf("kind" to "switch", "pathId" to path.id, "atSeconds" to position.coerceAtLeast(0.0))
+      return request(mapOf("kind" to "switch", "pathId" to path.id, "atSeconds" to position.coerceAtLeast(0.0)), plan)
     }
     if (!prepared && plan.fallbackState == "idle") {
       prepared = true
-      return mapOf("kind" to "prepare-fallback", "maxBitrate" to 20_000_000)
+      return request(mapOf("kind" to "prepare-fallback", "maxBitrate" to 20_000_000), plan, prepare = true)
     }
     return null
   }
@@ -29,12 +52,13 @@ internal class PathRecovery {
     return plan.selectedPath?.kind != "transcode" && alternate(plan)?.kind == "transcode"
   }
 
-  private fun alternate(plan: PlaybackPlan): PlanPath? {
+  private fun alternate(plan: PlaybackPlan, smaller: List<String> = emptyList()): PlanPath? {
     val candidates = plan.paths.filter {
       it.id != plan.selectedPathId && it.id !in refused && it.id !in requested &&
         it.readiness in listOf("ready", "on-demand")
     }
-    return candidates.firstOrNull { it.kind == "transcode" } ?: candidates.firstOrNull()
+    return smaller.firstNotNullOfOrNull { id -> candidates.firstOrNull { it.id == id } }
+      ?: candidates.firstOrNull { it.kind == "transcode" } ?: candidates.firstOrNull()
   }
 
   private fun adopt(plan: PlaybackPlan) {
@@ -43,6 +67,7 @@ internal class PathRecovery {
       refused.clear()
       requested.clear()
       prepared = false
+      retire()
       liveRecoveryAt = Long.MIN_VALUE
     }
   }

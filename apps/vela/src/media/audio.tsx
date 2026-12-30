@@ -1,3 +1,4 @@
+import { sheetScale } from '@vela/skin/src/tv-scale';
 // The app's audio: the platform engine attached to the store's queue, the system's media
 // session kept in step, and the mini player and Now Playing drawn over every route.
 import { MODAL_DIALOG_PROPS } from '@vela/skin/src/route-focus-policy';
@@ -233,12 +234,14 @@ export function AudioDock({ children }: { children: ReactNode }) {
     ? <FocusBoundary active={routeActive} style={screenStyle}>{children}</FocusBoundary>
     : children;
   if (!host || !nowPlayingHost) return <>{screens}</>;
-  const bottom = Math.max(14, safeBottom + 10);
+  const scale = sheetScale(host.viewport.height, host.viewport.tvInterfaceSize);
+  const miniHeight = MINI_PLAYER_HEIGHT * scale;
+  const bottom = Math.max(14 * scale, safeBottom + 10 * scale);
   const miniPlayerShown = playing && !open && !inMusicShell;
   const still = host.env.still;
   // Now Playing rises out of the mini player and sinks back into it: its top starts and ends at the
   // bar's top edge while the bar fades out under it, then in again (presence.tsx).
-  const fromBar = Math.max(0, host.viewport.height - bottom - MINI_PLAYER_HEIGHT);
+  const fromBar = Math.max(0, host.viewport.height - bottom - miniHeight);
   // A TV fades Now Playing in where it stands: risen from the bar, it was far below the screen when
   // it took focus, and tvOS scrolled its page to the transport, leaving the artwork and the Up Next
   // tabs above the screen.
@@ -261,7 +264,7 @@ export function AudioDock({ children }: { children: ReactNode }) {
   );
   return (
     <>
-      <MiniPlayerInset.Provider value={miniPlayerShown ? bottom + MINI_PLAYER_HEIGHT : 0}>
+      <MiniPlayerInset.Provider value={miniPlayerShown ? bottom + miniHeight : 0}>
         {screens}
       </MiniPlayerInset.Provider>
       <HostContext.Provider value={host}>
@@ -271,7 +274,7 @@ export function AudioDock({ children }: { children: ReactNode }) {
                 (the nav, the music rail, a page's bands): a full-screen layer under the mini player kept
                 the remote from leaving it, or a page, for any of them. On a TV the mini player's layer
                 is only as tall as the bar, and Now Playing has a layer of its own while it is open. */}
-            <View pointerEvents="box-none" style={Platform.isTV ? [dockStrip, { height: bottom + MINI_PLAYER_HEIGHT }] : fill}>
+            <View pointerEvents="box-none" style={Platform.isTV ? [dockStrip, { height: bottom + miniHeight }] : fill}>
               <Presence shown={miniPlayerShown} still={still} offstage={{ y: 18, scale: 0.98 }} exitMs={MOTION.quick} style={fill}>
                 <MiniPlayer onOpen={() => setOpen(true)} bottom={bottom} />
               </Presence>

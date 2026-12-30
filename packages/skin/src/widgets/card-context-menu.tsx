@@ -1,3 +1,5 @@
+import { SYMBOLS } from '../icons';
+import { useNativeMixedList } from '../native-list';
 import { audioCardsOf, msg, type Card, type TitleActions } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import { forwardRef, Fragment, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
@@ -8,6 +10,7 @@ import {
   StyleSheet,
   Text,
   TVFocusGuideView,
+  useWindowDimensions,
   View,
   type LayoutChangeEvent,
   type NativeSyntheticEvent,
@@ -200,8 +203,10 @@ export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, an
   run(action: Action, dismiss: DismissMenu): void;
 }) {
   const host = useHost();
-  const look = useLook();
-  const [menuSize, setMenuSize] = useState<Size>({ width: PANEL_WIDTH, height: 1 });
+  const look = useLook('sheet');
+  const NativeList = useNativeMixedList();
+  const { fontScale } = useWindowDimensions();
+  const [menuSize, setMenuSize] = useState<Size>({ width: look.sheetPx(PANEL_WIDTH), height: 1 });
   const first = useRef<ComponentRef<typeof FocusPressable> | null>(null);
   const guide = useRef<Focusable | null>(null);
   const layerRef = useRef<unknown>(null);
@@ -221,20 +226,20 @@ export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, an
 
   const focusFirst = mode === 'keyboard' || mode === 'tv';
   useEffect(() => {
-    if (!focusFirst || menuSize.height <= 1) return;
+    if (NativeList || !focusFirst || menuSize.height <= 1) return;
     const frame = requestAnimationFrame(() => {
       const target = first.current as unknown as Focusable | null;
       if (target?.requestTVFocus) target.requestTVFocus();
       else target?.focus?.();
     });
     return () => cancelAnimationFrame(frame);
-  }, [focusFirst, menuSize.height]);
+  }, [NativeList, focusFirst, menuSize.height]);
 
   // While something is queued the mini player floats over every screen, above this menu too (on
   // iPhone it has a window of its own): the menu fits above it, or its last items sat under the bar
   // and a tap on "Go to album" opened Now Playing.
   const queued = useVelaState(state => !!state.audio.queue);
-  const dock = queued ? MINI_PLAYER_HEIGHT + Math.max(14, host.viewport.insets.bottom + 10) : 0;
+  const dock = queued ? look.sheetPx(MINI_PLAYER_HEIGHT) + Math.max(look.sheetPx(14), host.viewport.insets.bottom + look.sheetPx(10)) : 0;
   const viewport = cardMenuViewport(host.viewport, host.viewport.insets.bottom, dock);
   const placement = anchor.kind === 'point'
     ? placeAtPoint(anchor.point, menuSize, viewport)
@@ -328,7 +333,7 @@ export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, an
   const skin = `${host.doc.id} ${host.doc.name}`.toLowerCase();
   const kids = skin.includes('kids');
   const broadcast = skin.includes('broadcast');
-  const radius = kids ? 20 : broadcast ? 5 : 13;
+  const radius = look.sheetPx(kids ? 20 : broadcast ? 5 : 13);
   const Trap = Platform.isTV ? TVFocusGuideView : View;
 
   return (
@@ -355,14 +360,14 @@ export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, an
               panelStyle,
               { borderRadius: radius },
               {
-                position: 'absolute', left: placement.x, top: placement.y, maxHeight: Math.max(0, viewport.height - 24), overflow: 'hidden',
+                position: 'absolute', left: placement.x, top: placement.y, maxHeight: Math.max(0, viewport.height - look.sheetPx(24)), overflow: 'hidden',
               } as ViewStyle,
               presenceStyle(measured && !leaving, { opacity: 1, scale: 0.96, y: -4 }, still, MOTION.enter, MOTION.quick),
               still ? null : { transitionProperty: 'transform' } as ViewStyle,
               measured ? null : { opacity: 0 },
             ]}
           >
-            <View style={{ paddingHorizontal: 12, paddingTop: 9, paddingBottom: 10, gap: 2 }}>
+            <View style={{ paddingHorizontal: look.sheetPx(12), paddingTop: look.sheetPx(9), paddingBottom: look.sheetPx(10), gap: look.sheetPx(2) }}>
               <Text numberOfLines={1} style={look.text({
                 'font-size': kids ? '15px' : '13px',
                 'font-weight': kids ? '750' : '650',
@@ -372,17 +377,31 @@ export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, an
               })}>{title}</Text>
               {meta ? <Text style={look.text({ 'font-size': '12px', 'font-weight': '550', color: '$ui.inkQuiet' })}>{meta}</Text> : null}
             </View>
-            <View style={[look.box({ height: '1px', 'background-color': '$ui.glassEdge' }), { marginHorizontal: 6 }]} />
-            <ScrollView style={{ flexGrow: 0, flexShrink: 1, minHeight: 0 }} contentContainerStyle={{ gap: 2 }} keyboardShouldPersistTaps="handled">
+            <View style={[look.box({ height: '1px', 'background-color': '$ui.glassEdge' }), { marginHorizontal: look.sheetPx(6) }]} />
+            {NativeList ? <>
+              <NativeList autoFocus={focusFirst} active={!leaving && !handoff} onClose={() => dismiss()} still={still}
+                rows={actions.map(action => ({ id: action.id, testID: `card-context-${action.id}`, title: action.label,
+                  kind: 'action', icon: SYMBOLS[menuSymbols[action.icon]], disabled: busy, warning: action.tone === 'warning' }))}
+                onPick={({ id }) => {
+                  const action = actions.find(item => item.id === id);
+                  if (action && !pendingAction.current && !leaving) run(action, dismiss);
+                }}
+                style={{ flexShrink: 1, minHeight: 0, height: actions.length * look.sheetPx(42) * Math.max(1, fontScale) }}
+                look={{ height: look.sheetPx(42), inset: look.sheetPx(1), titleSize: look.sheetPx(14), titleWeight: kids ? '650' : '480',
+                  font: look.text({ 'font-size': '14px' }).fontFamily, radius: look.sheetPx(kids ? 14 : broadcast ? 3 : 9),
+                  padding: look.sheetPx(10), gap: look.sheetPx(11), ink: look.ui.ink, secondary: look.ui.inkSecondary,
+                  accent: look.ui.accent, warning: look.ui.live, focus: look.ui.controlHover, focusEdge: look.ui.accent }} />
+              {error ? <Text accessibilityRole="alert" style={[look.text({ 'font-size': '13px', color: '$ui.accent' }), { padding: 10 }]}>{error}</Text> : null}
+            </> : <ScrollView style={{ flexGrow: 0, flexShrink: 1, minHeight: 0 }} contentContainerStyle={{ gap: look.sheetPx(2) }} keyboardShouldPersistTaps="handled">
               <Trap
                 ref={Platform.isTV ? (guide as never) : undefined}
                 {...(Platform.isTV ? { autoFocus: true, trapFocusUp: true, trapFocusDown: true, trapFocusLeft: true, trapFocusRight: true } : {})}
-                style={{ gap: 2 }}
+                style={{ gap: look.sheetPx(2) }}
               >
                 {actions.map((action, index) => (
                   <Fragment key={action.id}>
                     {index > 0 && actions[index - 1]?.group !== action.group
-                      ? <View style={[look.box({ height: '1px', 'background-color': '$ui.glassEdge' }), { marginHorizontal: 6, marginVertical: 4 }]} />
+                      ? <View style={[look.box({ height: '1px', 'background-color': '$ui.glassEdge' }), { marginHorizontal: look.sheetPx(6), marginVertical: 4 }]} />
                       : null}
                     <MenuItem
                       ref={index === 0 ? first : undefined}
@@ -396,13 +415,21 @@ export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, an
                 ))}
               </Trap>
               {error ? <Text accessibilityRole="alert" style={[look.text({ 'font-size': '13px', color: '$ui.accent' }), { padding: 10 }]}>{error}</Text> : null}
-            </ScrollView>
+            </ScrollView>}
           </Reanimated.View>
         </View>
       </Modal>
     </DismissScope>
   );
 }
+
+const menuSymbols: Record<MenuAction['icon'], string> = {
+  play: 'play-fill', restart: 'restart', info: 'info', checked: 'check-circle', unchecked: 'circle',
+  external: 'external', copy: 'copy', 'thumbs-up': 'thumbs-up', 'thumbs-down': 'thumbs-down',
+  heart: 'heart', 'heart-filled': 'heart-fill', bookmark: 'bookmark', 'bookmark-filled': 'bookmark-fill',
+  remove: 'remove', hide: 'eye-off', show: 'layers', season: 'list', 'playlist-add': 'playlist-add', multiview: 'multiview',
+  up: 'arrow-up', down: 'arrow-down', 'play-next': 'play-next', queue: 'queue', artist: 'artist', album: 'album',
+};
 
 const MenuItem = forwardRef<ComponentRef<typeof FocusPressable>, {
   action: MenuAction;
@@ -411,7 +438,7 @@ const MenuItem = forwardRef<ComponentRef<typeof FocusPressable>, {
   bold: boolean;
   run(): void;
 }>(function MenuItem({ action, disabled, radius, bold, run }, ref) {
-  const look = useLook();
+  const look = useLook('sheet');
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);
   const [pressed, setPressed] = useState(false);
@@ -419,13 +446,6 @@ const MenuItem = forwardRef<ComponentRef<typeof FocusPressable>, {
   const insetRing = focus && !supportsOutsetFocusShadow();
   const warning = action.tone === 'warning';
   const colour = warning ? look.ui.live : look.ui.ink;
-  const symbols: Record<MenuAction['icon'], string> = {
-    play: 'play-fill', restart: 'restart', info: 'info', checked: 'check-circle', unchecked: 'circle',
-    external: 'external', copy: 'copy', 'thumbs-up': 'thumbs-up', 'thumbs-down': 'thumbs-down',
-    heart: 'heart', 'heart-filled': 'heart-fill', bookmark: 'bookmark', 'bookmark-filled': 'bookmark-fill',
-    remove: 'remove', hide: 'eye-off', show: 'layers', season: 'list', 'playlist-add': 'playlist-add', multiview: 'multiview',
-    up: 'arrow-up', down: 'arrow-down', 'play-next': 'play-next', queue: 'queue', artist: 'artist', album: 'album',
-  };
   const move = (event: NativeSyntheticEvent<unknown> & { key?: string; currentTarget?: unknown }) => {
     if (!web) return;
     const key = event.key ?? (event as unknown as { nativeEvent?: { key?: string } }).nativeEvent?.key;
@@ -467,7 +487,7 @@ const MenuItem = forwardRef<ComponentRef<typeof FocusPressable>, {
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 11 }}>
         <View style={{ width: 22, height: 22, alignItems: 'center', justifyContent: 'center', opacity: warning ? 0.82 : 0.92 }}>
-          <Glyph symbol={symbols[action.icon]} size={18} color={colour} />
+          <Glyph symbol={menuSymbols[action.icon]} size={18} color={colour} />
         </View>
         <Text style={[look.text({ 'font-size': '14px', 'font-weight': bold || highlighted ? '650' : '480', color: '$ui.ink' }), warning ? { color: colour, opacity: 0.88 } : null]}>{action.label}</Text>
       </View>

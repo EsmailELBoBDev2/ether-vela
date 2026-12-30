@@ -4,13 +4,13 @@ import { ViewerSignInNeeded, type Vela } from '@vela/core';
 import { Alert, Field, Label, Pill } from '@vela/skin/src/widgets/common/controls';
 import { Dialog } from '@vela/skin/src/widgets/common/dialog';
 import { ProfileGrid } from '@vela/skin/src/widgets/auth/connect/profile-grid';
-import { tvControlScale } from '@vela/skin/src/tv-scale';
+import { useHost } from '@vela/skin/src/host';
+import { sheetScale } from '@vela/skin/src/tv-scale';
 import { isTvFormFactor } from '@vela/skin/src/tv-focus';
 import { DismissScope, focusElement } from '@vela/skin/src/escape';
 import { VIEWER_AWAY_HOURS, viewerAwayLabel, viewerOnOpenLabel, type ViewerPromptSettings } from './viewer-prompt-settings';
 import { viewerChoices, type SavedViewerChoice, type ViewerChoice, type ViewerServer } from './viewer-choices';
 
-const sectionGap = 10;
 const manageId = 'viewer-manage';
 
 export function ViewerPicker({ store, activeServer, revision, avatar, canBrowse, addingViewer, prompted, settings, onSettings, onClose, onBrowse, onAdd, onAddServer }: {
@@ -41,7 +41,9 @@ export function ViewerPicker({ store, activeServer, revision, avatar, canBrowse,
   const groupChoices = groups?.revision === revision ? groups.choices : undefined;
   const { width, height } = useWindowDimensions();
   const tv = isTvFormFactor();
-  const scale = tv ? tvControlScale(height) : 1;
+  const { viewport } = useHost();
+  const scale = sheetScale(viewport.height, viewport.tvInterfaceSize);
+  const sectionGap = 10 * scale;
   const choices = viewerChoices(servers, activeServer, groupChoices, avatar);
   const currentId = choices.find(choice => choice.current)?.id;
   const canDismissOnActive = !prompted && !addingViewer;
@@ -104,7 +106,7 @@ export function ViewerPicker({ store, activeServer, revision, avatar, canBrowse,
   }
 
   const grid = !challenge && !managing;
-  const buttonSize = { height: Math.round(44 * scale), labelSize: Math.round(16 * scale) };
+  const buttonSize = { height: 44, labelSize: 16 };
   return <DismissScope open dismiss={back}>
     <Dialog label="Who's watching?" width={640} onClose={back} opaque={prompted || grid} fullscreen={grid}>
       {!grid && <Label>{managing && !challenge ? 'Manage profiles' : "Who's watching?"}</Label>}
@@ -141,7 +143,7 @@ export function ViewerPicker({ store, activeServer, revision, avatar, canBrowse,
         <Pill label="Add server" disabled={busy} onPress={onAddServer} testID="viewer-add-server" preferFocus={manageFocus === 'viewer-add-server'} />
         <Pill label="Who's watching settings" disabled={busy} onPress={() => setEditingSettings(true)} testID="viewer-settings" />
       </ScrollView> : <>
-        <ProfileGrid profiles={choices} width={width - 32} height={height} tv={tv} simple busy={busy}
+        <ProfileGrid profiles={choices} width={width - 32 * scale} height={height} tv={tv} simple busy={busy}
           title="Who's watching?" testID="viewer-profile-grid" cardPrefix="viewer-profile"
           currentProfileId={currentId} initialId={returnId ?? currentId} footerFocusId={manageId}
           onChoose={choice => {

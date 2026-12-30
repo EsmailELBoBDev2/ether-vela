@@ -49,7 +49,8 @@ test('Ribbon TV navigation expands for nested links and collapses on return to t
     await screen.getByRole('button', 'Ribbon').press('Enter');
   }
   await expect(screen.getByTestId('ribbon-rail')).toBeVisible();
-  const width = () => page.getByTestId('ribbon-rail').evaluate(el => el.getBoundingClientRect().width);
+  // A TV draws the rail at the Normal interface size, 1.2 times its size on a desk.
+  const width = () => page.getByTestId('ribbon-rail').evaluate(el => Math.round(el.getBoundingClientRect().width / 1.2));
   const hero = page.getByTestId('hero-primary');
   await hero.focus();
   await expect.poll(width).toBe(68);

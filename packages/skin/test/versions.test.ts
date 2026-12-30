@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { VersionItem } from '@vela/core';
-import { convertedFrom, playingElsewhere, preparingRetry, selectedVersion, titleVersionArg, versionAvailability, versionBadge, versionChoiceId, versionChips, versionControlLayout, versionIsUnavailable, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus, versionSheetEntry, versionSheetFacts, versionStereoLabel, versionSummary, versionRetryNotice, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS, versionSheetSections, automaticPick, tierAbove, versionRowTitle, versionRowFacts, versionBitrate, versionTier } from '../src/widgets/versions';
+import { convertedFrom, playingElsewhere, preparingRetry, selectedVersion, titleVersionArg, versionAvailability, versionBadge, versionChoiceId, versionChips, versionControlLayout, versionIsUnavailable, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus, versionSheetEntry, versionSheetFacts, versionStereoLabel, versionSummary, versionReplaced, versionRetryNotice, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS, versionSheetSections, automaticPick, tierAbove, versionRowTitle, versionRowFacts, versionBitrate, versionTier } from '../src/widgets/versions';
 
 test('a tall version card keeps its content clear of the rounded focus stroke', () => {
   const square = versionControlLayout(4);
@@ -152,6 +152,11 @@ test('the release playing is marked on its row, also when Auto is the choice', (
   expect(versionRowStatus(top, 'v4k')).toBe('Playing now');
   expect(versionRowStatus(auto, 'v4k')).toBe('Source available');
   expect(versionRowStatus(web, undefined)).toBe('Source cached');
+  // The picked row can be pressed again while another release plays for it; Auto picks its own.
+  expect(versionReplaced(top, 'v1080')).toBe(true);
+  expect(versionReplaced(top, 'v4k')).toBe(false);
+  expect(versionReplaced(top, undefined)).toBe(false);
+  expect(versionReplaced(auto, 'v1080')).toBe(false);
   expect(versionAvailability({ ...top, availability: 'unavailable', note: 'This device cannot play this version.' })).toBe('This device cannot play this version.');
   expect(versionAvailability({ ...web, sourceAvailability: 'cached', availability: 'fetch', deliveryEligibility: 'unknown' }))
     .toBe('Source cached · Playback unverified on this device');

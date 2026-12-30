@@ -7,11 +7,12 @@ import com.sun.net.httpserver.HttpServer
 import java.io.IOException
 import java.net.InetSocketAddress
 
-private fun plan(selected: String = "original", session: String = "one", fallback: String = "idle", alternate: Boolean = true, alternateKind: String = "transcode") = PlaybackPlan.from(mapOf(
+private fun plan(selected: String = "original", session: String = "one", fallback: String = "idle", alternate: Boolean = true, alternateKind: String = "transcode", extra: List<String> = emptyList()) = PlaybackPlan.from(mapOf(
   "sessionId" to session, "revision" to 1, "sourceGeneration" to 2, "seekGeneration" to 3,
   "selectedPathId" to selected, "fallback" to mapOf("state" to fallback),
   "paths" to (listOf(mapOf("id" to "original", "kind" to "direct", "transport" to "file", "readiness" to "ready")) +
-    if (alternate) listOf(mapOf("id" to "converted", "kind" to alternateKind, "transport" to "hls", "readiness" to "on-demand")) else emptyList())
+    (if (alternate) listOf(mapOf("id" to "converted", "kind" to alternateKind, "transport" to "hls", "readiness" to "on-demand")) else emptyList()) +
+    extra.map { mapOf("id" to it, "kind" to "transcode", "transport" to "hls", "readiness" to "on-demand") })
 ))!!
 
 fun main(args: Array<String>) {
@@ -158,20 +159,25 @@ fun main(args: Array<String>) {
   )
   check(PlaybackPlan.from(lowDelayPlan)?.lowLatencySeconds == 0.5)
   check(PlaybackPlan.from(lowDelayPlan - "livePolicy")?.lowLatencySeconds == null)
-  val defaultStart = lowDelayPlan + ("usesDefaultLiveStart" to true)
+  val defaultStart = lowDelayPlan + mapOf("usesDefaultLiveStart" to true, "positionSeconds" to 1100.0)
   val initial = PlaybackPlan.from(defaultStart)!!
   check(initial.usesDefaultLiveStart)
   check(!PlaybackPlan.from(lowDelayPlan)!!.usesDefaultLiveStart)
   check(!PlaybackPlan.from(lowDelayPlan + ("usesDefaultLiveStart" to "true"))!!.usesDefaultLiveStart)
   check(initial.positionForLoad(firstLiveLoad = true) == null)
-  check(initial.positionForLoad(firstLiveLoad = false) == 1200.0)
+  check(initial.positionForLoad(firstLiveLoad = false) == 1100.0)
+  val recoveredPlan = PlaybackPlan.from(lowDelayPlan + mapOf("positionSeconds" to 1080.0, "timeshiftRecoveryAtMs" to 1000.0))!!
+  check(recoveredPlan.positionForLoad(firstLiveLoad = true) == 1080.0 && recoveredPlan.timeshiftRecoveryAtMs == 1000.0)
+  val quality = PlaybackPlan.from(lowDelayPlan + mapOf("positionSeconds" to 1080.0, "sourceGeneration" to 2))!!
+  check(quality.positionForLoad(firstLiveLoad = false) == 1080.0)
+  check(PlaybackPlan.from(lowDelayPlan + mapOf("seekGeneration" to 2, "positionSeconds" to 1100.0))!!.positionForLoad(firstLiveLoad = true) == 1100.0)
   val startOver = PlaybackPlan.from(lowDelayPlan + ("live" to mapOf("mode" to "startOver")) +
     ("positionSeconds" to 0.0))!!
   check(startOver.positionForLoad(firstLiveLoad = true) == 0.0)
   val goLive = PlaybackPlan.from(defaultStart + ("joinsLiveEdge" to true) +
-    ("sourceGeneration" to 2) + ("seekGeneration" to 2))!!
+    ("sourceGeneration" to 2) + ("seekGeneration" to 2) + ("positionSeconds" to 1210.0))!!
   check(goLive.sessionId == startOver.sessionId)
-  check(goLive.positionForLoad(firstLiveLoad = false) == null)
+  check(goLive.positionForLoad(firstLiveLoad = true) == null)
 
   for (preview in listOf(false, true)) for (live in listOf(false, true)) {
     val policy = playbackBuffering(preview, live)
@@ -224,6 +230,32 @@ fun main(args: Array<String>) {
   check(carriedTrack(listOf(english, commentary), null, null, "en") == null)
   check(carriedTrack(listOf(english, english), null, "English", "en") == null)
   check(playbackBuffering(true, true).maximumMs == 20000)
+  val livePreview = playbackBuffering(true, true, fastLivePreview = true)
+  check(livePreview.startMs == 500)
+  check(livePlaylistTargetUs(5_000_000, 980_000) == 1_000_000L)
+  check(livePlaylistTargetUs(6_000_000, 5_900_000) == 6_000_000L)
+  check(livePlaylistTargetUs(10_000_000, 9_200_000) == 10_000_000L)
+  check(livePlaylistTargetUs(5_000_000, 5_200_000) == 5_000_000L)
+  check(buildsLiveReserve(5_000_000, 1_000_000))
+  check(buildsLiveReserve(5_000_000, 3_000_000))
+  check(!buildsLiveReserve(5_000_000, 5_000_000))
+  check(!buildsLiveReserve(10_000_000, 6_000_000))
+  val livePace = LiveBufferPace()
+  check(livePace.speed(LIVE_START_BUFFER_US) == 0.95f)
+  check(livePace.speed(7_499_999) == 0.95f)
+  check(livePace.speed(7_500_000) == 1f)
+  check(livePace.speed(5_000_000) == 1f)
+  check(livePace.speed(LIVE_START_BUFFER_US - 1) == 0.95f)
+  check(LiveBufferPace().speed(8_000_000) == 1f)
+  var liveClock = 0L
+  val shortWindow = LiveBufferPace { liveClock }
+  check(shortWindow.speed(4_000_000) == 0.95f)
+  liveClock += 90_000_000_000L
+  check(shortWindow.speed(6_000_000) == 1f)
+  check(shortWindow.speed(3_000_000) == 1f)
+  check(shortWindow.speed(8_000_000) == 1f)
+  check(shortWindow.speed(3_000_000) == 0.95f)
+  check(livePreview.resumeMs == 5000)
   check(playbackBuffering(true, false).maximumMs == 5000)
 
   // A subtitle downloaded mid-session is a new renderable sidecar: the prepared item is rebuilt with it.
@@ -325,7 +357,7 @@ fun main(args: Array<String>) {
   check(!external.matchesExternalFormat(null))
   check(!PlanTrack.from(mapOf("id" to "captions:en", "name" to "Embedded"))!!.matchesExternalFormat("1:captions:en"))
   val recovery = PathRecovery()
-  check(recovery.next(plan(), 123.0) == mapOf("kind" to "switch", "pathId" to "converted", "atSeconds" to 123.0))
+  check(recovery.next(plan(), 123.0)?.minus("idempotencyKey") == mapOf("kind" to "switch", "pathId" to "converted", "atSeconds" to 123.0))
   check(recovery.next(plan(selected = "converted", fallback = "unsupported"), 123.0) == null)
   check(recovery.next(plan(session = "two"), -2.0)?.get("atSeconds") == 0.0)
   val lazy = PathRecovery()
@@ -333,6 +365,26 @@ fun main(args: Array<String>) {
   check(lazy.next(plan(alternate = false), 5.0) == null)
   check(lazy.awaitsFallback(plan(fallback = "preparing")))
   check(lazy.next(plan(fallback = "ready"), 5.0)?.get("pathId") == "converted")
+
+  val offered = plan(extra = listOf("larger", "720p", "1080p"))
+  val refusedSwitch = PathRecovery()
+  val first = refusedSwitch.next(offered, 42.0)!!
+  check(first["pathId"] == "converted")
+  fun result(command: Map<String, Any?>, smaller: List<String>, session: String = "one") =
+    mapOf("idempotencyKey" to command["idempotencyKey"], "sessionId" to session,
+      "sourceGeneration" to 2, "seekGeneration" to 3, "smallerPathIds" to smaller)
+  check(refusedSwitch.refuse(result(first, listOf("1080p"), "old"), offered) == null)
+  val preferred = refusedSwitch.refuse(result(first, listOf("1080p", "720p")), offered)!!
+  val second = refusedSwitch.next(offered, 42.0, preferred)!!
+  check(second["pathId"] == "1080p")
+  check(refusedSwitch.refuse(result(first, listOf("720p")), offered) == null)
+  val remaining = refusedSwitch.refuse(result(second, listOf("720p")), offered)!!
+  check(refusedSwitch.next(offered, 42.0, remaining)?.get("pathId") == "720p")
+  check(refusedSwitch.next(offered, 42.0)?.get("pathId") == "larger")
+  val prepare = refusedSwitch.next(offered, 42.0)!!
+  check(prepare["kind"] == "prepare-fallback" && refusedSwitch.preparing(offered))
+  check(refusedSwitch.refuse(result(prepare, emptyList()), offered) == emptyList<String>())
+  check(refusedSwitch.next(offered, 42.0) == null)
 
   val scope = MediaScope("http://example.com", "/media")
   check(scope.contains("http://example.com:80/media/file"))
@@ -838,7 +890,7 @@ private fun videoCapabilityRecovery() {
   check(!slideshow.observe(0, 0, 10, 1))
   check(!slideshow.observe(5_000, 5_000, 20, 101)) { "a single bad window should not fail playback" }
   val command = if (slideshow.observe(10_000, 10_000, 30, 201)) recovery.next(plan(), 45.0) else null
-  check(command == mapOf("kind" to "switch", "pathId" to "converted", "atSeconds" to 45.0)) {
+  check(command?.minus("idempotencyKey") == mapOf("kind" to "switch", "pathId" to "converted", "atSeconds" to 45.0)) {
     "sustained frame drops should switch to the converted path at the current position"
   }
   check(!recovery.canRejectTrial(plan())) { "a requested alternate is no longer available" }

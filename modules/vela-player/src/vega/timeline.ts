@@ -40,12 +40,13 @@ export function variantForQuality(path: Path, variants: Variant[], id: string | 
 
 /** A progressive source the W3C backend can't open may have an HLS path for
  * the same release. Never switch to an unrelated source or timeline. */
-export function fileHlsFallback(plan: PlaybackPlan, direct: Path) {
-  const hls = plan.paths.filter(path => path.transport === 'hls' && path.readiness !== 'unavailable');
-  return hls.find(path => path.id === plan.fallback.pathId) ?? hls.find(path =>
-    Boolean(direct.sourceId && direct.timelineId) && path.sourceId === direct.sourceId &&
-    path.timelineId === direct.timelineId && path.edition === direct.edition,
-  );
+export function fileHlsFallback(plan: PlaybackPlan, direct: Path, attempted?: ReadonlySet<string>, smaller: string[] = []) {
+  const hls = plan.paths.filter(path => path.transport === 'hls' && path.readiness !== 'unavailable' &&
+    path.id !== direct.id && !attempted?.has(path.id) &&
+    (path.id === plan.fallback?.pathId || (direct.sourceId && direct.timelineId &&
+      path.sourceId === direct.sourceId && path.timelineId === direct.timelineId && path.edition === direct.edition)));
+  return smaller.map(id => hls.find(path => path.id === id)).find(Boolean) ??
+    hls.find(path => path.id === plan.fallback?.pathId) ?? hls[0];
 }
 
 export function fileOpenTimeout(fallback: Path | undefined) {
@@ -56,6 +57,13 @@ export function fileOpenTimeout(fallback: Path | undefined) {
  * data and moves on, so a missing size is no reason to wait for a first picture. */
 export function pictureFacts(video: { readyState: number; currentTime: number; seeking: boolean; videoWidth: number }) {
   return { readyState: video.readyState, currentTime: video.currentTime, seeking: video.seeking, videoWidth: video.videoWidth || 1 };
+}
+
+/** Current data and an advancing clock can accompany real video on Vega before HAVE_FUTURE_DATA.
+ * Discard samples taken during a seek, pause, or a real wait with no current frame. */
+export function runningMediaTime(video: { readyState: number; currentTime: number; seeking: boolean; paused: boolean }) {
+  return video.readyState >= 2 && !video.seeking && !video.paused && Number.isFinite(video.currentTime)
+    ? video.currentTime : undefined;
 }
 
 /** The size of the picture that plays: the element's own, else what the playlist says of the playing variant. */

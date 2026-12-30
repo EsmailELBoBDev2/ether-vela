@@ -545,3 +545,23 @@ test('web Auto owns a direct Original until it is pinned, then Auto reopens thro
   expect(reopenAutomatic(plan, pick.renditionId, false)).toBe(false);
   expect(reopenAutomatic(adaptivePlan(), null, true)).toBe(true);
 });
+
+test('Quality names the release that plays in place of the chosen one', () => {
+  const source = plan();
+  source.selectedVersionId = '4k';
+  source.playingVersionId = '1080';
+  source.playingLabel = '1080p WEB-DL';
+  source.versions = [
+    { id: '4k', label: '4K Remux', availability: 'unavailable', recommended: true, resolution: '4K' },
+    { id: '1080', label: '1080p WEB-DL', availability: 'instant', recommended: false, resolution: '1080p' },
+  ];
+  const playing = (height: number) => ({
+    sessionId: 's', sourceGeneration: 1, seekGeneration: 1, sourceId: 'hls',
+    state: 'playing', video: { width: Math.round(height * 16 / 9), height }, capabilities: {},
+  } as Snapshot);
+  expect(present(source, playing(1080)).qualityExplanation).toBe('The server supplied a 1080p source for the 4K selection.');
+  expect(present(source, playing(720)).qualityExplanation).toBe('Playing 720p: chosen for this device from the 1080p version.');
+  source.playingVersionId = '4k';
+  source.playingLabel = '4K Remux';
+  expect(present(source, playing(1080)).qualityExplanation).toBe('Playing 1080p: chosen for this device from the 4K version.');
+});

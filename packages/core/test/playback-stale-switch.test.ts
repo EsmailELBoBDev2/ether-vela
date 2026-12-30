@@ -5,7 +5,7 @@ import { commandFailure, commandOrigin } from '../src/store/command-failure';
 import { StateBox } from '../src/store/state';
 import type { VelaState } from '../src/store';
 import type { Session } from '../src/store/session';
-import type { PlaybackPlan, SessionCommand } from '../src/wire';
+import type { PlaybackPath, PlaybackPlan, SessionCommand } from '../src/wire';
 
 const plan = (generation: number) => ({
   sessionId: 's1', revision: generation, state: 'playing', positionSeconds: 84, sourceGeneration: generation, seekGeneration: generation,
@@ -28,7 +28,7 @@ function harness(switchPath: (command: SessionCommand) => Promise<PlaybackPlan>)
   return { sent, box, playback: new Playback(box, session as unknown as Session, () => {}, () => {}) };
 }
 
-const switchAt1 = (): Extract<SessionCommand, { kind: 'switch' }> => ({ kind: 'switch', pathId: 'quality-1080p20000k-h264-sdr', atSeconds: 85.9,
+const switchAt1 = (): Extract<SessionCommand, { kind: 'switch'; pathId: string }> => ({ kind: 'switch', pathId: 'quality-1080p20000k-h264-sdr', atSeconds: 85.9,
   sourceGeneration: 1, seekGeneration: 1, idempotencyKey: 'engine-key' });
 
 test('an automatic switch that loses to a version switch is dropped silently, never re-sent', async () => {
@@ -98,4 +98,79 @@ test("a switch is the viewer's only while their pick of that path is pending", (
   expect(commandOrigin(command, 'auto')).toBe('engine');
   expect(commandOrigin(command, 'path:quality-720p4000k-h264-sdr')).toBe('engine');
   expect(commandOrigin({ kind: 'seek', positionSeconds: 3, sourceGeneration: 1, seekGeneration: 1, idempotencyKey: 'k' }, undefined)).toBe('viewer');
+});
+
+
+const refusal = (status: number) => new VelaError({
+  class: 'capacity', code: 'capacity_exhausted', message: 'cannot convert this size', retry: { allowed: false },
+}, status);
+
+test.each([409, 503])('HTTP %i recovery refusal returns smaller transcodes by height, then bitrate', async status => {
+  const h = harness(async () => { throw refusal(status); });
+  const command = switchAt1();
+  const path = (id: string, height: number, bitrate: number, kind: PlaybackPath['kind'] = 'transcode'): PlaybackPath => ({
+    id, kind, transport: 'hls', mimeType: 'application/vnd.apple.mpegurl', readiness: 'on-demand', boundaries: [],
+    qualities: [], quality: { width: height * 16 / 9, height, bitrate },
+  });
+  h.box.update("playback", playback => ({ ...playback, plan: {
+    ...plan(1), paths: [path('primary', 2160, 32, 'direct'), path(command.pathId, 2160, 30),
+      path('larger', 2160, 39), path('small', 720, 5), path('equal', 2160, 30), path('remux', 1080, 10, 'remux'),
+      path('same-height', 2160, 20), path('mid-small', 1080, 9), path('mid', 1080, 12)],
+  } }));
+  const smaller: string[][] = [];
+  await h.playback.command('s1', command, 'engine', undefined, undefined, undefined, ids => smaller.push(ids));
+  expect(smaller).toEqual([['same-height', 'mid', 'mid-small', 'small']]);
+  expect(h.box.get().playback.error).toBe('');
+});
+
+test('a lost response, stale generation, and viewer refusal do not signal recovery', async () => {
+  for (const [error, origin] of [[new TypeError('connection lost'), 'engine'], [stale(), 'engine'], [refusal(409), 'viewer']] as const) {
+    const h = harness(async () => { throw error; });
+    const answers: string[][] = [];
+    await h.playback.command('s1', switchAt1(), origin, undefined, undefined, undefined, ids => answers.push(ids));
+    expect(answers).toEqual([]);
+    expect(h.box.get().playback.error).toBe(origin === 'viewer' ? 'Could not change the quality. Playback continues.' : '');
+  }
+});
+
+test('an unoffered prepare-fallback reports a refusal immediately', async () => {
+  const h = harness(async () => plan(1));
+  const answers: string[][] = [];
+  await h.playback.command('s1', { kind: 'prepare-fallback', maxBitrate: 20_000_000,
+    idempotencyKey: 'prepare', sourceGeneration: 1, seekGeneration: 1 }, 'engine',
+    undefined, undefined, undefined, ids => answers.push(ids));
+  expect(answers).toEqual([[]]);
+});
+
+test.each(['new command', 'new generation', 'new session'])('a late recovery refusal after a %s is ignored', async change => {
+  const reply = Promise.withResolvers<PlaybackPlan>();
+  const h = harness(command => command.idempotencyKey === 'engine-key' ? reply.promise : Promise.reject(refusal(503)));
+  const answers: string[] = [];
+  const older = h.playback.command('s1', switchAt1(), 'engine',
+    undefined, undefined, undefined, () => answers.push('old'));
+  await Promise.resolve();
+  expect(h.sent).toHaveLength(1);
+  if (change === 'new command') {
+    await h.playback.command('s1', { ...switchAt1(), idempotencyKey: 'new-key' }, 'engine',
+      undefined, undefined, undefined, () => answers.push('new'));
+  } else {
+    const next = change === 'new generation' ? plan(2) : { ...plan(1), sessionId: 's2' };
+    h.box.update("playback", playback => ({ ...playback, sessionId: next.sessionId, plan: next }));
+  }
+  reply.reject(refusal(409));
+  await older;
+  expect(answers).toEqual(change === 'new command' ? ['new'] : []);
+});
+
+test('an older accepted recovery cannot replace the newer recovery plan', async () => {
+  const old = Promise.withResolvers<PlaybackPlan>();
+  const h = harness(command => command.idempotencyKey === 'engine-key' ? old.promise : Promise.resolve(plan(2)));
+  const ignored = () => { throw new Error('Expected a successful reply'); };
+  const earlier = h.playback.command('s1', switchAt1(), 'engine', undefined, undefined, undefined, ignored);
+  await Promise.resolve();
+  await h.playback.command('s1', { ...switchAt1(), idempotencyKey: 'new-key' }, 'engine',
+    undefined, undefined, undefined, ignored);
+  old.resolve(plan(3));
+  expect(await earlier).toBe(false);
+  expect(h.box.get().playback.plan?.sourceGeneration).toBe(2);
 });

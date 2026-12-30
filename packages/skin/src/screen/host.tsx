@@ -11,7 +11,8 @@ import { useScreenDocument, useScreenPage, useVela, useVelaState } from '@vela/c
 import { msg, screenDocumentHref, type ScreenTarget } from '@vela/core';
 import type { ScreenDocument, SurfaceContext } from '@vela/protocol/screen';
 import type { ScreenPageState } from '../../../core/src/screens/types';
-import { documentScale, PX } from '../css';
+import { documentScale, fixedInterfaceScale } from '../css';
+import { responsiveWidth } from '../tv-pixel-scale';
 import { isTvFormFactor } from '../tv-focus';
 import type { ScreenPress, SkinHost } from '../host';
 import { fill, type RNode } from '../resolve';
@@ -102,6 +103,7 @@ function without(args: Record<string, string>, ...names: string[]): Record<strin
 function useResolved(doc: ScreenDocument | undefined, host: SkinHost): { resolved?: ResolvedScreen; problem: string } {
   const { width, height } = host.viewport;
   const ui = host.doc.document.ui;
+  const scale = documentScale(host.viewport);
   // A built-in page takes the active skin's overrides of its experience (and its tokens and strings).
   const skin = host.doc.document;
   const fold = foldOpen(host.viewport);
@@ -112,7 +114,6 @@ function useResolved(doc: ScreenDocument | undefined, host: SkinHost): { resolve
     if (!doc) return { problem: '' };
     const id = `${doc.screen}/${doc.page}`;
     try {
-      const scale = documentScale(host.viewport);
       const resolved = resolveScreenDocument(doc, { width, height, tv: isTvFormFactor(), platform: devicePlatform(), fold, scale, ...(host.viewport.pxStep ? { step: host.viewport.pxStep } : {}) },
         'en', resolveUi(ui), { skin });
       if (resolved.warnings.length) console.warn(`${id}: ${resolved.warnings.join('; ')}`);
@@ -126,7 +127,7 @@ function useResolved(doc: ScreenDocument | undefined, host: SkinHost): { resolve
       }
       return { problem };
     }
-  }, [doc, width, height, ui, skin, fold, host.viewport.pxScale, host.viewport.pxStep]);
+  }, [doc, width, height, ui, skin, fold, scale, host.viewport.pxStep]);
 }
 
 export function ScreenView({ target, href, params = {}, context, host, active, actions, route = true, section = false, refused, local, quiet = false, scrollKey, handle }: ScreenViewProps) {
@@ -332,13 +333,14 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
   const node = page.load === 'failed' ? resolved.failure : page.load === 'loading' ? resolved.loading : resolved.tree;
   const drawn = <Draw host={screenHost} node={node} ctx={ctx} runtime={runtime} route={route} {...(status ? { status: statusInset } : {})} />;
   if (!toast) return drawn;
+  const scale = fixedInterfaceScale(host.viewport);
   const ui = resolveUi(host.doc.document.ui);
   return (
     <View style={{ flex: 1 }}>
       {drawn}
-      <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 32 * PX, alignItems: 'center' }}>
-        <Text testID="screen-toast" accessibilityLiveRegion="polite" style={{ maxWidth: 520 * PX, paddingHorizontal: 18 * PX, paddingVertical: 10 * PX, borderRadius: 12 * PX,
-          overflow: 'hidden', backgroundColor: ui.popover, color: ui.ink, fontSize: 14 * PX, fontWeight: '600' }}>{toast}</Text>
+      <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 32 * scale, alignItems: 'center' }}>
+        <Text testID="screen-toast" accessibilityLiveRegion="polite" style={{ maxWidth: 520 * scale, paddingHorizontal: 18 * scale, paddingVertical: 10 * scale, borderRadius: 12 * scale,
+          overflow: 'hidden', backgroundColor: ui.popover, color: ui.ink, fontSize: 14 * scale, fontWeight: '600' }}>{toast}</Text>
       </View>
     </View>
   );
@@ -347,7 +349,8 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
 function ScreenLoadingShelf({ host, inset }: { host: SkinHost; inset: number }) {
   const { width } = host.viewport;
   const skin = host.doc.document;
-  const tree = useMemo(() => resolveScreenLoadingShelf(skin, width), [skin, width]);
+  const layoutWidth = responsiveWidth(width, host.viewport.tvInterfaceSize !== undefined);
+  const tree = useMemo(() => resolveScreenLoadingShelf(skin, layoutWidth), [skin, layoutWidth]);
   return (
     <View testID="screen-document-loading" accessibilityRole="progressbar" accessibilityLabel={msg('ui.findingTitles')}
       style={{ flex: 1, paddingTop: inset, overflow: 'hidden' }}>
@@ -374,18 +377,19 @@ function Draw({ host, node, ctx, runtime, route, status }: { host: SkinHost; nod
 /** A document this client cannot draw: a newer renderer, a block it lacks, a broken document. */
 function Refused({ host, reason, expired = false }: { host: SkinHost; reason: string; expired?: boolean }) {
   const ui = resolveUi(host.doc.document.ui);
+  const scale = fixedInterfaceScale(host.viewport);
   const update = /renderer|update|needs /i.test(reason);
   if (expired) return (
-    <View testID="screen-preview-expired" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28 * PX }}>
-      <Text style={{ color: ui.ink, fontSize: 18 * PX, fontWeight: '700', textAlign: 'center' }}>{msg('screen.previewExpired')}</Text>
+    <View testID="screen-preview-expired" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28 * scale }}>
+      <Text style={{ color: ui.ink, fontSize: 18 * scale, fontWeight: '700', textAlign: 'center' }}>{msg('screen.previewExpired')}</Text>
     </View>
   );
   return (
-    <View testID="screen-refused" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28 * PX, gap: 10 * PX }}>
-      <Text style={{ color: ui.ink, fontSize: 18 * PX, fontWeight: '700', textAlign: 'center' }}>
+    <View testID="screen-refused" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28 * scale, gap: 10 * scale }}>
+      <Text style={{ color: ui.ink, fontSize: 18 * scale, fontWeight: '700', textAlign: 'center' }}>
         {msg(update ? 'screen.updateRequired' : 'screen.unavailable')}
       </Text>
-      <Text style={{ color: ui.inkQuiet, fontSize: 14 * PX, textAlign: 'center' }}>{reason}</Text>
+      <Text style={{ color: ui.inkQuiet, fontSize: 14 * scale, textAlign: 'center' }}>{reason}</Text>
     </View>
   );
 }

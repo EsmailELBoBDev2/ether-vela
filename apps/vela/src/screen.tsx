@@ -1,3 +1,4 @@
+import { sheetScale } from '@vela/skin/src/tv-scale';
 import { useSearchReturn } from './search-return';
 import { retainedHost } from './retained-host';
 // One route drawn by the active document: the shell's tree around the route's tree. A document
@@ -5,7 +6,7 @@ import { retainedHost } from './retained-host';
 // library, a collection) adds it to the host with `page`.
 import { useIsFocused, usePathname } from 'expo-router';
 import { useCallback, useContext, useDeferredValue, useEffect, useMemo, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, Platform, Text, View } from 'react-native';
+import { Animated, Platform, ScrollView, Text, View } from 'react-native';
 import { ScreenActive, SkinRoot, SkinRoute, SkinLibraryViews, SkipToContent, focusElement, useReturnFocus, type RouteName, type SkinHost } from '@vela/skin';
 import type { RNode } from '@vela/skin/src/resolve';
 import { viewerPressedSince } from '@vela/skin/src/route-focus';
@@ -19,6 +20,7 @@ import { SectionScene, sectionSlide } from './section-scene';
 import { SECTION_SLIDE_MS, sectionDirection, type SectionDirection } from './section-motion';
 import { msg } from '@vela/core';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
+import { holdForDrawing } from '@vela/skin/src/launch-signal';
 import { ModalRouteFrame } from './modal-route';
 
 export { DetailSystemBars } from './modal-route';
@@ -41,9 +43,11 @@ interface Props {
   seriesTitle?: boolean;
   /** A tree drawn in place of the document's own for the route. */
   node?: RNode;
+  /** Drawn first in the route's own scroll, before the document's nodes. */
+  lead?: ReactNode;
 }
 
-export function DocumentScreen({ route, entry, library, page, sharedShell = false, node, wrap, libraryScene, libraryOpeningFocus, initialTVFocus, seriesTitle, openingTitleReadPending }: Props) {
+export function DocumentScreen({ route, entry, library, page, sharedShell = false, node, wrap, libraryScene, libraryOpeningFocus, initialTVFocus, seriesTitle, openingTitleReadPending, lead }: Props) {
   const vela = useVela();
   const modal = route === 'title' || route === 'person';
   const app = vela.host(route, entry, library);
@@ -108,18 +112,20 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
   const doc = contentHost?.doc;
   const tree = node ?? (sharedTitle ? doc?.seriesTitle : doc?.routes[route]);
   if (vela.docError) {
-    return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 }}>
-        <Text style={{ color: '#f5f1e9', fontSize: 18 }}>{vela.docError}</Text>
-      </View>
-    );
+    const scale = sheetScale(vela.viewport.height, vela.viewport.tvInterfaceSize);
+    const copy = <Text accessibilityRole="alert" style={{ color: '#f5f1e9', fontSize: 18 * scale }}>{vela.docError}</Text>;
+    if (vela.viewport.tvInterfaceSize !== undefined) return <ScrollView
+      contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 32 * scale }}>
+      {copy}
+    </ScrollView>;
+    return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 }}>{copy}</View>;
   }
   if (sharedShell && (!drawn || !contentHost)) {
     return <SectionSkeleton host={host} />;
   }
   if (!host || !contentHost || !tree) return <View style={{ flex: 1 }} />;
   const content = route === 'library' ? <LibraryScenes host={contentHost} node={tree} openingFocus={libraryOpeningFocus}
-    draw={libraryScene} active={isCurrent} /> : <SkinRoute host={contentHost} node={tree} searchEntry={route === 'search'} prepareTitle={prepareTitle}
+    draw={libraryScene} active={isCurrent} /> : <SkinRoute host={contentHost} node={tree} searchEntry={route === 'search'} lead={lead} prepareTitle={prepareTitle}
       openingTitleReadPending={openingTitleReadPending} />;
   const shell = route === 'title' || route === 'person' || sharedShell ? undefined : doc?.shell;
   const mainId = `vela-main-${route}-${library ?? 'all'}`.replace(/[^a-z0-9_-]/gi, '-');
@@ -148,6 +154,8 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
 
 /** First frame of a section that has no retained view yet. */
 function SectionSkeleton({ host }: { host: SkinHost | null }) {
+  // Under the launch ident this stand-in is never the first thing seen.
+  useLayoutEffect(() => holdForDrawing(), []);
   const ui = resolveUi(host?.doc.document.ui);
   const bone = { backgroundColor: ui.skeleton, borderRadius: 8 };
   return <View testID="section-skeleton" pointerEvents="none" accessible accessibilityRole="progressbar"

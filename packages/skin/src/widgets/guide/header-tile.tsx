@@ -12,6 +12,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { msg } from '@vela/core';
 import type { LiveController } from './controller';
+import { useLiveContext } from './live';
 import type { GuideLook } from './look';
 import { Glyph, Line, LiveBadge, Press } from './parts';
 import { TilePicture } from './picture';
@@ -23,18 +24,23 @@ interface TileProps {
   channelName: string;
   height: number;
   small: boolean;
+  phone?: boolean;
+  folded?: boolean;
   still: boolean;
   controller: LiveController;
   onWatch(channelId: string): void;
 }
 
-export function GuideTile({ look, tile, channelName, height, small, still, controller, onWatch }: TileProps) {
+export function GuideTile({ look, tile, channelName, height, small, phone = false, folded = false, still, controller, onWatch }: TileProps) {
   const radius = small ? 10 : look.radiusTile;
   const speakerSize = small ? 26 : 30;
   const speakerInset = small ? 4 : 8;
   const hasSpeaker = tile.state === 'playing';
+  const nativeFirstPicture = useLiveContext()?.nativeFirstPicture;
+  const tuning = tile.state === 'connecting' ? <Tuning look={look} still={still} channelName={channelName} /> : null;
   return (
     <View
+      nativeID={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1' ? 'vela-guide-picture' : undefined}
       testID="guide-tile-container"
       style={{
         position: 'relative',
@@ -48,15 +54,17 @@ export function GuideTile({ look, tile, channelName, height, small, still, contr
         boxShadow: `0px 18px 50px ${look.shadow}`,
       }}
     >
-      <TilePicture />
-      {tile.state === 'connecting' ? <Tuning look={look} still={still} channelName={channelName} /> : null}
+      {nativeFirstPicture && tuning}
+      {/* Release the decoder when the muted picture is folded away. Keep viewer-enabled audio playing. */}
+      {(!folded || !tile.muted) && <TilePicture />}
+      {!nativeFirstPicture && tuning}
       <TileAction look={look} tile={tile} channelName={channelName} controller={controller} onWatch={onWatch}
-        reserveRight={hasSpeaker ? speakerSize + speakerInset : 0} />
+        phone={phone} reserveRight={hasSpeaker ? speakerSize + speakerInset : 0} />
       <View
-        style={[styles.top, { backgroundColor: look.previewShade, paddingVertical: small ? 5 : 8, paddingHorizontal: small ? 6 : 10 }]}
+        style={[styles.top, phone ? { padding: 4 } : { backgroundColor: look.previewShade, paddingVertical: small ? 5 : 8, paddingHorizontal: small ? 6 : 10 }]}
         pointerEvents="none"
       >
-        <LiveBadge look={look} size={12} />
+        <LiveBadge look={look} size={phone ? 8 : 12} />
         {!small ? (
           <Line
             look={look}
@@ -84,7 +92,8 @@ function TileAction({
   controller,
   onWatch,
   reserveRight,
-}: Pick<TileProps, 'look' | 'tile' | 'channelName' | 'controller' | 'onWatch'> & { reserveRight: number }) {
+  phone,
+}: Pick<TileProps, 'look' | 'tile' | 'channelName' | 'controller' | 'onWatch'> & { reserveRight: number; phone: boolean }) {
   const inset = (focused: boolean) => (focused ? `inset 0px 0px 0px 2px ${look.accent}` : undefined);
   const failureMessage = previewFailureMessage(tile.state);
   if (failureMessage) {
@@ -98,12 +107,12 @@ function TileAction({
           { gap: 4, padding: 10, backgroundColor: hovered ? look.media : look.previewShade, boxShadow: inset(focused) },
         ]}
       >
-        <Line look={look} size={12} color={look.previewInk} lines={2} style={{ textAlign: 'center' }}>
-          {msg(failureMessage)}
-        </Line>
-        <Line look={look} size={12} color={look.previewInk} weight={650}>
-          {msg('ui.tryAgain')}
-        </Line>
+        {phone ? <Glyph name="replay" size={14} color={look.previewInk} /> : <>
+          <Line look={look} size={12} color={look.previewInk} lines={2} style={{ textAlign: 'center' }}>
+            {msg(failureMessage)}
+          </Line>
+          <Line look={look} size={12} color={look.previewInk} weight={650}>{msg('ui.tryAgain')}</Line>
+        </>}
       </Press>
     );
   }
@@ -124,9 +133,9 @@ function TileAction({
         ]}
       >
         <Glyph name="play-fill" size={12} color={look.previewInk} />
-        <Line look={look} size={13} color={look.previewInk} weight={650}>
+        {!phone ? <Line look={look} size={13} color={look.previewInk} weight={650}>
           {msg('live.tuneIn')}
-        </Line>
+        </Line> : null}
       </Press>
     );
   }

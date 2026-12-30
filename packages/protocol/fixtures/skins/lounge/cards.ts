@@ -140,6 +140,7 @@ export const poster: Node = {
           groupHover: { opacity: '1', translate: '330% 0px' },
         },
         playedBadge,
+        // On the poster's edge: servers print ratings and labels just above its foot.
         {
           type: 'box',
           when: [{ test: 'card.hasProgress' }],
@@ -148,21 +149,8 @@ export const poster: Node = {
             left: '0px',
             right: '0px',
             bottom: '0px',
-            height: '30%',
-            'background-image': 'linear-gradient(0deg, rgba(5, 6, 9, 0.85) 0%, rgba(5, 6, 9, 0) 100%)',
-          },
-        },
-        {
-          type: 'box',
-          when: [{ test: 'card.hasProgress' }],
-          style: {
-            position: 'absolute',
-            left: '12px',
-            right: '12px',
-            bottom: '12px',
             height: '5px',
-            'border-radius': '3px',
-            'background-color': 'rgba(255, 255, 255, 0.24)',
+            'background-color': 'rgba(5, 6, 9, 0.72)',
             'overflow-x': 'hidden',
             'overflow-y': 'hidden',
           },

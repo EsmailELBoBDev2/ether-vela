@@ -308,6 +308,9 @@ class VelaPlayerModule : Module() {
       Prop("warmAdmission") { view: VelaPlayerView, result: Map<String, Any?>? ->
         view.pendingWarmAdmission = result
       }
+      Prop("recoveryRefusal") { view: VelaPlayerView, refusal: Map<String, Any?>? ->
+        view.pendingRecoveryRefusal = refusal
+      }
       Prop("command") { view: VelaPlayerView, command: Map<String, Any?>? ->
         view.setCommand(command)
       }

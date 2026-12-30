@@ -129,7 +129,9 @@ function FailureCard({
           flexDirection: 'row',
           flexWrap: 'wrap',
           justifyContent: 'center',
-          gap: layout.actionsGap,
+          columnGap: layout.actionsGap,
+          // A TV's focus ring reaches past its button, so a second row keeps clear of it.
+          rowGap: look.tv ? layout.actionsGap * 2 : layout.actionsGap,
           marginTop: layout.actionsMarginTop,
         }}
       >

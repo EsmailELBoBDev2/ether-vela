@@ -136,6 +136,8 @@ export const SYMBOLS: Record<string, SymbolSpec> = {
   'play-fill': { paths: ['M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z'] },
   disc: { paths: ['M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z', 'M14 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0z'], stroke: true },
   play: { paths: ['M7.5 5.2v13.6L19 12z'], stroke: true },
+  'stop-fill': { paths: ['M6 6h12v12H6z'] },
+  'cancel-series': { paths: ['M3 5h13v12H3zM6 19h13V8M7 8l5 6m0-6-5 6'], stroke: true },
   pause: { paths: ['M8 5v14M16 5v14'], stroke: true },
   /** Start a paused slideshow again: a turning arrow round a small play mark (not the play glyph). */
   autoplay: { paths: ['M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4', 'M10.5 9.2v5.6l4.4-2.8z'], stroke: true },

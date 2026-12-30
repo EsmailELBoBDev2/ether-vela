@@ -1,4 +1,4 @@
-import type { AudioShapingDSP, CaptionInsets, PgsPlaybackWindow, PlaybackSound, VobSubPlaybackWindow, WarmAdmission } from '@vela/player-api';
+import type { AudioShapingDSP, CaptionInsets, PgsPlaybackWindow, PlaybackSound, RecoveryRefusal, VobSubPlaybackWindow, WarmAdmission } from '@vela/player-api';
 import type { BrowserRuntimeServices } from './host/services';
 import type { Command, EngineEvent, PlaybackSession, Snapshot } from './model';
 import type { BrowserMediaAccess } from './media-auth';
@@ -6,6 +6,7 @@ import type { HostContext, ExtendedVideo } from './host/state';
 import { retireMediaAuthorization, loadSession, updateSession } from './host/session';
 import { observationAllowed, snapshotHost } from './host/telemetry';
 import { publishHostState } from './host/events';
+import { refuseRecovery } from './host/recovery';
 import { rejectCommand } from './host/authorizations';
 import { executeCommand, applyPlaybackSound, setSoundPersistence } from './host/commands';
 import { disposeHost } from './host/lifecycle';
@@ -81,6 +82,7 @@ export class PlaybackEngine {
   updateSession(session: PlaybackSession) {
     return updateSession(this.context, session);
   }
+  refuseRecovery(result: RecoveryRefusal) { refuseRecovery(this.context, result); }
   rejectCommand(message: string) {
     return rejectCommand(this.context, message);
   }

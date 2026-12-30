@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { processColor, ScrollView, View } from 'react-native';
 import { markSearchInput, msg } from '@vela/core';
 import { ScreenActive, SkinRoute, useReturnFocus } from '@vela/skin';
-import { PX } from '@vela/skin/src/css';
+import { documentScale } from '@vela/skin/src/css';
 import { HostContext, InheritedContext } from '@vela/skin/src/host';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { searchDoneFocus } from '@vela/skin/src/widgets/search/focus-policy';
@@ -67,7 +67,8 @@ export function AppleTvSearch({ opening }: { opening: string }) {
   const [area, setArea] = useState<{ width: number; height: number } | null>(null);
   const ui = useMemo(() => resolveUi(vela.doc?.document.ui), [vela.doc]);
   // Drawn outside the shell, the results take the text the shell's root gives its routes.
-  const text = useMemo(() => ({ rows: { color: ui.ink, 'font-family': ui.font }, fontSize: 16 * PX }), [ui]);
+  const scale = documentScale(vela.viewport);
+  const text = useMemo(() => ({ rows: { color: ui.ink, 'font-family': ui.font }, fontSize: 16 * scale }), [ui, scale]);
   if (!NativeSearchView) return null;
   const colour = processColor(ui.page);
   const appearance = pageAppearance(typeof colour === 'number' ? colour : undefined);

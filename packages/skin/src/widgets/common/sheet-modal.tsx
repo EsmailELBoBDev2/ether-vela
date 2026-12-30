@@ -3,7 +3,7 @@
 // The shared motion of presence.tsx; under reduced motion it simply appears and goes.
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
 import { KeyboardScrollRegion, KeyboardViewport } from '../../keyboard-viewport';
-import { Modal, Pressable, ScrollView, StyleSheet, View, type ScrollViewProps } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, View, type ScrollViewProps, type ViewStyle } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { focusElement, type Focusable } from '../../escape';
 import { modalFocus, type InputModality } from '../../tv-focus';
@@ -99,16 +99,21 @@ export function SheetModal({ label, openedBy, open, scrim, onRequestClose, still
 
 /** A bottom-aligned surface inside a SheetModal. The inset frame also bounds the scroller
  * when the modal's available height changes, including when the keyboard opens. */
-export function BottomSheet({ insets, style, ...props }: ScrollViewProps & {
+export function BottomSheet({ insets, style, header, footer, ...props }: ScrollViewProps & {
   insets: { top: number; bottom: number };
+  header?: ReactNode;
+  footer?: ReactNode;
 }) {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const panel: ViewStyle = { width: '100%', maxHeight: '82%', flexGrow: 0, flexShrink: 1, minHeight: 0 };
+  const frame = !!(header || footer);
+  const scroller = <KeyboardScrollRegion scroll={scroll}>
+    <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" {...props}
+      style={frame ? { flexGrow: 0, flexShrink: 1, minHeight: 0 } : [panel, style]} />
+  </KeyboardScrollRegion>;
   return <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, {
     top: insets.top, bottom: insets.bottom, justifyContent: 'flex-end', alignItems: 'center',
   }]}>
-    <KeyboardScrollRegion scroll={scroll}>
-      <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" {...props}
-        style={[{ width: '100%', maxHeight: '82%', flexGrow: 0, flexShrink: 1, minHeight: 0 }, style]} />
-    </KeyboardScrollRegion>
+    {frame ? <View style={[panel, style]}>{header}{scroller}{footer}</View> : scroller}
   </View>;
 }

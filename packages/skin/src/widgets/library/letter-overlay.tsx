@@ -44,7 +44,7 @@ export function LetterOverlay({ children }: { children: ReactNode }) {
   const [bounds, setBounds] = useState<Frame>();
   const measure = useRef<() => void>(undefined);
   const tenFoot = isTvFormFactor();
-  const unit = tenFoot ? tenFootUnit(viewport.width, viewport.height) : 1;
+  const unit = tenFoot ? tenFootUnit(viewport.width, viewport.height, viewport.tvInterfaceSize) : 1;
   const ratio = tenFoot ? PixelRatio.get() : 1;
   const lengths = stripLengths(unit, ratio);
   const gapTop = lengths.gapTop;

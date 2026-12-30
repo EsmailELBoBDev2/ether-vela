@@ -1,3 +1,4 @@
+import { sheetScale } from '../../tv-scale';
 import { episodeSpoilersFor, numberedEpisode } from '../../episode-spoilers';
 import { controlHeight } from '../../control-height';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
@@ -50,9 +51,10 @@ type Look = GuideLook;
 
 export function CalendarWidget(props: Props) {
   const { host, remote, active, mode, window, anchor, today, filter, locale, timezone, answer, open } = props;
-  const { width, insets } = host.viewport;
+  const { width, height, insets, tvInterfaceSize } = host.viewport;
   const look = useMemo(() => guideLook(resolveUi(host.doc.document.ui)), [host.doc.document.ui]);
-  const scale = Math.max(0.63, Math.min(1.18, width / 980));
+  const unit = sheetScale(height, tvInterfaceSize);
+  const scale = tvInterfaceSize === undefined ? Math.max(0.63, Math.min(1.18, width / 980)) : unit;
   const length = (value: string) => points(value, { viewport: host.viewport, axis: 'x', fontSize: 14 }) ?? 0;
   const margin = length((host.env.small ? gutterSmall : gutter)['padding-left']!);
   const pageWidth = width - 2 * margin;
@@ -61,8 +63,8 @@ export function CalendarWidget(props: Props) {
   const dayWidth = (pageWidth - 6 * gap) / 7;
   // Leave room below the shell's navigation underline and the toolbar's focus outlines.
   const top = usePageTop(host) + length('12px');
-  const controlHeight = compactToolbar ? 32 : length(navBase.height!);
-  const toolbarGap = compactToolbar ? 4 : length('10px');
+  const controlHeight = compactToolbar ? 32 * unit : length(navBase.height!);
+  const toolbarGap = compactToolbar ? 4 * unit : length('10px');
   const episodeSpoilers = host.env.episodeSpoilers;
   const byDay = useMemo(() => {
     const days = new Map<string, DisplayEvent[]>();
@@ -114,7 +116,7 @@ export function CalendarWidget(props: Props) {
   const monthSlots = Math.max(0, Math.floor(((gridHeight - gap * (weeks.length - 1)) / weeks.length - cellHeader - 2 * gap - 2) / monthItemHeight));
   const controls = { look, remote, active: active && sheetDay === null && !filtersOpen, scale, pixelRatio: props.pixelRatio, artWidth: props.artWidth };
   const toolbarControls = { ...controls, height: controlHeight, compact: compactToolbar,
-    fontSize: compactToolbar ? 11 : length('14px') };
+    fontSize: compactToolbar ? 11 * unit : length('14px') };
   const periodRoom = pageWidth - toolbarControlsWidth - toolbarGap;
   const periodSize = compactToolbar ? Math.max(8, Math.min(17, periodRoom / (textWidth(period, 1) * 1.12))) : 25 * scale;
   const filterLabel = msg(CALENDAR_FILTERS[filter]);
@@ -185,7 +187,7 @@ export function CalendarWidget(props: Props) {
       dismissOnBackdrop still={host.env.still} scrim={look.shadow}>
       {filtersOpen ? <View pointerEvents="box-none" style={styles.sheetFrame}>
         <View role="dialog" accessibilityViewIsModal accessibilityLabel={msg('calendar.filters')}
-          testID="calendar-filter-sheet" style={{ width: '100%', maxWidth: 340, gap: 8, padding: 16,
+          testID="calendar-filter-sheet" style={{ width: '100%', maxWidth: 340 * unit, gap: 8 * unit, padding: 16 * unit,
             borderRadius: look.radiusPanel, borderWidth: 1, borderColor: look.edgeStrong, backgroundColor: look.panel }}>
           <Text accessibilityRole="header" style={{ ...look.display(), color: look.ink, fontSize: 22 }}>{msg('calendar.filters')}</Text>
           {filters.map(value => <Chip key={value} {...controls} active={active} height={controlHeight}

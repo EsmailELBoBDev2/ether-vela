@@ -7,7 +7,7 @@ import { resolveDocument } from '../src/resolve';
 // cannot load, so provide the platform here.
 const platform = { OS: 'ios' as string, isTV: false };
 mock.module('react-native', () => ({ Platform: platform }));
-const { colour, length, linearGradient, points, pxText, radialGradient, splitTop, withTokens } = await import('../src/css');
+const { colour, fontSizeOf, length, linearGradient, points, pxText, radialGradient, splitTop, withTokens } = await import('../src/css');
 
 afterEach(() => { platform.OS = 'ios'; platform.isTV = false; });
 
@@ -216,7 +216,7 @@ test('explicit inherit keeps the parent text rows', async () => {
 test('nested inherited font sizes stay in points on TV instead of scaling at each box', async () => {
   const { inheritText } = await import('../src/text-inheritance');
   platform.OS = 'android'; platform.isTV = true;
-  const viewport = measure(960, 540).viewport;
+  const viewport = { ...measure(960, 540).viewport, tvInterfaceSize: 'small' as const };
   const first = inheritText({ rows: {}, fontSize: 16 }, { 'font-size': '20px' }, viewport);
   const second = inheritText(first, { color: 'red' }, viewport);
   const third = inheritText(second, { 'font-size': 'inherit' }, viewport);
@@ -256,4 +256,24 @@ test('at system font scale 2 navigation keeps its authored text size while page 
   expect(renderedSize(pageText)).toBe(tabText.fontSize * 2);
   expect(inheritText(nav, {}, viewport)).toBe(nav);
   expect(inheritText(parent, rows, viewport, true)).not.toBe(pageText);
+});
+
+test('fluid TV typography follows Interface size while viewport layout keeps its physical extent', () => {
+  const sizes = ['small', 'normal', 'large'] as const;
+  for (const [index, tvInterfaceSize] of sizes.entries()) {
+    const frame = measure(1920, 1080);
+    const tv = { ...frame, viewport: { ...frame.viewport, tvInterfaceSize } };
+    expect(fontSizeOf('clamp(16px, 2vw, 40px)', 16, tv)).toBe([38.4, 46.08, 53.76][index]!);
+    expect(length('50vh', tv)).toBe(540);
+  }
+  expect(length('10px', measure(1920, 1080))).toBe(10);
+});
+
+test('fluid shelf cards take up more of the same rail with a larger interface size', () => {
+  const frame = measure(1920, 1080);
+  const dims = { ...frame, scaleViewportUnits: true };
+  const width = 'clamp(150px, 12.4vw, 232px)';
+  expect(length(width, { ...dims, viewport: { ...frame.viewport, tvInterfaceSize: 'small' } })).toBe(238.08);
+  expect(length(width, { ...dims, viewport: { ...frame.viewport, tvInterfaceSize: 'normal' } })).toBe(285.7);
+  expect(length(width, { ...dims, viewport: { ...frame.viewport, tvInterfaceSize: 'large' } })).toBe(333.31);
 });

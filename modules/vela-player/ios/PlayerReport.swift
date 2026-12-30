@@ -100,15 +100,16 @@ final class PlayerReport {
 
     /// Asks the playback controller to apply a session command (packages/protocol SessionCommand) for the
     /// current generations; it answers with a newer plan.
-    func sessionCommand(_ fields: [String: Any], displayRefusal: [String: Any]? = nil) {
+    func sessionCommand(_ fields: [String: Any], displayRefusal: [String: Any]? = nil, recovery: Bool = false) {
         guard let plan else {
             return
         }
         var command = fields
         command["sourceGeneration"] = plan.sourceGeneration
         command["seekGeneration"] = plan.seekGeneration
-        command["idempotencyKey"] = UUID().uuidString.lowercased()
+        command["idempotencyKey"] = fields["idempotencyKey"] ?? UUID().uuidString.lowercased()
         var event: [String: Any] = ["sessionId": plan.sessionId, "command": command]
+        if recovery { event["recovery"] = true }
         event["displayRefusal"] = displayRefusal.map { stamped($0, plan) }
         emitSessionCommand(event)
     }
@@ -145,7 +146,7 @@ final class PlayerReport {
 
     /// A newer plan: the server's track choices, unless the viewer made their own on the device.
     func adopt(_ plan: VelaPlan, newSession: Bool) {
-        let versionChanged = self.plan?.selectedVersionId != plan.selectedVersionId
+        let versionChanged = plan.changesVersion(from: self.plan)
         self.plan = plan
         if newSession || versionChanged {
             audioClientOnly = false
@@ -333,9 +334,8 @@ final class PlayerReport {
             LiveTimeline.behind(lag: lag, wasBehind: liveBehind, segment: $0.segment)
                 && LiveTimeline.catchUpTarget($0, position: position) != nil
         } ?? false
-        // A stall while playing is the connection, not a seek or a pause.
+        // Waiting for data is `waiting`, never a reconnect: a live start runs through its first pieces.
         let reconnecting = state.reconnecting
-            || (state.loaded && state.pausedForCache && !state.paused && !state.seeking && seekTarget == nil)
         let out: [String: Any?] = [
             "edgeSeconds": window?.edge,
             "windowStartSeconds": window?.start,

@@ -11,7 +11,7 @@ import { fontFace } from '../../fonts';
 import { useHost } from '../../host';
 import { watchFrames, watchWidth } from './fold-layout';
 import { phoneControlLayout } from './phone-layout';
-import { tvControlScale } from '../../tv-scale';
+import { sheetScale } from '../../tv-scale';
 import { isTvFormFactor } from '../../tv-focus';
 
 type Colours = {
@@ -69,12 +69,13 @@ export function usePlayerLook(): PlayerLook {
   const { chrome } = watchFrames(viewport);
   const width = watchWidth(viewport) - chrome.left - chrome.right;
   const { compact: small, gutter, short, showSteps, stackFacts } = phoneControlLayout(
-    width, viewport.height - chrome.top - chrome.bottom, touch, tv, watchWidth(viewport), viewport.height,
+    width, viewport.height - chrome.top - chrome.bottom, touch, tv || isTvFormFactor(), watchWidth(viewport), viewport.height,
   );
   const tenFoot = tv || isTvFormFactor();
   const stackPlayerFacts = stackFacts && !tenFoot;
   const factScale = tenFoot ? documentScale(viewport) : 1;
   const factStep = viewport.pxStep ?? 0.5;
+  const scale = sheetScale(viewport.height, viewport.tvInterfaceSize);
   return useMemo(() => {
     const ui = resolveUi(doc.document.ui);
     const colours = {} as Colours;
@@ -85,7 +86,6 @@ export function usePlayerLook(): PlayerLook {
     Object.assign(colours, playerPalette(colours));
     // A television is a fixed canvas seen from across the room: the chrome takes the same share
     // of it at any resolution (tvOS lays out 1080 points; Android TV 540 dp at 1080p).
-    const scale = tv ? tvControlScale(viewport.height) : 1;
     const size = (px: number) => Math.round(px * scale);
     const text = (px: number, weight = 400, color = colours.ink): TextStyle => ({
       ...fontFace(ui.font, String(weight), false),
@@ -125,5 +125,5 @@ export function usePlayerLook(): PlayerLook {
         return tenFoot ? { ...style, fontSize: factSize, lineHeight: factLineHeight, includeFontPadding: false } : style;
       },
     };
-  }, [doc, tv, tenFoot, factScale, factStep, small, touch, short, showSteps, stackPlayerFacts, width, gutter, env.still, viewport.height]);
+  }, [doc, tv, tenFoot, factScale, factStep, small, touch, short, showSteps, stackPlayerFacts, width, gutter, env.still, scale]);
 }

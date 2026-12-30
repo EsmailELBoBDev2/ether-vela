@@ -15,6 +15,7 @@ interface RailProps {
   lightweight: boolean;
   channel: GuideChannel;
   small: boolean;
+  phone?: boolean;
   width: number;
   row: number;
   selected: boolean;
@@ -22,7 +23,7 @@ interface RailProps {
   onWatch(channelId: string): void;
 }
 
-export const RailCell = memo(function RailCell({ look, lightweight, channel, small, width, row, selected, focus, onWatch }: RailProps) {
+export const RailCell = memo(function RailCell({ look, lightweight, channel, small, phone = false, width, row, selected, focus, onWatch }: RailProps) {
   const logicalFocus = useGuideChannelFocus(focus, channel.id);
   return (
     <Press
@@ -34,7 +35,7 @@ export const RailCell = memo(function RailCell({ look, lightweight, channel, sma
       style={({ hovered, focused }) => ({
         width,
         height: row,
-        flexDirection: 'row',
+        flexDirection: phone ? 'column' : 'row',
         alignItems: 'center',
         gap: small ? 0 : 12,
         justifyContent: small ? 'center' : 'flex-start',
@@ -58,16 +59,16 @@ export const RailCell = memo(function RailCell({ look, lightweight, channel, sma
           {channel.number}
         </Line>
       ) : null}
-      <View style={{ width: small ? 64 : 58, height: small ? 40 : 36, justifyContent: 'center' }}>
+      <View style={{ width: small ? 64 : 58, height: phone ? 32 : small ? 40 : 36, justifyContent: 'center' }}>
         {lightweight ? (small ? <Line look={look} size={12} lines={2}>{channel.name}</Line> : null) : <LogoTile
           look={look}
           channelId={channel.id}
           logo={channel.logo}
           name={channel.name}
           width={small ? 64 : 58}
-          height={small ? 40 : 36}
+          height={phone ? 32 : small ? 40 : 36}
         />}
-        {small && !lightweight ? (
+        {small && !phone && !lightweight ? (
           <Line
             look={look}
             size={12}
@@ -79,6 +80,11 @@ export const RailCell = memo(function RailCell({ look, lightweight, channel, sma
           </Line>
         ) : null}
       </View>
+      {phone && !lightweight ? (
+        <Line look={look} size={11} color={look.inkSecondary} weight={650} tabular style={{ maxWidth: width - 16 }}>
+          {channel.number}
+        </Line>
+      ) : null}
       {!small ? <RailText look={look} channel={channel} lightweight={lightweight} /> : null}
     </Press>
   );

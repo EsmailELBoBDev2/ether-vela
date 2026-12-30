@@ -28,7 +28,7 @@ function animation(name: CSSAnimationKeyframes, duration: number, delay = 0, ste
   return { animationName: name, animationDuration: duration, animationDelay: delay, animationFillMode: 'both', animationTimingFunction: stepped ? steps(1, 'end') : 'linear' };
 }
 
-export function LaunchArt({ width, height, still, compact = false, ink = '#f5f1e9', accent = '#dcb998' }: { width: number; height: number; still: boolean; compact?: boolean; ink?: string; accent?: string }) {
+export function LaunchArt({ width, height, still, scale = 1, compact = false, ink = '#f5f1e9', accent = '#dcb998' }: { width: number; height: number; still: boolean; scale?: number; compact?: boolean; ink?: string; accent?: string }) {
   const g = searchlightGeometry(width, height);
   const beam = (shadow: boolean) => {
     const x = shadow ? 34.6 : 36.7, y = shadow ? 54.2 : 57.6;
@@ -44,7 +44,7 @@ export function LaunchArt({ width, height, still, compact = false, ink = '#f5f1e
       </Animated.View>
     </View>;
   };
-  return <View testID="launch-ident" style={{ alignItems: 'center', gap: 22 }}>
+  return <View testID="launch-ident" style={[{ alignItems: 'center', gap: 22 }, scale !== 1 && { transform: [{ scale }] }]}>
     <View testID="launch-mark" style={{ width: g.markWidth, height: g.markHeight, overflow: 'visible' }}>{beam(true)}{beam(false)}</View>
     {!compact && <View testID="launch-word" style={{ width: g.wordWidth, height: g.wordHeight }}>
       {LETTERS.map((path, i) => <Animated.View key={path} testID={`launch-bulb-${i}`} style={[StyleSheet.absoluteFill, !still && animation(bulb, 260, 1990 + i * 90, true)]}>

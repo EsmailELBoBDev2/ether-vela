@@ -3,6 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { expect, type App, type Screen } from 'e2e';
 import { test, type Browser } from '@e2e-dev/web';
+import { sheetScale } from '../../../packages/skin/src/tv-scale';
+import { tvInterfaceMultiplier } from '../../../packages/skin/src/tv-pixel-scale';
 import { runningBrowserPage } from '../muted-browser';
 import { waitForLaunchDismissal } from './launch-controls';
 import { videoState, waitForVideoPlayback } from './player-ready';
@@ -210,7 +212,7 @@ for (const [pathId, delivery] of [['direct', 'Direct Play'], ['transcode', 'Tran
       await expect.poll(() => page.getByTestId('player-top-bar').evaluate(bar => {
         const row = bar.querySelector('[data-testid="player-bar-facts"]')!;
         return Math.round(bar.getBoundingClientRect().right - row.getBoundingClientRect().right);
-      })).toBe(40);
+      })).toBe(tenFootLayout(1440, 900).gutter);
       expect(await page.getByTestId('player-top-bar').getByTestId('player-info-button').count()).toBe(0);
       await app.screenshot(`ten-foot-${pathId}`);
       await page.setViewportSize({ width: 1920, height: 1080 });
@@ -235,7 +237,13 @@ const layouts = [
   { name: 'landscape', width: 844, height: 390, gutter: 16, gap: 14, top: 4, bottom: 44 },
   { name: 'compact', width: 667, height: 375, gutter: 16, gap: 14, top: 4, bottom: 44 },
 ] as const;
-type Layout = Omit<typeof layouts[number], 'width' | 'height'> & { width: number; height: number };
+/** The desktop bar at a TV's Normal interface size. */
+function tenFootLayout(width: number, height: number) {
+  const size = (px: number) => Math.round(px * sheetScale(height, 'normal'));
+  const { name, gutter, gap, top, bottom } = layouts[0];
+  return { name, width, height, gutter: size(gutter), gap: size(gap), top: size(top), bottom: size(bottom), time: size(12), facts: tvInterfaceMultiplier('normal') };
+}
+type Layout = { name: typeof layouts[number]['name'] } & Record<'width' | 'height' | 'gutter' | 'gap' | 'top' | 'bottom', number>;
 const directions = ['ltr', 'rtl'] as const;
 const fullSet = ['Direct Play', '4K', 'HDR10', 'Dolby Atmos'];
 const longTitle = 'A very long episode title that uses all of the space available in the player header '.repeat(4);
@@ -382,8 +390,8 @@ for (const name of ['Up', longTitle]) {
     const { page, restore } = await setup(app, browser, screen, true, 'direct', name, shortTitleFacts);
     try {
       for (const [layout, suffix] of [
-        [layouts[0], ''],
-        [{ ...layouts[0], width: 1920, height: 1080 }, '-1080'],
+        [tenFootLayout(1440, 900), ''],
+        [tenFootLayout(1920, 1080), '-1080'],
       ] as const) {
         await setLayout(page, layout);
         await expect.poll(() => labels(page)).toEqual(fullSet);
@@ -396,7 +404,9 @@ for (const name of ['Up', longTitle]) {
             endsAt: endsAt && getComputedStyle(endsAt).fontSize,
             height: Math.round(row.getBoundingClientRect().height),
           };
-        })).toEqual({ text: ['14px', '14px', '14px', '14px'], remaining: '12px', endsAt: '12px', height: 18 });
+        })).toEqual({
+          text: Array(4).fill(`${Math.round(14 * layout.facts * 2) / 2}px`), remaining: `${layout.time}px`, endsAt: `${layout.time}px`, height: Math.ceil(18 * layout.facts),
+        });
         for (const dir of directions) {
           await checkPlacement(page, layout, dir, false);
           if (name === 'Up' && dir === 'ltr') await app.screenshot(`short-ten-foot${suffix}`);

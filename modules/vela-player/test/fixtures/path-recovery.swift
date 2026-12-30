@@ -47,6 +47,30 @@ func originalPlan(url: String) -> VelaPlan {
             precondition(next?["atSeconds"] as? Double == 42)
             precondition(retry.next(plan(selected: other, fallback: "unsupported", paths: conversions), at: 42) == nil)
         }
+        let offered = plan(paths: available + [
+            ("larger", "transcode", "on-demand"), ("720p", "transcode", "ready"), ("1080p", "transcode", "on-demand"),
+        ])
+        var refusedSwitch = PathRecovery()
+        let firstSwitch = refusedSwitch.next(offered, at: 42)!
+        precondition(firstSwitch["pathId"] as? String == "hls")
+        func result(_ command: [String: Any], _ smaller: [String], session: String = "session") -> [String: Any] {
+            ["idempotencyKey": command["idempotencyKey"]!, "sessionId": session, "sourceGeneration": 2,
+             "seekGeneration": 3, "smallerPathIds": smaller]
+        }
+        precondition(refusedSwitch.refuse(result(firstSwitch, ["1080p"], session: "old"), for: offered) == nil)
+        precondition(refusedSwitch.refuse(result(firstSwitch, ["1080p"]), for: plan(source: 3)) == nil)
+        let smaller = refusedSwitch.refuse(result(firstSwitch, ["1080p", "720p"]), for: offered)!
+        let second = refusedSwitch.next(offered, at: 42, smaller: smaller)!
+        precondition(second["pathId"] as? String == "1080p")
+        precondition(refusedSwitch.refuse(result(firstSwitch, ["720p"]), for: offered) == nil)
+        let rest = refusedSwitch.refuse(result(second, ["720p"]), for: offered)!
+        precondition(refusedSwitch.next(offered, at: 42, smaller: rest)?["pathId"] as? String == "720p")
+        precondition(refusedSwitch.next(offered, at: 42)?["pathId"] as? String == "larger")
+        let prepare = refusedSwitch.next(offered, at: 42)!
+        precondition(prepare["kind"] as? String == "prepare-fallback")
+        precondition(refusedSwitch.preparing(offered))
+        precondition(refusedSwitch.refuse(result(prepare, []), for: offered) == [])
+        precondition(refusedSwitch.next(offered, at: 42) == nil)
         // A transient read remains retryable even when the same item reports a display refusal.
         let error = NSError(domain: "AVFoundationErrorDomain", code: -11868)
         let code = TVHDRCapability.displayRejectionCode(error, errorLogCodes: [503])!

@@ -1,7 +1,9 @@
+import { RegisterSectionEntry } from '../../focus-boundary';
 // Small pieces every Live TV surface draws with: a symbol, a line of text in the guide's type, a
 // pressable that knows its hover and focus, the live badge, a progress bar and a channel logo
 // fitted on its neutral tile.
-import { GuideRegion, useGuideNavigation } from './focus';
+import { isFocusVisible } from '../../focus-visible';
+import { GuideNativeFocus, GuideRegion, useGuideNavigation } from './focus';
 import type { Focusable } from '../../escape';
 import { FocusPressable as Pressable } from '../../focus';
 import { Image } from 'expo-image';
@@ -110,12 +112,14 @@ interface PressProps {
   selected?: boolean;
   role?: 'button' | 'tab';
   toggled?: boolean;
+  expanded?: boolean;
   /** Web keyboard: a key pressed while this has focus. */
   onKey?: (key: string, prevent: () => void, sequence?: number, repeat?: boolean) => void;
   onDirectionQuiet?(sequence: number): void;
   /** Whether the TV focus engine may land here. */
   focusable?: boolean;
   hasTVPreferredFocus?: boolean;
+  sectionEntry?: boolean;
   /** The surrounding TV focus guide already contains directional focus. */
   containedFocus?: boolean;
   /** Touch reach past the drawn edge (a phone's 36pt control in its 44pt target). */
@@ -128,10 +132,15 @@ export function Press(props: PressProps) {
   const navigation = useGuideNavigation();
   const nativeGuide = useLiveContext()?.GuideSurface !== undefined;
   const region = useContext(GuideRegion);
+  const registerSectionEntry = useContext(RegisterSectionEntry);
+  const sectionEntry = props.sectionEntry ? registerSectionEntry : null;
+  const nativeGridTag = useContext(GuideNativeFocus)?.target;
   const generatedId = useId();
   const id = nativeID ?? generatedId;
   const [node, setNode] = useState<number | undefined>();
   const [focused, setFocused] = useState(false);
+  // A tap keeps focus on a button without its focus frame. A programme keeps the frame: it marks the choice.
+  const [framed, setFramed] = useState(true);
   const callbacks = useRef({ onKey, onDirectionQuiet, onFocus, onBlur });
   callbacks.current = { onKey, onDirectionQuiet, onFocus, onBlur };
   const focusChanged = useCallback((focused: boolean) => {
@@ -143,6 +152,7 @@ export function Press(props: PressProps) {
   const handlesQuiet = Boolean(onDirectionQuiet);
   const { focusable } = props;
   const attachTarget = useCallback((target: Focusable | null) => {
+    sectionEntry?.(target);
     if (!navigation) return;
     navigation.register(id, target ? {
       target,
@@ -153,20 +163,25 @@ export function Press(props: PressProps) {
     } : null);
     if (target && (Platform.isTV || remoteEventSource() === 'android' && handlesKeys) && focusable !== false)
       setNode(findNodeHandle(target) ?? undefined);
-  }, [navigation, id, handlesKeys, handlesQuiet, region, focusable, focusChanged]);
+  }, [navigation, id, handlesKeys, handlesQuiet, region, focusable, focusChanged, sectionEntry]);
   const [hovered, setHovered] = useState(false);
   const [pressed, setPressed] = useState(false);
-  const state = { hovered, focused, pressed };
+  const state = { hovered, focused: focused && (framed || handlesKeys), pressed };
   const still = useReducedMotion();
   const lift = useSharedValue(1);
   useEffect(() => {
     if (props.lift) lift.value = withSpring(still ? 1 : pressed ? 0.98 : focused ? 1.045 : 1, { damping: 22, stiffness: 280, mass: 0.8, reduceMotion: ReduceMotion.System });
   }, [focused, pressed, props.lift, lift, still]);
-  const frame = props.programmeFrame;
+  const { left, width, scrollX, viewportWidth, top, height, scrollY, rowTop, viewportHeight } = props.programmeFrame ?? {};
+  // The web scroll container already clips idle cells vertically. Only a
+  // raised cell needs its shadow and scale constrained to the viewport.
+  const verticalScroll = Platform.OS !== 'web' || focused || pressed ? scrollY : undefined;
   const elevation = useAnimatedStyle(() => {
-    if (!frame) return { transform: [{ scale: lift.value }] };
-    const box = programmeFocusFrame(frame.left, frame.width, frame.scrollX.value, frame.viewportWidth, lift.value);
-    const vertical = programmeFocusFrame(frame.top, frame.height, frame.scrollY.value - frame.rowTop, frame.viewportHeight, lift.value, 3);
+    if (!scrollX) return { transform: [{ scale: lift.value }] };
+    const box = programmeFocusFrame(left!, width!, scrollX.value, viewportWidth!, lift.value);
+    const vertical = verticalScroll
+      ? programmeFocusFrame(top!, height!, verticalScroll.value - rowTop!, viewportHeight!, lift.value, 3)
+      : { left: top, width: height, translateX: 0, scaleX: lift.value };
     return { left: box.left, width: box.width, top: vertical.left, height: vertical.width,
       transform: [{ translateX: box.translateX }, { translateY: vertical.translateX }, { scaleX: box.scaleX }, { scaleY: vertical.scaleX }] };
   });
@@ -183,10 +198,12 @@ export function Press(props: PressProps) {
           },
         }
       : {};
+  const nextDown = nativeGuide ? nativeGridTag : node;
+  const directsDown = region === 'toolbar' || (!nativeGuide && Boolean(onKey));
   return (
     <AnimatedPressable
       ref={attachTarget}
-      nextFocusDown={!nativeGuide && !props.containedFocus && navigation && (onKey || region === 'toolbar') ? node : undefined}
+      nextFocusDown={!props.containedFocus && navigation && directsDown ? nextDown : undefined}
       nextFocusUp={!props.containedFocus && navigation && onKey ? node : undefined}
       nextFocusLeft={!props.containedFocus && navigation && onKey ? node : undefined}
       nextFocusRight={!props.containedFocus && navigation && onKey ? node : undefined}
@@ -197,16 +214,19 @@ export function Press(props: PressProps) {
       onHoverOut={() => setHovered(false)}
       onPressIn={() => setPressed(true)}
       onPressOut={() => setPressed(false)}
-      onFocus={() => {
+      onFocus={event => {
+        setFramed(isFocusVisible(event.currentTarget));
         navigation?.focused(id);
         focusChanged(true);
       }}
       onBlur={() => { navigation?.blurred(id); focusChanged(false); }}
       accessibilityRole={role === 'tab' ? 'tab' : 'button'}
       accessibilityLabel={label}
-      accessibilityState={selected === undefined && toggled === undefined ? undefined : { selected }}
+      accessibilityState={selected === undefined && toggled === undefined && props.expanded === undefined
+        ? undefined : { selected, expanded: props.expanded }}
       {...(Platform.OS === 'web' && toggled !== undefined ? { 'aria-pressed': toggled } : {})}
       {...(Platform.OS === 'web' && selected !== undefined ? { 'aria-selected': selected } : {})}
+      aria-expanded={props.expanded}
       nativeID={onDirectionQuiet ? 'vela-direction-quiet' : nativeID}
       testID={testID}
       focusable={props.focusable}
@@ -227,15 +247,15 @@ export function LiveBadge({ look, size = 12 }: { look: GuideLook; size?: number 
     <View
       style={{
         flexDirection: 'row',
-        gap: 6,
+        gap: size * 0.5,
         alignItems: 'center',
-        paddingVertical: 2,
-        paddingHorizontal: 7,
-        borderRadius: 6,
+        paddingVertical: size < 9 ? 1 : 2,
+        paddingHorizontal: size < 9 ? 4 : 7,
+        borderRadius: size < 9 ? 4 : 6,
         backgroundColor: look.now,
       }}
     >
-      <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: look.liveInk }} />
+      <View style={{ width: size * 0.5, height: size * 0.5, borderRadius: size * 0.25, backgroundColor: look.liveInk }} />
       <Line look={look} size={size} weight={750} color={look.liveInk} style={{ letterSpacing: size * 0.14 }}>
         {msg('live.liveBadge')}
       </Line>
@@ -277,6 +297,7 @@ export function LogoTile({
   channelId,
   radius = 8,
   size = 13,
+  padding = 6,
 }: {
   look: GuideLook;
   logo: string;
@@ -286,6 +307,7 @@ export function LogoTile({
   channelId?: string;
   radius?: number;
   size?: number;
+  padding?: number;
 }) {
   return (
     <View
@@ -295,7 +317,7 @@ export function LogoTile({
         flexShrink: 0,
         borderRadius: radius,
         overflow: 'hidden',
-        padding: 6,
+        padding,
         alignItems: 'center',
         justifyContent: 'center',
         backgroundColor: look.logoTile,

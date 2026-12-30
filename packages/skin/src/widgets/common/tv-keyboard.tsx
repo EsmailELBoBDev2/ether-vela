@@ -107,7 +107,7 @@ export function TvKeyboard({ kind, label, value, onChangeText, doneLabel, onDone
             }),
           ]}
         >
-          <View style={{ gap: 6 }}>
+          <View style={{ gap: look.sheetPx(6) }}>
             <Text style={look.text({ 'font-size': '11px', 'letter-spacing': '2px', color: '$ui.inkSecondary' })}>
               {label.toUpperCase()}
             </Text>
@@ -130,9 +130,9 @@ export function TvKeyboard({ kind, label, value, onChangeText, doneLabel, onDone
               />
             </View>
           </View>
-          <View style={{ gap: GAP, alignItems: 'center' }}>
+          <View style={{ gap: look.sheetPx(GAP), alignItems: 'center' }}>
             {rows.map((row, r) => (
-              <View key={r} style={{ flexDirection: 'row', gap: GAP }}>
+              <View key={r} style={{ flexDirection: 'row', gap: look.sheetPx(GAP) }}>
                 {row.map((key, c) => (
                   <KeyButton
                     // By position: Shift relabels the letters without remounting the focused key.
@@ -217,7 +217,7 @@ const KeyButton = memo(function KeyButton({ row, column, caption, units, primary
       style={[
         look.box({ height: `${KEY - 4}px`, 'border-radius': '10px', 'align-items': 'center', 'justify-content': 'center' }),
         {
-          width: Math.round(width),
+          width: look.sheetPx(Math.round(width)),
           backgroundColor: focus ? look.ui.ink : primary ? look.ui.accent : look.ui.control,
           transform: [{ scale: focus && !look.still ? 1.08 : 1 }],
         },

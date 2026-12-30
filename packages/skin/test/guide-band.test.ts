@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { guideBand, guideTop, isLandscapePhone } from '../src/widgets/guide/geometry';
+import { guideBand, guideCopyTop, guideDescriptionLines, guideHeaderHeight, guideTop, isLandscapePhone } from '../src/widgets/guide/geometry';
 import { resolveDocument } from '../src/resolve';
 import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
 import { velaBase } from '../src/resolve/base';
@@ -48,4 +48,18 @@ test('only short phone landscape viewports use the guide sidebar', () => {
   expect(isLandscapePhone(390, 844)).toBe(false);
   expect(isLandscapePhone(1194, 834)).toBe(false);
   expect(isLandscapePhone(960, 450, true)).toBe(false);
+});
+
+
+test('the programme header yields whole synopsis lines before its heading or watch controls', () => {
+  const lines = (height: number, actions = 34) => guideDescriptionLines(height, 125, actions, 28);
+  expect([lines(270), lines(240), lines(212), lines(200), lines(175)]).toEqual([3, 2, 1, 0, 0]);
+  expect(lines(270, 76)).toBe(1);
+});
+
+
+test('the header grows only when its required groups cannot fit the band', () => {
+  expect(guideHeaderHeight(250, 190, 8)).toBe(250);
+  const height = guideHeaderHeight(250, 248, 8);
+  expect(height - guideCopyTop(height) - 8).toBeGreaterThanOrEqual(248);
 });

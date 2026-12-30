@@ -4,7 +4,8 @@ import { Alert, APressable, Field, Heading, Label, NO_RING, overlaid, Pill, Wait
 import { useFocusClaim } from '../../common/focus-claim';
 import { useLook } from '../../common/look';
 import { useAuthLayout } from '../layout-context';
-import { tvControlScale } from '../../../tv-scale';
+import { useHost } from '../../../host';
+import { sheetScale } from '../../../tv-scale';
 import { profilePinInput } from './plex-profile';
 import { ProfileGrid, type ProfileTile as Profile } from './profile-grid';
 
@@ -23,7 +24,8 @@ interface ProfilePickerProps {
 
 export function ProfilePicker({ profiles, busy, currentProfileId = '', tv = false, labelled = true, textPin = false, error, backRef, onBack, onChoose }: ProfilePickerProps) {
   const { width, height } = useWindowDimensions();
-  const scale = tvControlScale(height);
+  const { viewport } = useHost();
+  const scale = sheetScale(viewport.height, viewport.tvInterfaceSize);
   const [stageWidth, setStageWidth] = useState(0);
   const [protectedId, setProtectedId] = useState('');
   const [returnId, setReturnId] = useState('');
@@ -92,10 +94,10 @@ export function ProfilePicker({ profiles, busy, currentProfileId = '', tv = fals
   </View> : chosen ? <PinPad profile={chosen} pin={pin} busy={busy} tv={tv}
     onDigit={enterDigit}
     onDelete={() => enterDigit('delete')} onBack={leavePin} /> : null;
-  if (tv) return <View onLayout={event => setStageWidth(event.nativeEvent.layout.width)} style={{ flex: 1, minHeight: 0, paddingHorizontal: 32, paddingTop: 20, paddingBottom: 16, gap: 12 }}>
-    <Pill label="Back" align="flex-start" height={Math.round(52 * scale)} labelSize={Math.round(18 * scale)} onPress={chosen ? leavePin : onBack ?? (() => {})} testID="auth-back" />
-    {chosen ? <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingVertical: 8 }}>
-      <View style={{ width: '100%', maxWidth: 420, alignSelf: 'center', gap: 12 }}>
+  if (tv) return <View onLayout={event => setStageWidth(event.nativeEvent.layout.width)} style={{ flex: 1, minHeight: 0, paddingHorizontal: 32 * scale, paddingTop: 20 * scale, paddingBottom: 16 * scale, gap: 12 * scale }}>
+    <Pill label="Back" align="flex-start" height={52} labelSize={18} onPress={chosen ? leavePin : onBack ?? (() => {})} testID="auth-back" />
+    {chosen ? <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingVertical: 8 * scale }}>
+      <View style={{ width: '100%', maxWidth: 420 * scale, alignSelf: 'center', gap: 12 * scale }}>
         {keypad}
         {error ? <Alert>{error}</Alert> : null}
       </View>
@@ -122,16 +124,16 @@ const PIN_KEY_SIZE = { width: '78px', height: '48px' };
 
 function PinPad({ profile, pin, busy, tv, onDigit, onDelete, onBack }: { profile: Profile; pin: string; busy: boolean; tv: boolean; onDigit(value: string): void; onDelete(): void; onBack(): void }) {
   const look = useLook();
-  const { height } = useWindowDimensions();
+  const px = look.sheetPx;
   const landscape = !!useAuthLayout()?.landscape;
-  const tvGap = Math.round(Math.min(48, height * 32 / 720));
+  const tvGap = px(24);
   const keyHeight = landscape ? '44px' : PIN_KEY_SIZE.height;
-  const keyGap = landscape ? 6 : 8;
-  return <View style={{ gap: landscape ? 8 : 12, alignItems: 'stretch' }}>
+  const keyGap = px(landscape ? 6 : 8);
+  return <View style={{ gap: px(landscape ? 8 : 12), alignItems: 'stretch' }}>
     <View style={{ alignItems: 'center', gap: tv ? tvGap : landscape ? 6 : 12 }}>
-      <View style={{ alignItems: 'center', gap: tv ? tvGap : 8 }}>
+      <View style={{ alignItems: 'center', gap: tv ? tvGap : px(8) }}>
         {tv ? <Heading title={`Enter ${profile.name}’s PIN`} /> : <Label>{`ENTER ${profile.name.toUpperCase()}’S PLEX HOME PIN`}</Label>}
-        <View style={{ flexDirection: 'row', gap: 12 }} accessibilityLabel={`${pin.length} of 4 PIN digits entered`} accessibilityLiveRegion="polite">
+        <View style={{ flexDirection: 'row', gap: px(12) }} accessibilityLabel={`${pin.length} of 4 PIN digits entered`} accessibilityLiveRegion="polite">
           {[0, 1, 2, 3].map(index => <View key={index} style={look.box({ width: '16px', height: '16px', 'border-radius': '8px', border: '2px solid $ui.accent', 'background-color': index < pin.length ? '$ui.accent' : '#00000000' })} />)}
         </View>
       </View>

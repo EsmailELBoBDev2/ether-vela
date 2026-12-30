@@ -1,4 +1,5 @@
 import { tvControlScale } from '../../../tv-scale';
+import type { TvInterfaceSize } from '../../../tv-pixel-scale';
 
 /** Profile columns follow the full viewport; the auth card has room for all four on desktop. */
 export function profileGridColumns(width: number): 2 | 3 | 4 {
@@ -20,9 +21,9 @@ export function profilePinInput(pin: string, key: string, busy: boolean) {
 }
 
 /** Fit whole cards inside the TV stage's safe horizontal padding, up to six per row. */
-export function tvProfileGrid(width: number, height = width * 9 / 16) {
+export function tvProfileGrid(width: number, height = width * 9 / 16, size?: TvInterfaceSize) {
   const available = Math.max(1, width - 64);
-  const scale = tvControlScale(height);
+  const scale = tvControlScale(height, size);
   const gap = Math.max(1, Math.round(16 * scale));
   const avatarSize = Math.round(104 * scale);
   const cardWidth = Math.min(available, Math.max(1, Math.round(176 * scale)));

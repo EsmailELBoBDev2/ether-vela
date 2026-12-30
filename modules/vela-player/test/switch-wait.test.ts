@@ -3,7 +3,7 @@ import { createHostContext } from '../web/engine/host/context';
 import { requestSwitch } from '../web/engine/host/authorizations';
 import { checkWaiting } from '../web/engine/host/watchdog';
 import { snapshotHost } from '../web/engine/host/telemetry';
-import { recoverPlayback } from '../web/engine/host/recovery';
+import { recoverPlayback, refuseRecovery } from '../web/engine/host/recovery';
 import { PLAYING_SWITCH_DEADLINE_MS, SWITCH_DEADLINE_MS, switchWait } from '../web/engine/host/switch-wait';
 import type { HostContext } from '../web/engine/host/state';
 import type { EngineEvent, PlaybackSession, Source } from '../web/engine/model';
@@ -144,4 +144,50 @@ test('an unattached path has no delivery or output facts while browser playback 
     strategy: 'transcode', video: { width: 1920, height: 1080 },
     format: { audio: { codec: 'eac3' }, audioOut: { delivery: 'system' } },
   });
+});
+
+
+test('recovery refusals try smaller advertised paths immediately, prepare once, then fail', () => {
+  const events: EngineEvent[] = [];
+  const host = switching(events);
+  events.length = 0;
+  host.playback.status = 'recovering';
+  host.session.current = { ...session, fallback: { state: 'idle' },
+    onDemandSources: ['4k', 'larger', '720p', '1080p'].map(id => ({ id, onDemand: true })) };
+  requestSwitch(host, { id: '4k', onDemand: true }, 50, true);
+  const last = () => events.filter(e => e.type === 'session-command').at(-1)!;
+  const result = (event: ReturnType<typeof last>, smallerPathIds: string[]) => ({
+    idempotencyKey: event.command.idempotencyKey, sessionId: event.sessionId,
+    sourceGeneration: event.command.sourceGeneration, seekGeneration: event.command.seekGeneration, smallerPathIds,
+  });
+  const first = last();
+  expect(first.recovery).toBe(true);
+  refuseRecovery(host, { ...result(first, ['1080p']), sessionId: 'old' });
+  expect(last()).toBe(first);
+  refuseRecovery(host, result(first, ['1080p', '720p']));
+  expect(last().command).toMatchObject({ pathId: '1080p', atSeconds: 50 });
+  refuseRecovery(host, result(first, ['1080p', '720p']));
+  expect(last().command).toMatchObject({ pathId: '1080p' });
+  refuseRecovery(host, result(last(), ['720p']));
+  expect(last().command).toMatchObject({ pathId: '720p' });
+  refuseRecovery(host, result(last(), []));
+  expect(last().command).toMatchObject({ pathId: 'larger' });
+  refuseRecovery(host, result(last(), ['4k', '1080p', '720p']));
+  expect(last().command.kind).toBe('prepare-fallback');
+  refuseRecovery(host, result(last(), []));
+  expect(host.session.pendingSwitch).toBeUndefined();
+  expect(host.playback.status as string).toBe('failed');
+  expect(events.filter(e => e.type === 'error')).toHaveLength(1);
+});
+
+test('a refused final path fails immediately when the server offers no preparation', () => {
+  const events: EngineEvent[] = [];
+  const host = switching(events);
+  host.playback.status = 'recovering';
+  requestSwitch(host, { id: 'plex-hls', onDemand: true }, 50, true);
+  const pending = host.session.pendingSwitch!;
+  refuseRecovery(host, { idempotencyKey: pending.idempotencyKey, sessionId: pending.sessionId,
+    sourceGeneration: pending.source, seekGeneration: pending.seek, smallerPathIds: [] });
+  expect(host.playback.failure?.message).toBe('The player could not switch to a compatible playback source.');
+  expect(events.filter(e => e.type === 'session-command' && e.recovery)).toHaveLength(1);
 });

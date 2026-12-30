@@ -3,13 +3,13 @@
 // bar offset (`barOffset`) so blocks match the active skin, measured as the built-in Sports screen
 // was (pixel parity).
 import { createContext, useContext, useMemo } from 'react';
-import { Platform, useWindowDimensions, type TextStyle } from 'react-native';
-import { PX } from '../css';
+import { useWindowDimensions, type TextStyle } from 'react-native';
+import { documentScale } from '../css';
+import { isTvFormFactor } from '../tv-focus';
 import { fontFace } from '../fonts';
-import { useOptionalHost } from '../host';
+import { AppViewportContext, useOptionalHost } from '../host';
 import { resolveUi } from '../resolve/ui';
 import type { UiTokens } from '../resolve/ui-defaults';
-import { tvPixelScale } from '../tv-pixel-scale';
 import { usePageTop } from '../page-header';
 
 export { barOffset } from './bar';
@@ -77,8 +77,7 @@ export interface BlockLook {
   face(weight?: number, display?: boolean): TextStyle;
 }
 
-export function createScalePx(width: number, height: number, isTV = Platform.isTV, os = Platform.OS): (n: number) => number {
-  const scale = isTV && os === 'android' ? tvPixelScale(width, height) : PX;
+export function createScalePx(scale: number): (n: number) => number {
   return (n: number) => Math.round(n * scale * 2) / 2;
 }
 
@@ -88,18 +87,21 @@ export const PageContentWidth = createContext<number | undefined>(undefined);
 export function useBlockLook(): BlockLook {
   const host = useOptionalHost();
   const window = useWindowDimensions();
+  const appViewport = useContext(AppViewportContext);
+  const viewport = host?.viewport ?? (appViewport?.tvInterfaceSize === undefined ? undefined : appViewport);
   const block = host?.doc.document.ui;
-  const width = host?.viewport.width ?? window.width;
+  const width = viewport?.width ?? window.width;
   const contentWidth = useContext(PageContentWidth);
-  const height = host?.viewport.height ?? window.height;
+  const height = viewport?.height ?? window.height;
   const still = host?.env.still ?? false;
-  const small = width < 640;
+  const tv = isTvFormFactor();
+  const small = !tv && width < 640;
+  const scale = documentScale(viewport ?? window);
   const barTop = usePageTop(host ?? undefined);
   return useMemo(() => {
     const ui = resolveUi(block);
     const light = isLight(ui.page);
-    const px = createScalePx(width, height, Platform.isTV, Platform.OS);
-    const tv = Platform.isTV || width >= 1600;
+    const px = createScalePx(scale);
     return {
       ui,
       page: ui.page,
@@ -110,7 +112,7 @@ export function useBlockLook(): BlockLook {
       accent: ui.accent,
       light,
       small,
-      tv,
+      tv: tv || width >= 1600,
       still,
       width: contentWidth ?? width,
       height,
@@ -124,5 +126,5 @@ export function useBlockLook(): BlockLook {
       px,
       face: (weight = 400, display = false) => fontFace(display ? ui.fontDisplay : ui.font, String(weight), false),
     };
-  }, [block, width, height, small, still, barTop, contentWidth]);
+  }, [block, width, height, small, still, barTop, contentWidth, scale, tv]);
 }

@@ -308,7 +308,7 @@ test('Plex letters overlay the grid, follow scroll and handle the ten-foot remot
       let scroller = track.parentElement;
       while (scroller && !/^(auto|scroll)$/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
       if (!scroller) throw new Error('Expected the library scroll view');
-      scroller.scrollTop = 1950;
+      scroller.scrollTop = 2400;
       const asked = scroller.scrollTop;
       await new Promise(resolve => setTimeout(resolve, 500));
       return asked > 1000 && Math.abs(scroller.scrollTop - asked) < 2;

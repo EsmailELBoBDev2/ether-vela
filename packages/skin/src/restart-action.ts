@@ -70,11 +70,12 @@ export function heroResumePadding(style: ViewStyle): ViewStyle {
   return { paddingTop: vertical(style.paddingTop), paddingBottom: vertical(style.paddingBottom) };
 }
 
-/** Time remaining may wrap, and a decorative track can shrink beside it. */
+/** Time remaining may wrap, and the decorative track beside it gives up its room first: sharing even
+ * a point of shortfall with the label cut "Resume" to "Resu…". */
 export function fitHeroResumePart(node: Box, rows: Css): void {
   const track = node.when.some(test => test.read === hasProgress && test.is === 'set' && !test.not);
   if (track || hasHeroResumeDetail(node)) {
-    rows['flex-shrink'] = track ? '2' : '1';
+    rows['flex-shrink'] = track ? '1000' : '1';
     rows['min-width'] = '0px';
   }
 }

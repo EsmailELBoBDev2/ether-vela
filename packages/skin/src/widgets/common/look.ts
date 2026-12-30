@@ -2,13 +2,13 @@
 // written as documents write them, with `$ui.<name>` read from the active document's `ui` block,
 // translated by the same style matrix as document nodes. Every document's look reaches these
 // surfaces through its `ui` values, as it reaches the Vela base's routes.
-import { useMemo } from 'react';
+import { useContext, useMemo } from 'react';
 import { Platform, useWindowDimensions, type TextStyle, type ViewStyle } from 'react-native';
-import { tvCanvasPx } from '../../tv-scale';
+import { sheetScale, sheetViewport, tvCanvasPx } from '../../tv-scale';
 import { resolveUi, uiValue } from '../../resolve/ui';
 import type { UiTokens } from '../../resolve/ui-defaults';
 import { animation } from '../../motion';
-import { measure, useHost, useOptionalHost } from '../../host';
+import { AppViewportContext, measure, useHost, useOptionalHost } from '../../host';
 import { boxStyle, fontSizeOf, textStyle, type Css } from '../../translate';
 
 export interface Look {
@@ -24,6 +24,9 @@ export interface Look {
    * it is the number itself, so phone and web are unchanged. Text from `text()` already
    * scales through the document measure and must not go through this. */
   px(n: number): number;
+  /** A length authored in fixed host points. */
+  sheetPx(n: number): number;
+  sheetScale: number;
   /** A motion preset of the document (the Vela base's `velaEnter60`, `velaPulse0`, …) as an
    * animation style for an Animated view; under reduced motion its still alternative, or none. */
   motion(name: string, index?: number, stagger?: { step: number; cap: number }): ViewStyle;
@@ -31,20 +34,22 @@ export interface Look {
 
 const ROOT_FONT = 16;
 
-export function useLook(): Look {
+export function useLook(units: 'document' | 'sheet' = 'document'): Look {
   const host = useHost();
-  return useLookFor(host.doc, host.viewport, host.env.still);
+  return useLookFor(host.doc, host.viewport, host.env.still, units);
 }
 
 /** Text fields on app-owned pages can open the keyboard outside a skin route. */
 export function useKeyboardLook(): Look {
   const host = useOptionalHost();
+  const appViewport = useContext(AppViewportContext);
   const { width, height } = useWindowDimensions();
   const viewport = useMemo(() => ({ width, height, insets: { top: 0, right: 0, bottom: 0, left: 0 } }), [width, height]);
-  return useLookFor(host?.doc, host?.viewport ?? viewport, host?.env.still ?? false);
+  const keyboardViewport = appViewport?.tvInterfaceSize === undefined ? viewport : appViewport;
+  return useLookFor(host?.doc, appViewport?.tvInterfaceSize !== undefined ? keyboardViewport : host?.viewport ?? keyboardViewport, host?.env.still ?? false, 'sheet');
 }
 
-function useLookFor(doc: ReturnType<typeof useHost>['doc'] | undefined, viewport: ReturnType<typeof useHost>['viewport'], still: boolean): Look {
+function useLookFor(doc: ReturnType<typeof useHost>['doc'] | undefined, viewport: ReturnType<typeof useHost>['viewport'], still: boolean, units: 'document' | 'sheet'): Look {
   return useMemo(() => {
     const ui = resolveUi(doc?.document.ui);
     const tokens = (rows: Css): Css =>
@@ -54,7 +59,9 @@ function useLookFor(doc: ReturnType<typeof useHost>['doc'] | undefined, viewport
           value.replace(/\$ui\.([A-Za-z]+)/g, (_, name: string) => uiValue(ui, name)),
         ]),
       );
-    const m = measure(viewport, ROOT_FONT);
+    const scale = sheetScale(viewport.height, viewport.tvInterfaceSize);
+    const measuredViewport = units === 'sheet' ? sheetViewport(viewport) : viewport;
+    const m = measure(measuredViewport, ROOT_FONT);
     return {
       ui,
       still,
@@ -66,11 +73,13 @@ function useLookFor(doc: ReturnType<typeof useHost>['doc'] | undefined, viewport
       text: rows => {
         const filled = tokens({ 'font-family': '$ui.font', color: '$ui.ink', ...rows });
         const fontSize = fontSizeOf(filled['font-size'], ROOT_FONT, m);
-        return textStyle(filled, measure(viewport, fontSize)).style;
+        return textStyle(filled, measure(measuredViewport, fontSize)).style;
       },
-      px: (n: number) => tvCanvasPx(n, viewport.height, Platform.isTV),
+      sheetScale: scale,
+      sheetPx: n => n * scale,
+      px: (n: number) => tvCanvasPx(n, viewport.height, Platform.isTV, viewport.tvInterfaceSize),
       motion: (name, index = 0, stagger) =>
         ((doc && animation(doc.motion[name], doc.keyframes, still, index, stagger)) ?? {}) as ViewStyle,
     };
-  }, [doc, viewport, still]);
+  }, [doc, viewport, still, units]);
 }

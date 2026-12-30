@@ -27,9 +27,9 @@ export function MusicAlbums({ query }: { query: string }) {
   // A library without a searchable album view has nothing to list (an address opened elsewhere).
   const unavailable = !tab && libraries !== 'loading';
   return (
-    <View style={{ paddingHorizontal: pad(m), paddingTop: m.small ? 12 : 24, paddingBottom: 24 }} testID="music-albums">
+    <View style={{ paddingHorizontal: pad(m), paddingTop: m.look.sheetPx(m.small ? 12 : 24), paddingBottom: m.look.sheetPx(24) }} testID="music-albums">
       <Text style={m.text({ 'font-size': tv ? '16px' : '13px', 'font-weight': '700', 'letter-spacing': '0.16em', 'text-transform': 'uppercase', color: '$ui.inkSecondary' })}>{msg('music.albums')}</Text>
-      <Text accessibilityRole="header" numberOfLines={2} style={[m.text({ 'font-family': '$ui.fontDisplay', 'font-size': tv ? '40px' : m.small ? '26px' : '34px', color: '$ui.ink', 'letter-spacing': '-0.01em' }), { marginTop: 4, marginBottom: m.small ? 12 : 18 }]}>
+      <Text accessibilityRole="header" numberOfLines={2} style={[m.text({ 'font-family': '$ui.fontDisplay', 'font-size': tv ? '40px' : m.small ? '26px' : '34px', color: '$ui.ink', 'letter-spacing': '-0.01em' }), { marginTop: m.look.sheetPx(4), marginBottom: m.look.sheetPx(m.small ? 12 : 18) }]}>
         {msg('music.albumsMatching', { query })}
       </Text>
       {unavailable || (!albums.loading && !albums.failed && !albums.items.length)
@@ -37,7 +37,7 @@ export function MusicAlbums({ query }: { query: string }) {
         : albums.failed && !albums.items.length ? null
         : !albums.items.length ? <Text style={quiet} testID="music-albums-loading">{msg('listening.searching')}</Text> : null}
       <FocusScope.Provider value="albums-grid">
-        <FocusGroup style={{ flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: m.small ? -8 : -12 }}>
+        <FocusGroup style={{ flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: m.look.sheetPx(m.small ? -8 : -12) }}>
           {albums.items.map((card, index) => (
             <MusicTile key={card.id} card={card} size={size} preferred={index === 0} testID={`music-albums-${card.id}`}
               subtitle={joinMeta([card.yearLabel, card.media?.byline]) || undefined} />

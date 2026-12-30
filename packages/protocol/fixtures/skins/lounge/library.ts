@@ -68,7 +68,7 @@ export const library: Node = {
       // On a TV the bar's room is kept by the pinned views below, which exist only once the library is
       // ready. Until then (loading, failed) the heading keeps its own room under the bar and its bottom
       // space, as before the views moved out. The first state that holds wins, so the small one is first.
-      tv: { 'padding-top': 'clamp(16px, 1.4vw, 26px)' },
+      tv: { 'padding-top': 'clamp(12px, 0.9vw, 18px)' },
       states: [
         { when: [{ test: 'env.load', is: 'ne', value: 'ready' }, { test: 'env.width', is: 'lt', value: '640' }], style: { 'padding-top': 'calc(env(vela-page-header-bottom) + 20px)', 'padding-bottom': 'clamp(8px, 1vw, 18px)' } },
         { when: [{ test: 'env.load', is: 'ne', value: 'ready' }], style: { 'padding-top': 'calc(env(vela-page-header-bottom) + clamp(24px, 2vw, 40px))', 'padding-bottom': 'clamp(8px, 1vw, 18px)' } },
@@ -78,6 +78,7 @@ export const library: Node = {
           type: 'box',
           style: { display: 'flex', 'flex-direction': 'column', gap: 'clamp(16px, 1.4vw, 26px)', ...gutter },
           small: gutterSmall,
+          tv: { gap: 'clamp(10px, 0.8vw, 16px)' },
           children: [
             {
               type: 'text',
@@ -92,6 +93,8 @@ export const library: Node = {
                 'line-height': '1',
               },
               small: { 'font-size': '36px' },
+              // On a TV the views, the filters and a whole first row of posters share the screen with the name.
+              tv: { 'font-size': 'clamp(40px, 3.4vw, 72px)' },
             },
             {
               type: 'text',
@@ -144,6 +147,7 @@ export const library: Node = {
         'padding-bottom': 'clamp(28px, 2.6vw, 52px)',
         ...gutter,
       },
+      tv: { 'padding-top': 'clamp(12px, 1vw, 20px)' },
       wide: { 'grid-template-columns': 'repeat(auto-fill, minmax(220px, 1fr))' },
       small: {
         'grid-template-columns': 'repeat(auto-fill, minmax(104px, 1fr))',
@@ -224,6 +228,7 @@ export const library: Node = {
         'max-height': '70vh',
         ...gutter,
       },
+      tv: { 'padding-top': 'clamp(12px, 1vw, 20px)' },
       wide: { 'grid-template-columns': 'repeat(auto-fill, minmax(220px, 1fr))' },
       small: {
         'grid-template-columns': 'repeat(auto-fill, minmax(104px, 1fr))',

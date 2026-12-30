@@ -101,7 +101,8 @@ test('a Resume sublabel can grow inside the original pill minimum and the progre
   fitHeroResumePart(labelColumn, labelRows);
   fitHeroResumePart(track, trackRows);
   expect(labelRows).toMatchObject({ 'flex-shrink': '1', 'min-width': '0px' });
-  expect(trackRows).toMatchObject({ 'flex-shrink': '2', 'min-width': '0px', width: '32px' });
+  expect(Number(trackRows['flex-shrink'])).toBeGreaterThan(100);
+  expect(trackRows).toMatchObject({ 'min-width': '0px', width: '32px' });
 });
 
 test('wrapped title actions keep the corners of a single-line pill', () => {

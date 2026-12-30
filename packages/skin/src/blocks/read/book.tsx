@@ -1,3 +1,4 @@
+import { useSheetLength } from '../../sheet-styles';
 import { joinMeta } from '../../meta-line';
 import { useMemo, type ReactNode } from 'react';
 import { Platform, Text, View, type TextStyle } from 'react-native';
@@ -53,7 +54,7 @@ export function BookHero({ card, cover = true, action = true }: { card: Card; co
       <Facts items={[card.yearLabel, media.pages ? msg(`media.pages.${media.pages === 1 ? 'one' : 'other'}`, { count: number(media.pages) }) : '',
         media.readingFormat ? msg(`media.ui.format.${media.readingFormat}`) : '', card.genres.slice(0, 2).join(', ')]} />
       {fraction > 0 && fraction < 0.98 ? (
-        <View style={[{ gap: 8, maxWidth: 420, marginTop: 4 }, progress.box]} testID="media-reading-progress">
+        <View style={[{ gap: m.look.sheetPx(8), maxWidth: m.look.sheetPx(420), marginTop: m.look.sheetPx(4) }, progress.box]} testID="media-reading-progress">
           <Progress fraction={fraction} height={5} />
           <Text style={[m.text({ 'font-size': '13px', color: '$ui.inkQuiet' }), progress.text]}>{joinMeta([msg('media.ui.readProgress', { percent: percent(fraction) }), readingChapterLabel(media.readingLabel)])}</Text>
         </View>
@@ -66,9 +67,9 @@ export function BookHero({ card, cover = true, action = true }: { card: Card; co
 export function BookCover({ card }: { card: Card }) {
   const m = useMediaLook();
   const part = usePart('bookCover.root');
-  const size = m.small ? Math.min(230, m.width - m.gutter * 2 - 60) : m.wide ? 280 : 230;
+  const size = m.small ? Math.min(230, m.width - m.gutter * 2 - 60) : m.look.sheetPx(m.wide ? 280 : 230);
   return (
-    <View style={[{ paddingRight: 6, paddingBottom: 6 }, part.box]}>
+    <View style={[{ paddingRight: m.look.sheetPx(6), paddingBottom: m.look.sheetPx(6) }, part.box]}>
       <Cover uri={card.poster} fit={card.posterFit} shape="book" size={size} title={card.name} byline={card.media?.byline} accent={card.accent} lift={1.7} />
     </View>
   );
@@ -96,9 +97,10 @@ export function BookReadAction({ card }: { card: Card }) {
 }
 
 export function BookSummary({ card }: { card: Card }) {
+  const sheetPx = useSheetLength();
   const part = usePart('bookSummary.root');
   return card.summary ? (
-    <View style={[{ marginBottom: card.media?.role === 'series' ? 40 : 44 }, part.box]}>
+    <View style={[{ marginBottom: sheetPx(card.media?.role === 'series' ? 40 : 44) }, part.box]}>
       <Summary text={card.summary} serif style={part.text} />
     </View>
   ) : null;
@@ -183,7 +185,7 @@ function SeriesShelf({ items, name, current }: { items: readonly Card[]; name: s
   if (!books.length) return null;
   const { size, gap } = tilesPerRow(m, m.small ? 120 : 160);
   return (
-    <View style={[{ marginBottom: 32 }, part.box]}>
+    <View style={[{ marginBottom: m.look.sheetPx(32) }, part.box]}>
       <SectionHeading title={msg('media.ui.moreIn', { name })} />
       <TileGrid gap={gap}>
         {books.map(book => <CoverTile key={book.id} card={book} size={size} subtitle={book.media?.indexLabel || book.yearLabel}

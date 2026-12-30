@@ -31,9 +31,9 @@ export function PhotoViewer({ card }: { card: Card }) {
   const uri = photoImage(card);
   const ratio = uri === imageSize?.uri ? imageSize.ratio : undefined;
   const portrait = m.small && !m.tv && m.height > m.width;
-  const gap = portrait ? 12 : m.small ? 20 : 28;
-  const preferred = Math.max(240, Math.round(m.height * (m.small ? 0.58 : 0.7)));
-  const bottomInset = portrait ? 24 + host.viewport.insets.bottom : m.small ? 12 : 16;
+  const gap = m.look.sheetPx(portrait ? 12 : m.small ? 20 : 28);
+  const preferred = Math.max(m.look.sheetPx(240), Math.round(m.height * (m.small ? 0.58 : 0.7)));
+  const bottomInset = portrait ? 24 + host.viewport.insets.bottom : m.look.sheetPx(m.small ? 12 : 16);
   const available = viewport === undefined ? undefined : Math.max(0, viewport - bottomInset);
   const preferredStage = portrait ? available ?? preferred : preferred;
   const fitted = (navigation || portrait) && ratio && width ? Math.min(preferredStage, width / ratio) : preferredStage;
@@ -44,7 +44,7 @@ export function PhotoViewer({ card }: { card: Card }) {
       const source = event.source;
       if (source.width > 0 && source.height > 0) setImageSize({ uri, ratio: source.width / source.height });
     }} style={{ width: '100%', height: '100%' }} />
-    : <View style={{ width: '60%', height: '80%', borderRadius: 10, backgroundColor: m.ui.skeleton }} />;
+    : <View style={{ width: '60%', height: '80%', borderRadius: m.look.sheetPx(10), backgroundColor: m.ui.skeleton }} />;
   return (
     <View testID="media-photo-page" style={[portrait && { minHeight: available, justifyContent: 'center' }, root.box]}
       onLayout={navigation || portrait ? event => setWidth(event.nativeEvent.layout.width) : undefined}>
@@ -53,7 +53,7 @@ export function PhotoViewer({ card }: { card: Card }) {
         {navigation ? <PhotoViewerNavigation card={card} ratio={ratio} navigation={navigation}>{image}</PhotoViewerNavigation>
           : <PhotoTouchSurface key={card.id} ratio={ratio}>{image}</PhotoTouchSurface>}
       </View>
-      <View testID="gallery-photo-caption" style={[{ gap: 8, marginBottom: portrait ? 0 : navigation ? bottomInset : 32, alignItems: portrait ? 'center' : undefined }, metadata.box]}
+      <View testID="gallery-photo-caption" style={[{ gap: m.look.sheetPx(8), marginBottom: portrait ? 0 : navigation ? bottomInset : 32, alignItems: portrait ? 'center' : undefined }, metadata.box]}
         onLayout={event => setCaptionHeight(event.nativeEvent.layout.height)}>
         <Eyebrow style={eyebrow.text}>{msg('media.ui.photo')}</Eyebrow>
         <Text accessibilityRole="header" style={[m.text({ 'font-family': '$ui.fontDisplay', 'font-size': m.small ? '26px' : '34px', 'line-height': '1.1', color: '$ui.ink' }), portrait && { textAlign: 'center' }, title.text]}>{card.name}</Text>

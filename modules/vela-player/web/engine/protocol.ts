@@ -15,7 +15,7 @@ function brokerSwitch(path: PlaybackPath): OnDemandSource {
 /** Protocol paths contain server-qualified codec strings, never guessed capabilities. */
 /** The plan's media URLs may be relative to the server; `mediaBase` is that server's origin (the
  * page's own when it serves both, as Ether does at /vela). */
-export function sessionFromPlan(plan: PlaybackPlan & { adaptiveVod?: { openingBudget?: number; openingId?: string } }, mediaBase: string = location.href): PlaybackSession {
+export function sessionFromPlan(plan: PlaybackPlan & { adaptiveVod?: { openingBudget?: number; openingId?: string }; timeshiftRecoveryAtMs?: number }, mediaBase: string = location.href): PlaybackSession {
   const local = plan.sessionId.startsWith('local-');
   const absolute = (url: string) => {
     if (!local) return new URL(url, mediaBase).href;
@@ -35,6 +35,7 @@ export function sessionFromPlan(plan: PlaybackPlan & { adaptiveVod?: { openingBu
     id: plan.sessionId,
     serverState: plan.state,
     serverControlled: !local,
+    fallback: plan.fallback,
     selectedSourceId: plan.selectedPathId,
     selectedVersionId: plan.selectedVersionId ?? undefined,
     mediaId: plan.titleId ?? plan.channelId ?? plan.extraId ?? plan.liveItemId ?? '',
@@ -45,6 +46,7 @@ export function sessionFromPlan(plan: PlaybackPlan & { adaptiveVod?: { openingBu
     live: !!plan.channelId || !!plan.live,
     startOver: plan.live?.mode === 'startOver',
     timeshift: !!plan.live?.timeshift,
+    timeshiftRecoveryAtMs: plan.timeshiftRecoveryAtMs,
     livePolicy: plan.livePolicy,
     liveWindowStart: plan.live?.windowStartSeconds,
     liveEdge: plan.live?.liveEdgeSeconds,

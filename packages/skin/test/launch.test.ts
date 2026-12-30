@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { holdForDrawing, pageDrawn } from '../src/launch-signal';
 import { advanceLaunch, launchReady, fontLoadRevision, searchlightGeometry } from '../../../apps/vela/src/launch-state';
 
 test('the launch cover leaves the moment the app is ready and never comes back', () => {
@@ -10,6 +11,17 @@ test('the launch cover leaves the moment the app is ready and never comes back',
   expect(finished).toBe('done');
   expect(advanceLaunch(finished, 'ready')).toBe(finished);
   expect(advanceLaunch(finished, 'finish')).toBe(finished);
+});
+
+test('the launch cover waits while any page is still to be drawn', () => {
+  expect(pageDrawn()).toBe(true);
+  const home = holdForDrawing(), guide = holdForDrawing();
+  expect(pageDrawn()).toBe(false);
+  home();
+  home();
+  expect(pageDrawn()).toBe(false);
+  guide();
+  expect(pageDrawn()).toBe(true);
 });
 
 test('launch waits for the first rendered answer, including failures and signed-out routing', () => {

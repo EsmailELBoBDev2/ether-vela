@@ -102,7 +102,7 @@ export function PageEnd({ more, loading, failed, onMore, testID, failedLabel }: 
   if (!more && !failed) return null;
   const quiet = m.text({ 'font-size': tv ? '18px' : '14px', color: '$ui.inkQuiet' });
   return (
-    <View style={{ paddingVertical: 24, alignItems: 'center', gap: 10 }} testID={testID}>
+    <View style={{ paddingVertical: m.look.sheetPx(24), alignItems: 'center', gap: m.look.sheetPx(10) }} testID={testID}>
       {failed ? <Text style={quiet}>{failedLabel ?? msg('music.moreFailed')}</Text> : <Text style={quiet}>{msg('music.loadingMore')}</Text>}
       {failed ? <RetryChip onPress={onMore} /> : null}
     </View>
@@ -116,8 +116,8 @@ function RetryChip({ onPress }: { onPress(): void }) {
   const lit = state.hover || state.focus;
   return (
     <Pressable {...handlers} onPress={onPress} accessibilityRole="button" testID="music-page-retry"
-      style={[NO_RING, { ...controlHeight(tv ? 48 : 34), paddingHorizontal: 16, borderRadius: 999, justifyContent: 'center', backgroundColor: lit ? m.ui.controlHover : m.ui.control,
-        borderWidth: tv ? 2 : 1, borderColor: tv && state.focus ? m.ui.ink : m.ui.glassEdge }]}>
+      style={[NO_RING, { ...controlHeight(m.look.sheetPx(tv ? 48 : 34)), paddingHorizontal: m.look.sheetPx(16), borderRadius: m.look.sheetPx(999), justifyContent: 'center', backgroundColor: lit ? m.ui.controlHover : m.ui.control,
+        borderWidth: m.look.sheetPx(tv ? 2 : 1), borderColor: tv && state.focus ? m.ui.ink : m.ui.glassEdge }]}>
       <Text style={m.text({ 'font-size': tv ? '18px' : '13px', 'font-weight': '650', color: '$ui.ink' })}>{msg('ui.tryAgain')}</Text>
     </Pressable>
   );

@@ -1,3 +1,4 @@
+import { useSheetLength } from '../../sheet-styles';
 // Your Library (the `rail` block): the music app's sidebar. Home, Search and Rewind; Your Library's
 // heading with its collapse control, new playlist and the library tools; filters; and the
 // playlists, liked albums and artists (music) or the books and shows under way (spoken word).
@@ -27,9 +28,9 @@ function LibraryHeading({ rail, embedded, onToggle }: { rail: boolean; embedded:
   const m = useMediaLook();
   if (rail) return <IconButton symbol="library" label={msg('music.expandLibrary')} onPress={onToggle} size={40} iconSize={24} testID="music-library-expand" />;
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: m.look.sheetPx(4) }}>
       {embedded ? null : <IconButton symbol="sidebar" label={msg('music.collapseLibrary')} onPress={onToggle} size={34} iconSize={20} testID="music-library-collapse" />}
-      <View accessibilityRole="header" style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: embedded ? 0 : 2 }}>
+      <View accessibilityRole="header" style={{ flexDirection: 'row', alignItems: 'center', gap: m.look.sheetPx(12), paddingLeft: m.look.sheetPx(embedded ? 0 : 2) }}>
         {embedded ? <Glyph symbol="library" size={24} color={m.ui.inkSecondary} /> : null}
         <Text style={m.text({ 'font-size': '16px', 'font-weight': '750', color: '$ui.inkSecondary' })}>{msg('music.yourLibrary')}</Text>
       </View>
@@ -70,17 +71,17 @@ function MusicSidebar({ rail, onToggle, embedded = false }: { rail: boolean; onT
   return (
     <View style={{ flex: 1 }} testID="music-library" accessibilityLabel={msg('music.yourLibrary')} {...({ role: 'navigation' } as object)}>
       {embedded ? null : <>
-        <View style={{ padding: rail ? 12 : 10, gap: 2 }}>
+        <View style={{ padding: m.look.sheetPx(rail ? 12 : 10), gap: m.look.sheetPx(2) }}>
           <NavItem symbol="home" label={msg('music.home')} place={{ kind: 'home' }} rail={rail} />
           <NavItem symbol="search" label={msg('music.search')} place={{ kind: 'search' }} rail={rail} />
           {recapAvailable ? <NavItem symbol="sparkles" label={msg('music.rewind')} place={{ kind: 'rewind' }} rail={rail} testID="music-nav-rewind" /> : null}
         </View>
-        <View style={[{ marginHorizontal: 12, height: 1 }, m.box({ 'background-color': '$ui.glassEdge' })]} />
+        <View style={[{ marginHorizontal: m.look.sheetPx(12), height: m.look.sheetPx(1) }, m.box({ 'background-color': '$ui.glassEdge' })]} />
       </>}
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: rail ? 'center' : 'space-between', paddingHorizontal: rail ? 0 : 16, paddingTop: 14, paddingBottom: 8 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: rail ? 'center' : 'space-between', paddingHorizontal: m.look.sheetPx(rail ? 0 : 16), paddingTop: m.look.sheetPx(14), paddingBottom: m.look.sheetPx(8) }}>
         <LibraryHeading rail={rail} embedded={embedded} onToggle={onToggle} />
         {!rail && (playlistsAvailable !== false || toolsAvailable) ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: m.look.sheetPx(4) }}>
             {playlistsAvailable !== false ? <IconButton symbol="playlist-add" label={msg('music.newPlaylist')} size={34} iconSize={19} onPress={() => app.drawer({ mode: 'create' })} testID="music-new-playlist" /> : null}
             {toolsAvailable ? (
               <IconButton
@@ -100,14 +101,14 @@ function MusicSidebar({ rail, onToggle, embedded = false }: { rail: boolean; onT
         <View
           testID="music-library-tools-menu"
           style={{
-            marginHorizontal: 12,
-            marginBottom: 10,
-            padding: 6,
-            borderRadius: 12,
+            marginHorizontal: m.look.sheetPx(12),
+            marginBottom: m.look.sheetPx(10),
+            padding: m.look.sheetPx(6),
+            borderRadius: m.look.sheetPx(12),
             backgroundColor: alpha(m.ui.ink, 0.06),
-            borderWidth: 1,
+            borderWidth: m.look.sheetPx(1),
             borderColor: m.ui.glassEdge,
-            gap: 2,
+            gap: m.look.sheetPx(2),
           }}>
           {importAvailable ? (
             <LibraryToolItem
@@ -136,18 +137,18 @@ function MusicSidebar({ rail, onToggle, embedded = false }: { rail: boolean; onT
         </View>
       ) : null}
       {!rail && filters.length ? (
-        <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingBottom: 10 }} accessibilityRole="radiogroup">
+        <View style={{ flexDirection: 'row', gap: m.look.sheetPx(8), paddingHorizontal: m.look.sheetPx(16), paddingBottom: m.look.sheetPx(10) }} accessibilityRole="radiogroup">
           {filters.map(f => <Chip key={f} label={msg(`music.${f}`)} on={filter === f} onPress={() => setFilter(filter === f ? 'all' : f)} />)}
         </View>
       ) : null}
       <List style={embedded ? undefined : { flex: 1 }} {...(embedded ? {} : { contentContainerStyle: { paddingHorizontal: 8, paddingBottom: 12 } })}>
-        <View style={embedded ? { paddingHorizontal: 8 } : undefined}>
+        <View style={embedded ? { paddingHorizontal: m.look.sheetPx(8) } : undefined}>
         {canShowLiked && (filter === 'all' || filter === 'playlists')
-          ? <LibraryRow rail={rail} place={{ kind: 'liked' }} title={msg('music.liked')} subtitle={`${msg('music.playlist')} · ${msg(`media.count.tracks.${liked.trackTotal === 1 ? 'one' : 'other'}`, { count: number(liked.trackTotal) })}`} cover={<LikedCover size={48} />} pinned />
+          ? <LibraryRow rail={rail} place={{ kind: 'liked' }} title={msg('music.liked')} subtitle={`${msg('music.playlist')} · ${msg(`media.count.tracks.${liked.trackTotal === 1 ? 'one' : 'other'}`, { count: number(liked.trackTotal) })}`} cover={<LikedCover size={m.look.sheetPx(48)} />} pinned />
           : null}
         {entries.map(({ card, subtitle }) => (
           <LibraryRow key={card.id} rail={rail} place={placeOf(card)} card={card} title={card.name} subtitle={subtitle}
-            cover={card.kind === 'playlist' ? <PlaylistThumb playlist={playlists.find(p => p.id === card.id)} /> : <Cover uri={card.poster} fit={card.posterFit} shape={card.media?.role === 'artist' ? 'round' : 'square'} size={48} title={card.name} accent={card.accent} lift={0.2} />} />
+            cover={card.kind === 'playlist' ? <PlaylistThumb playlist={playlists.find(p => p.id === card.id)} /> : <Cover uri={card.poster} fit={card.posterFit} shape={card.media?.role === 'artist' ? 'round' : 'square'} size={m.look.sheetPx(48)} title={card.name} accent={card.accent} lift={0.2} />} />
         ))}
         </View>
       </List>
@@ -183,10 +184,10 @@ function LibraryToolItem({
         {
           flexDirection: 'row',
           alignItems: 'center',
-          gap: 10,
-          paddingHorizontal: 10,
-          paddingVertical: 8,
-          borderRadius: 8,
+          gap: m.look.sheetPx(10),
+          paddingHorizontal: m.look.sheetPx(10),
+          paddingVertical: m.look.sheetPx(8),
+          borderRadius: m.look.sheetPx(8),
           backgroundColor: active ? alpha(m.ui.accent, 0.16) : lit ? m.ui.control : 'transparent',
         },
         transition('background-color', 120),
@@ -225,33 +226,33 @@ function SpokenSidebar({ rail, onToggle, embedded = false }: { rail: boolean; on
   return (
     <View style={{ flex: 1 }} testID="music-library" accessibilityLabel={msg('music.yourLibrary')} {...({ role: 'navigation' } as object)}>
       {embedded ? null : <>
-        <View style={{ padding: rail ? 12 : 10, gap: 2 }}>
+        <View style={{ padding: m.look.sheetPx(rail ? 12 : 10), gap: m.look.sheetPx(2) }}>
           <NavItem symbol="home" label={msg('music.home')} place={{ kind: 'home' }} rail={rail} />
           <NavItem symbol="search" label={msg('music.search')} place={{ kind: 'search' }} rail={rail} />
           {recapAvailable ? <NavItem symbol="sparkles" label={msg('music.rewind')} place={{ kind: 'rewind' }} rail={rail} testID="music-nav-rewind" /> : null}
         </View>
-        <View style={[{ marginHorizontal: 12, height: 1 }, m.box({ 'background-color': '$ui.glassEdge' })]} />
+        <View style={[{ marginHorizontal: m.look.sheetPx(12), height: m.look.sheetPx(1) }, m.box({ 'background-color': '$ui.glassEdge' })]} />
       </>}
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: rail ? 'center' : 'flex-start', paddingHorizontal: rail ? 0 : 16, paddingTop: 14, paddingBottom: 8 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: rail ? 'center' : 'flex-start', paddingHorizontal: m.look.sheetPx(rail ? 0 : 16), paddingTop: m.look.sheetPx(14), paddingBottom: m.look.sheetPx(8) }}>
         <LibraryHeading rail={rail} embedded={embedded} onToggle={onToggle} />
       </View>
       {!rail ? (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingBottom: 10 }} accessibilityRole="radiogroup">
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: m.look.sheetPx(8), paddingHorizontal: m.look.sheetPx(16), paddingBottom: m.look.sheetPx(10) }} accessibilityRole="radiogroup">
           {words.filters.filter(f => f.role !== 'saved' || favoritesAllowed).map(f => <Chip key={f.role} label={msg(f.label)} on={filter === f.role} onPress={() => setFilter(filter === f.role ? '' : f.role)} />)}
         </View>
       ) : null}
       <List style={embedded ? undefined : { flex: 1 }} {...(embedded ? {} : { contentContainerStyle: { paddingHorizontal: 8, paddingBottom: 12 } })}>
-        <View style={embedded ? { paddingHorizontal: 8 } : undefined}>
+        <View style={embedded ? { paddingHorizontal: m.look.sheetPx(8) } : undefined}>
           {shown.map(card => {
             const under = progress.get(card.id);
             return (
               <LibraryRow key={card.id} rail={rail} place={placeOf(card)} card={card} title={card.name} subtitle={subtitle(card)}
-                cover={<View><Cover uri={card.poster} fit={card.posterFit} shape="square" size={48} title={card.name} accent={card.accent} lift={0.2} />
-                  {under ? <View style={{ position: 'absolute', left: 3, right: 3, bottom: 3, height: 3, borderRadius: 2, backgroundColor: alpha('#000000', 0.45), overflow: 'hidden' }}>
-                    <View style={{ width: `${Math.round(listenedFraction(under) * 100)}%`, height: 3, backgroundColor: m.ui.accent }} /></View> : null}</View>} />
+                cover={<View><Cover uri={card.poster} fit={card.posterFit} shape="square" size={m.look.sheetPx(48)} title={card.name} accent={card.accent} lift={0.2} />
+                  {under ? <View style={{ position: 'absolute', left: m.look.sheetPx(3), right: m.look.sheetPx(3), bottom: m.look.sheetPx(3), height: m.look.sheetPx(3), borderRadius: m.look.sheetPx(2), backgroundColor: alpha('#000000', 0.45), overflow: 'hidden' }}>
+                    <View style={{ width: `${Math.round(listenedFraction(under) * 100)}%`, height: m.look.sheetPx(3), backgroundColor: m.ui.accent }} /></View> : null}</View>} />
             );
           })}
-          {!shown.length && !rail ? <Text style={[m.text({ 'font-size': '13px', color: '$ui.inkQuiet' }), { padding: 12 }]}>{msg('listening.nothingHere')}</Text> : null}
+          {!shown.length && !rail ? <Text style={[m.text({ 'font-size': '13px', color: '$ui.inkQuiet' }), { padding: m.look.sheetPx(12) }]}>{msg('listening.nothingHere')}</Text> : null}
         </View>
       </List>
     </View>
@@ -264,8 +265,8 @@ function countLabel(p: PlaylistModel): string {
 
 function PlaylistThumb({ playlist }: { playlist?: PlaylistModel }) {
   const m = useMediaLook();
-  if (playlist?.poster) return <Cover uri={playlist.poster} fit={playlist.posterFit} shape="square" size={48} title={playlist.name} lift={0.2} />;
-  return <View style={{ width: 48, height: 48, borderRadius: 4, backgroundColor: m.ui.control, alignItems: 'center', justifyContent: 'center' }}><Glyph symbol="list" size={20} color={m.ui.inkQuiet} /></View>;
+  if (playlist?.poster) return <Cover uri={playlist.poster} fit={playlist.posterFit} shape="square" size={m.look.sheetPx(48)} title={playlist.name} lift={0.2} />;
+  return <View style={{ width: m.look.sheetPx(48), height: m.look.sheetPx(48), borderRadius: m.look.sheetPx(4), backgroundColor: m.ui.control, alignItems: 'center', justifyContent: 'center' }}><Glyph symbol="list" size={20} color={m.ui.inkQuiet} /></View>;
 }
 
 
@@ -295,7 +296,7 @@ export function NavItem({ symbol, label, place, rail, testID }: { symbol: string
   return (
     <Pressable {...handlers} {...(navId ? { ref: focusTarget(navId) as never, nativeID: navId } : {})} {...(preferred ? { hasTVPreferredFocus: true } : {})}
       onFocus={() => { focus(); if (preferred) setPreferred(false); }} onPress={() => app.go(place)} testID={testID} accessibilityRole="link" accessibilityState={{ selected: on }} accessibilityLabel={label}
-      style={[NO_RING, { flexDirection: 'row', alignItems: 'center', gap: 16, height: tv ? 60 : 44, width: tv ? 60 : undefined, paddingHorizontal: rail ? 0 : 12, justifyContent: rail ? 'center' : 'flex-start', borderRadius: tv ? 30 : 10,
+      style={[NO_RING, { flexDirection: 'row', alignItems: 'center', gap: m.look.sheetPx(16), height: m.look.sheetPx(tv ? 60 : 44), width: tv ? 60 : undefined, paddingHorizontal: m.look.sheetPx(rail ? 0 : 12), justifyContent: rail ? 'center' : 'flex-start', borderRadius: m.look.sheetPx(tv ? 30 : 10),
         backgroundColor: tv && state.focus ? m.ui.ink : lit ? m.ui.control : on && tv ? m.ui.control : 'transparent', transform: [{ scale: tv && state.focus ? 1.08 : 1 }] }, transition('background-color, transform', 120)]}>
       <Glyph symbol={symbol} size={tv ? 28 : 24} color={tv && state.focus ? m.ui.inkInverse : on || lit ? m.ui.ink : m.ui.inkSecondary} />
       {!rail ? <Text style={m.text({ 'font-size': '16px', 'font-weight': '700', color: on || lit ? '$ui.ink' : '$ui.inkSecondary' })}>{label}</Text> : null}
@@ -311,8 +312,8 @@ function LibraryRow({ place, card, title, subtitle, cover, rail, pinned = false 
   return (
     <Surface onPress={() => app.go(place)} onMenu={card ? (anchor, mode, opener) => app.menu({ card, anchor, mode, opener }) : undefined}
       focusId={card?.id ?? place.kind} selected={on} label={`${title}, ${subtitle}`} testID={`music-library-${card?.id ?? place.kind}`}
-      style={(lit, focus) => [{ borderRadius: 8, backgroundColor: on ? alpha(m.ui.ink, 0.1) : lit ? m.ui.control : 'transparent' },
-        tv ? { borderWidth: 2, borderColor: focus ? m.ui.ink : 'transparent' } : {}, transition('background-color', 120)]}
+      style={(lit, focus) => [{ borderRadius: m.look.sheetPx(8), backgroundColor: on ? alpha(m.ui.ink, 0.1) : lit ? m.ui.control : 'transparent' },
+        tv ? { borderWidth: m.look.sheetPx(2), borderColor: focus ? m.ui.ink : 'transparent' } : {}, transition('background-color', 120)]}
       contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: tv ? 10 : 6, justifyContent: rail ? 'center' : 'flex-start' }}>
       {() => (
         <>
@@ -320,7 +321,7 @@ function LibraryRow({ place, card, title, subtitle, cover, rail, pinned = false 
           {!rail ? (
             <View pointerEvents="none" style={{ flex: 1, minWidth: 0 }}>
               <Text numberOfLines={1} style={m.text({ 'font-size': tv ? '20px' : '15px', 'font-weight': '600', color: on ? m.ui.accent : '$ui.ink' })}>{title}</Text>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: m.look.sheetPx(6) }}>
                 {pinned ? <Glyph symbol="star-fill" size={12} color={m.ui.accent} /> : null}
                 <Text numberOfLines={1} style={m.text({ 'font-size': tv ? '16px' : '13px', color: '$ui.inkQuiet' })}>{subtitle}</Text>
               </View>
@@ -334,6 +335,7 @@ function LibraryRow({ place, card, title, subtitle, cover, rail, pinned = false 
 
 /** A TV's icon rail: Home, Search, Your Library, Rewind and, for music, Liked Songs. */
 export function RailIcons() {
+  const sheetPx = useSheetLength();
   const app = useMusic();
   const store = useVela();
   useVelaState(state => state.home.load);
@@ -341,7 +343,7 @@ export function RailIcons() {
   const music = app.listening === 'music';
   const { favoritesAllowed, playlistsAvailable } = useVelaState(state => state.ownerFeatures);
   return (
-    <FocusGroup style={{ width: 96, paddingTop: 24, alignItems: 'center', gap: 10 }}>
+    <FocusGroup style={{ width: sheetPx(96), paddingTop: sheetPx(24), alignItems: 'center', gap: sheetPx(10) }}>
       <NavItem symbol="home" label={msg('music.home')} place={{ kind: 'home' }} rail />
       <NavItem symbol="search" label={msg('music.search')} place={{ kind: 'search' }} rail />
       <NavItem symbol="library" label={msg('music.yourLibrary')} place={{ kind: 'library' }} rail />
@@ -353,6 +355,7 @@ export function RailIcons() {
 
 /** Phones and upright tablets: Home, Search and Your Library (plus Rewind when available) as chips. */
 export function RailChips() {
+  const sheetPx = useSheetLength();
   const app = useMusic();
   const store = useVela();
   useVelaState(state => state.home.load);
@@ -364,7 +367,7 @@ export function RailChips() {
     ...(recapAvailable ? [{ label: msg('music.rewind'), place: { kind: 'rewind' as const } }] : []),
   ];
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingBottom: 8 }} accessibilityRole="tablist">
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ flexDirection: 'row', gap: sheetPx(8), paddingHorizontal: sheetPx(16), paddingBottom: sheetPx(8) }} accessibilityRole="tablist">
       {tabs.map(tab => <Chip key={tab.label} label={tab.label} on={samePlace(app.place, tab.place)} onPress={() => app.go(tab.place)} />)}
     </ScrollView>
   );
