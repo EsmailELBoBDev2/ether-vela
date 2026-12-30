@@ -209,7 +209,7 @@ test('a change made offline is sent at the next start, over what the server has 
   expect(later.state).toEqual({ uploaded: true });
 });
 
-test('after a failed start it asks again, and at once when the viewer changes something', async () => {
+test('after a failed start it asks again, and soon after the viewer changes something', async () => {
   const srv = server({ settings: { ...defaults(), skipRecap: 'off' }, stored: true });
   srv.reachable(false);
   const d = device(srv, defaults(), { uploaded: true });
@@ -227,7 +227,7 @@ test('after a failed start it asks again, and at once when the viewer changes so
   expect(sync.mode).toBe('server');
   expect(d.local.skipRecap).toBe('off');
 
-  // A change while offline asks again without waiting.
+  // A change while offline asks again after the usual pause, not at the next long wait.
   const srv2 = server({ settings: defaults(), stored: true });
   srv2.reachable(false);
   const d2 = device(srv2, defaults(), { uploaded: true });
@@ -236,9 +236,10 @@ test('after a failed start it asks again, and at once when the viewer changes so
   srv2.reachable(true);
   d2.local = { ...d2.local, stillWatching: 5 };
   sync2.changed();
-  await d2.settle();
+  await d2.fire();
   expect(sync2.mode).toBe('server');
   expect(srv2.saves).toEqual([{ stillWatching: 5 }]);
+  expect(d2.timers.size).toBe(0);
 });
 
 test('a failed save stays pending and is tried again', async () => {
@@ -402,7 +403,7 @@ test('a first upload says so, and the device follows an answer that differs', as
   // The owner saves something between this device's read and its upload.
   d.host.save = async (change, firstUpload) => {
     uploads.push([change, firstUpload]);
-    return { settings: owners, stored: true };
+    return { settings: owners, stored: true, kid: false };
   };
   await new AppSettingsSync(d.host).start();
   expect(uploads).toEqual([[{ ...defaults(), skipCredits: 'off' }, true]]);
