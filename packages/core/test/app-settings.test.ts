@@ -47,7 +47,7 @@ function device(srv: ReturnType<typeof server>, start: AppSettings, state: AppSe
   let saved = state;
   let signedIn = true;
   let next = 0;
-  const timers = new Map<number, () => void>();
+  const timers = new Map<number, { run: () => void; ms: number }>();
   const host: AppSettingsSyncHost = {
     fetch: () => srv.fetch(),
     save: async change => {
@@ -58,7 +58,7 @@ function device(srv: ReturnType<typeof server>, start: AppSettings, state: AppSe
     apply: settings => { local = structuredClone(settings); },
     readState: () => saved,
     writeState: value => { saved = value; },
-    setTimer: run => { next += 1; timers.set(next, run); return next; },
+    setTimer: (run, ms) => { next += 1; timers.set(next, { run, ms }); return next; },
     clearTimer: id => { timers.delete(id as number); },
   };
   const settle = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -70,11 +70,12 @@ function device(srv: ReturnType<typeof server>, start: AppSettings, state: AppSe
     timers,
     switchViewer: () => { signedIn = false; },
     settle,
+    /** Fires the timer that is due first. */
     async fire() {
-      const [id, run] = [...timers][0] ?? [];
+      const [id, timer] = [...timers].sort((a, b) => a[1].ms - b[1].ms)[0] ?? [];
       if (id === undefined) return;
       timers.delete(id);
-      run!();
+      timer!.run();
       await settle();
     },
   };
